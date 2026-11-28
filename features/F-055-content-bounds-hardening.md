@@ -71,11 +71,18 @@ Recheck sequential IDs on main before freeze and again before opening the PR.
   `CONTENT_UNAVAILABLE`, and after it maps to `LIMIT_EXCEEDED`. An `error`
   followed by `exit` settles once; earlier abort or timeout keeps its selected
   `ACCESS_DENIED` or `REQUEST_TIMEOUT`. P-2 in `74-probe-1-orchestrator`
-  measured the non-resource-limit pre-start paths. Verified by: AC-05–AC-06.
-- **BR-109 v2** — A live `kdrive_read` whose content outcome is already a
-  recognized `ContentFailure("ACCESS_DENIED")` returns `ACCESS_DENIED` without
-  another authorization; all other content-dependent outcomes retain the
-  existing final authorization, except the existing timeout/liveness bypasses.
+  measured the non-resource-limit pre-start paths.
+  `74-probe-2-orchestrator` measured a pre-start heap-limit failure as
+  `ERR_WORKER_OUT_OF_MEMORY` then `exit:1` with old 16 MB / young 4 MB
+  limits; production uses 128/16 MB (`src/extraction-owner.ts:21-25`).
+  Verified by: AC-05–AC-06.
+- **BR-109 v2** — Each read download attempt and each final publication passes
+  the existing fresh owner-drive/file read policy, with no protected content
+  call or content disclosure after denial. A live `kdrive_read` whose content
+  outcome is already a recognized `ContentFailure("ACCESS_DENIED")` returns
+  `ACCESS_DENIED` without another authorization; all other content-dependent
+  outcomes retain the existing final authorization, except the existing
+  timeout/liveness bypasses.
   P-3 in `74-probe-1-orchestrator` measured one redundant outer call after
   policy denial and the retained outer calls for other outcomes. Verified by:
   AC-07–AC-09.
@@ -88,10 +95,14 @@ BR-118 v3 / BR-426 v1 retain termination, detach and permit ownership.
 BR-120 retains fixed redacted errors. BR-123 v2 already specifies unavailable
 content dependencies and does not pin worker-event classification; it is not
 versioned. BR-451 v1 replaces the blanket contract clause in
-[F-009:208](F-009-bounded-content-reading.md#contract-details), “Worker
+[F-009:209](F-009-bounded-content-reading.md#contract-details), “Worker
 heap/abnormal exit is `LIMIT_EXCEEDED`”, while retaining its heap-limit result.
-F-009 remains a historical done spec. BR-424 v2 removes only “and worker
-error/exit” from its rationale's final `LIMIT_EXCEEDED` sentence, leaving
+BR-451 v1 also supersedes the blanket clause in
+[F-040:331](F-040-process-wide-extraction-admission.md#contract-details),
+“Size limits and worker error/exit retain `LIMIT_EXCEEDED`”, for worker-event
+classification; size limits and F-040's post-start `worker-error` AC row remain
+valid. F-009 and F-040 remain historical done specs. BR-424 v2 removes only
+“and worker error/exit” from its rationale's final `LIMIT_EXCEEDED` sentence, leaving
 “Size limits retain `LIMIT_EXCEEDED`” and its Rule, admission examples and
 verification unchanged. Implementation will add a History line:
 `v2 — <implementation date> — F-055 v1 (#74) — removed worker error/exit
@@ -197,8 +208,10 @@ Keep the unchanged F-038 boundary tests as characterization controls.
   `TestBR450_v1_yield_allows_abort_deadline_and_close` in
   `tests/content-runtime.test.ts`.
 - **AC-04** (BR-450 v1, BR-449 v1) — Given an authorized 8,388,608-byte ASCII
-  text source delivered as one-byte immediately-resolved reads, valid range
-  and version evidence and time kept within existing deadlines, When
+  text source delivered as one-byte immediately-resolved reads,
+  `config.maxReadBytes` ≥ 8,388,608 (the complete-source cap is
+  `min(config.maxReadBytes, 8388608)`), valid range and version evidence and
+  time kept within existing deadlines, When
   `kdrive_read` requests one text character, Then all 8,388,608 bytes plus EOF
   are consumed, with 8,192 yields, one open, one close and the unchanged
   one-character result, without fragment or operation-budget refusal.
@@ -226,13 +239,18 @@ Keep the unchanged F-038 boundary tests as characterization controls.
   | No | Timeout selected, then `ERR_WORKER_OUT_OF_MEMORY`/`exit` | `E("REQUEST_TIMEOUT")` |
 
   For every row, late duplicate events cannot settle again or replace the
-  selected outcome. P-2 paths cite `74-probe-1-orchestrator`; resource-limit
-  and precedence rows are planned coverage, not measured P-2 claims. Verified
+  selected outcome. P-2 paths cite `74-probe-1-orchestrator`.
+  `74-probe-2-orchestrator` measured the pre-start resource-limit row as
+  `error` with `ERR_WORKER_OUT_OF_MEMORY` then `exit:1` using old 16 MB /
+  young 4 MB limits, rather than production's 128/16 MB
+  (`src/extraction-owner.ts:21-25`). The post-start resource-limit and
+  precedence rows remain planned coverage, not measured probe claims. Verified
   by planned `TestBR451_v1_before_started_error_and_exit` in
   `tests/read-worker-lifecycle.test.ts`.
 - **AC-06** (BR-451 v1) — Given the same fixture after accepting
-  `{started:true}`, When worker error/exit occurs in the AC-05 rows, Then
-  return exactly `E("LIMIT_EXCEEDED")` once with unchanged exit-before-release
+  `{started:true}`, When `error` then `exit:1`, exit-only `exit:3`, unexpected
+  `exit:0`, or `ERR_WORKER_OUT_OF_MEMORY` then `exit` occurs, Then return
+  exactly `E("LIMIT_EXCEEDED")` once with unchanged exit-before-release
   ownership; an earlier abort or timeout instead retains `ACCESS_DENIED` or
   `REQUEST_TIMEOUT`, including for `ERR_WORKER_OUT_OF_MEMORY`. Verified by
   planned `TestBR451_v1_after_started_mapping_and_precedence` in
@@ -308,11 +326,16 @@ Keep the unchanged F-038 boundary tests as characterization controls.
 - **D-4 — Separate worker classification from admission.** Choose BR-451 v1
   for worker events and BR-424 v2 solely to remove the rationale clause, with
   its admission rule unchanged and a History line planned. BR-451 replaces
-  F-009:208's blanket worker heap/abnormal-exit classification. Parent-observed
+  F-009:209's blanket worker heap/abnormal-exit classification and
+  F-040:331's blanket worker error/exit classification; F-040's post-start
+  `worker-error` AC row stays valid. Parent-observed
   `started` distinguishes non-resource-limit startup unavailability from the
   retained post-start limit result. Keep `LIMIT_EXCEEDED` for explicit
-  `ERR_WORKER_OUT_OF_MEMORY` before or after `started`: workerData transfer
-  and module imports can hit the resource limit before the message. Reject
+  `ERR_WORKER_OUT_OF_MEMORY` before or after `started`. Evidence:
+  74-probe-2-orchestrator — a real Worker with resourceLimits (old 16 MB,
+  young 4 MB) allocating before any postMessage emits error with code
+  ERR_WORKER_OUT_OF_MEMORY, then exit:1 (Node v26.13.0, dev container).
+  Production uses 128/16 MB (`src/extraction-owner.ts:21-25`). Reject
   mapping that pre-start resource-limit failure to `CONTENT_UNAVAILABLE`,
   because it weakens the F-009 contract. Reject keeping all non-resource-limit
   startup events as limits. P-2 in `74-probe-1-orchestrator` measured
@@ -339,7 +362,7 @@ never-frozen v1 revision:
 - **Finding 1 (major) — Retained with orchestrator decision.** Allocate
   BR-451 v1 for worker-event classification; BR-424 v2 only removes the
   rationale clause, preserving its Rule and planning a History line. Cite
-  F-009:208 as the replaced contract clause; advance the next free ID to BR-452.
+  F-009:209 as the replaced contract clause; advance the next free ID to BR-452.
 - **Finding 2 (major) — Retained.** AC-03 now gives each consumer its expected
   error shape, including resource `ProtocolError(-32000, code)`, and explicitly
   preserves existing shapes.
@@ -361,8 +384,34 @@ never-frozen v1 revision:
   `Parameters<typeof createContentReader>[3]` as the runtime type source and
   states that operations 1–512 start while 513 does not.
 
-Every disposition above cites `74-spec-review-1-opus`. No approval, freeze or
-execution result is claimed. Status remains `ready-for-freeze`, version 1.
+Every disposition above cites `74-spec-review-1-opus`.
+
+Review `74-spec-review-2-opus` returned `approve` with six minor findings.
+Dispositions in this never-frozen v1 revision:
+
+- **Finding 1 (minor) — Retained (`74-spec-review-2-opus`).** Correct the
+  spec-index row to allocate BR-449–BR-451 v1.
+- **Finding 2 (minor) — Retained (`74-spec-review-2-opus`).** Cite
+  `74-probe-2-orchestrator` in BR-451, D-4 and AC-05 for the measured
+  pre-start heap-limit `ERR_WORKER_OUT_OF_MEMORY` then `exit:1`; distinguish
+  the probe's old 16 MB / young 4 MB limits from production's 128/16 MB.
+- **Finding 3 (minor) — Retained (`74-spec-review-2-opus`).** Correct the
+  historical clause citation to F-009:209 and also supersede F-040:331's
+  blanket worker-event clause with BR-451 v1; retain F-040's post-start
+  `worker-error` AC row.
+- **Finding 4 (minor) — Retained (`74-spec-review-2-opus`).** Write the full
+  BR-109 v2 Rule, preserving fresh policy on each read download attempt and
+  final publication and no protected content call or disclosure after denial,
+  with the terminal-denial exception.
+- **Finding 5 (minor) — Retained (`74-spec-review-2-opus`).** Set AC-04's Given
+  to `config.maxReadBytes` ≥ 8,388,608 for the complete-source cap
+  `min(config.maxReadBytes, 8388608)`.
+- **Finding 6 (minor) — Retained (`74-spec-review-2-opus`).** List AC-06's
+  post-start rows explicitly: `error` then `exit:1`, exit-only `exit:3`,
+  unexpected `exit:0`, and `ERR_WORKER_OUT_OF_MEMORY` then `exit`.
+
+No freeze or execution result is claimed. Status remains `ready-for-freeze`,
+version 1.
 Freeze still requires fresh strong-tier approval and the security-sensitive
 strongest-tier decision pass. The orchestrator records the reviewed SHA, freeze
 evidence and exposed token counters in #74; author usage unavailable here is
