@@ -114,9 +114,11 @@ and before the implementation PR. No ADR is allocated.
   unreadable or differing evidence stops publication without creating or
   moving any tag. Verified by: AC-06.
 - **BR-456 v1** — An existing Release for the same tag succeeds without a
-  write only when its canonical notes, title, draft/prerelease state and
+  write only when its canonical notes, title, published/prerelease state and
   observable Latest state match the desired contract; any difference fails
-  without editing the Release or tags. An uncertain create is reconciled
+  without editing the Release or tags. A matching draft found by the bounded
+  release-list scan below blocks publication without a POST; an incomplete
+  scan fails closed. An uncertain create is reconciled
   read-only, never blindly repeated. Verified by: AC-07–AC-09.
 - **BR-457 v1** — Each new failure emits exactly its fixed diagnostic below
   and exits nonzero, without token, notes, response body or exception text in
@@ -221,11 +223,27 @@ protection. A preflight check alone is not claimed to close that race.
 
 Use the fixed repository already used by `scripts/release.ts` and its default
 GitHub API, headers and 30-second per-request timeout; no redirects or automatic
-write retries. GET the Release by exact tag and GET the Latest Release before
-any create; 404 means absent for either lookup, other failures stop. A valid
-Release response has a positive integer ID, string tag/title/body (body may
-be null), and boolean draft/prerelease fields. Latest snapshots compare ID
-and tag; absence is a distinct snapshot. Malformed JSON/fields fail closed.
+write retries. Before the by-tag lookup, list repository releases through
+`GET /repos/{owner}/{repo}/releases?per_page=100&page=N`, starting at page 1
+and requesting pages sequentially, at most 10 pages. Each response must be
+200 and a JSON array of at most 100 valid Release objects. Stop immediately
+with the fixed draft diagnostic if an entry has `draft=true` and exact
+`tag_name` equal to `v<version>`; never POST in that invocation, even if a
+published Release also matches. Otherwise stop at the first short page
+(fewer than 100 entries, including zero). If page 10 is full without a
+matching draft, fail with the fixed list-bound diagnostic instead of
+requesting page 11 or inferring absence. Other list failures use the Release
+lookup diagnostic. The forge double models drafts in this list, not in the
+by-tag response, and records page requests and the absence of writes.
+
+After a complete scan with no matching draft, GET the published Release by
+exact tag and GET the Latest Release before any create; 404 means absent for
+either lookup, other failures stop. A valid Release response has a positive
+integer ID, string tag/title/body (body may be null), and boolean
+draft/prerelease fields. By-tag responses require `draft=false`; a draft there
+is malformed lookup evidence, not an existing-Release comparison case.
+Latest snapshots compare ID and tag; absence is a distinct snapshot.
+Malformed JSON/fields fail closed.
 
 For an absent Release, POST exactly `tag_name`, `name`, `body`, `draft: false`,
 `prerelease` and `make_latest` as defined in BR-454, without assets, generated
@@ -233,9 +251,14 @@ notes or a target commit fallback. On 201, GET by tag and GET Latest again
 before reporting success. Stable must be the Latest Release ID; beta must
 not be Latest and the before/after Latest snapshot must be identical,
 including absent-to-absent. For an existing Release, compare tag, title,
-canonical body, draft and prerelease; require stable to be current Latest,
-or beta to be outside Latest with the same snapshot throughout verification.
+canonical body and prerelease (the by-tag object is published); require stable
+to be current Latest, or beta to be outside Latest with the same snapshot
+throughout verification.
 No PATCH repairs mismatches, including an old stable no longer Latest.
+If Latest visibility lags after a correct stable create, confirmation fails
+safely with `release-github: FAIL GitHub Latest state differs`; no write is
+repeated in that invocation. Once Latest converges, a rerun verifies the
+existing Release and returns `release-github: already matches`.
 
 For any POST outcome other than a confirmed 201, including timeout, disconnect
 or 422, perform exactly one read-only reconciliation (GET by tag then Latest
@@ -251,10 +274,13 @@ or transaction across registries and GitHub is claimed.
 ### Exact diagnostics
 
 The following are complete lines, emitted once to stderr with a terminal LF.
-Input failures exit 2; all other failures exit 1. Stop at the first applicable
-failure: endpoint guard, mode, version, SHA, boolean, dry-run skip, token,
-checkout, local tag, notes, remote tag, Release lookup, Latest lookup,
-comparison/create, confirmation. `notes` uses only mode/version/notes checks.
+Only these table rows exit 2: Endpoint override in Actions; Missing/unknown
+mode or extra arguments; Missing/unsupported version; Missing/invalid SHA;
+Missing/invalid dry_run. Every other table row exits 1, including a missing
+or empty token. Stop at the first applicable failure: endpoint guard, mode,
+version, SHA, boolean, dry-run skip, token, checkout, local tag, notes, remote
+tag, release-list scan, Release lookup, Latest lookup, comparison/create,
+confirmation. `notes` uses only mode/version/notes checks.
 Upstream skipped jobs emit no new diagnostic; their existing failure remains
 the reason no Release job ran. Existing F-024 diagnostics are unchanged.
 
@@ -274,9 +300,11 @@ the reason no Release job ran. Existing F-024 diagnostics are unchanged.
 | Bad target heading/date or unclosed fence | `release-github: FAIL CHANGELOG version section malformed` |
 | Empty extracted body | `release-github: FAIL CHANGELOG version section empty` |
 | Remote tag absent, wrong SHA or unreadable, including recheck | `release-github: FAIL remote release tag missing or on another commit` |
-| Release GET non-200/non-404, transport or malformed response | `release-github: FAIL GitHub Release lookup failed` |
+| Matching draft found in release list | `release-github: FAIL draft GitHub Release exists for tag` |
+| Release-list page 10 full without a matching draft | `release-github: FAIL GitHub Release list bound exceeded` |
+| Release-list non-200, transport or malformed response; by-tag GET non-200/non-404, transport or malformed response | `release-github: FAIL GitHub Release lookup failed` |
 | Latest GET non-200/non-404, transport or malformed response | `release-github: FAIL GitHub Latest lookup failed` |
-| Existing/reconciled tag, title, body, draft or prerelease differs | `release-github: FAIL existing GitHub Release differs` |
+| Existing/reconciled tag, title, body or prerelease differs | `release-github: FAIL existing GitHub Release differs` |
 | Stable is not Latest, beta is Latest, or beta snapshot changes | `release-github: FAIL GitHub Latest state differs` |
 | POST not confirmed and reconciliation finds no Release | `release-github: FAIL GitHub Release creation unconfirmed` |
 | Normal 201 followed by absent/different Release content | `release-github: FAIL GitHub Release confirmation differs` |
@@ -307,18 +335,23 @@ absent. A Release error makes the workflow fail; it never retracts artifacts.
    the original checkout/tag/notes and reconciles the existing Release. It
    never reruns publishers or preflight that requires npm absence. Main may
    have advanced; use the original run's SHA, not the new main HEAD.
+   A post-create Latest-state failure can reflect delayed Latest visibility;
+   once it converges, this read-only rerun returns `already matches`.
 4. If that retry is unavailable, the Release job was never reached, or npm
    accepted despite a failed publish command, the owner first reconciles both
    artifacts read-only. Require the original exact-pair go/dry-run/approval
    evidence, original verified tarball hash and stable image digest, the
    unchanged original tag, and a checkout of that SHA. Unknown outcomes or
    missing evidence block recovery. Obtain an explicit owner go for this
-   Release-only operation, provision the existing authorized owner credential
-   outside the repository, and run the following guide block with the original
+   Release-only operation, provision the authorized owner credential outside
+   the repository, limited to this repository with contents write and packages
+   read only, a short expiry, and revocation after use. Run the following
+   guide block with the original
    `RELEASE_VERSION`, `RELEASE_SHA`, `RELEASE_TARBALL_SHA256`,
    `RELEASE_IMAGE_DIGEST` and `RELEASE_DRY_RUN=false` exported:
 
    ```sh
+   unset RELEASE_GITHUB_API_URL
    make release-verify && make release-github
    ```
 
@@ -333,13 +366,16 @@ absent. A Release error makes the workflow fail; it never retracts artifacts.
    this feature never edits it automatically. Do not delete or republish npm,
    replace image tags or move the Git tag to fix a Release discrepancy.
 
-The guide and harness report missing/uncertain recovery prerequisites exactly
+The guide labels missing/uncertain recovery prerequisites exactly
 as `release-github recovery blocked: publication evidence incomplete` and a
 missing Release-only go as `release-github recovery blocked: owner go required`.
-These are fixed recovery-procedure diagnostics, not script approval modes.
+These are exact guide text for the recovery branches, not lines emitted by
+product code or script approval modes; AC-11 verifies their presence in the
+guide, while AC-12 verifies executable behavior.
 Other failures retain their script/read-back diagnostics above. Record ordered,
-sanitized recovery evidence in the release ticket. All these branches and the
-executable block must first run end to end against doubles in the feature PR.
+sanitized recovery evidence in the release ticket. Recovery guide content is
+checked under AC-11; executable branches and the block must first run end to
+end against doubles under AC-12 in the feature PR.
 
 ## Acceptance criteria
 
@@ -352,7 +388,7 @@ explicitly versioned here. The orchestrator runs tests/gate through Docker/Make.
 - **AC-01** (BR-355 v2, BR-356 v3, BR-357 v3, BR-358 v3, BR-452 v1) —
   Given the JSON-form workflow and closed-set validator, When validating the
   real file and mutations, Then exactly the five jobs and steps above are
-  accepted; removing any final dependency/guard, adding `always()` or
+  accepted; removing any final dependency/guard, adding any status function or
   `continue-on-error`, omitting notes validation, giving an existing job
   `contents: write`, adding package/OIDC permission to the new job, persisting
   checkout credentials, executing `inputs.sha`, adding a token to notes or
@@ -361,15 +397,18 @@ explicitly versioned here. The orchestrator runs tests/gate through Docker/Make.
   `TestBR355_v2_BR356_v3_BR357_v3_BR358_v3_closed_workflow` in
   `tests/release-policy.test.ts`.
 - **AC-02** (BR-452 v1, BR-459 v1, BR-357 v3, BR-358 v3) — Given the real
-  Make recipes and workflow conditions driven by bounded orchestration
-  doubles, When dry-run, success, failed/cancelled/skipped image, npm or
-  read-back outcomes are exercised, Then dry-run validates notes but issues
-  zero Release requests, only complete success reaches publication, and the
-  original registry jobs retain their ordering and exact environments.
+  workflow and Make recipes, When inspecting workflow `needs`/`if` and running
+  the Make/script dry-run paths against bounded doubles, Then static assertions
+  require all four final-job dependencies, the non-dry-run guard and no status
+  function; AC-01's mutations cover failed/cancelled/skipped-dependency
+  scheduling guarantees without claiming to execute the Actions scheduler.
+  Dry-run validates notes through `verify` and issues zero Release requests;
+  the original registry jobs retain their ordering and exact environments.
   Calling `publish` with valid inputs and `dry_run=true` returns the exact
   skip line without a token, Git/file access or HTTP. Verified by planned
+  `TestBR452_v1_workflow_order_and_permissions` (AC-01),
   `TestBR452_v1_dependency_outcomes_and_dry_run` and
-  `TestBR459_v1_make_targets_and_closed_forwarding` (the latter in
+  `TestBR459_v1_make_targets_and_closed_forwarding` (the first and last in
   `tests/release-policy.test.ts`).
 - **AC-03** (BR-453 v1, BR-459 v1) — Given synthetic stable and beta
   CHANGELOGs with Unreleased, adjacent versions, Added/Changed/Fixed/Removed,
@@ -412,13 +451,20 @@ explicitly versioned here. The orchestrator runs tests/gate through Docker/Make.
   stays significant. A beta verification preserves both present and absent
   Latest snapshots. Verified by planned `TestBR456_v1_existing_release_matches`.
 - **AC-08** (BR-456 v1, BR-457 v1) — Given one differing field at a time
-  (tag, title, body text/internal whitespace/null, draft, prerelease), When
+  (tag, title, body text/internal whitespace/null, prerelease), When
   reconciling, Then exit 1 prints `release-github: FAIL existing GitHub Release differs`
   and performs no write. A stable no longer Latest, beta at Latest, or a
   changed beta Latest snapshot instead prints
   `release-github: FAIL GitHub Latest state differs`. Include multiple
   differences to prove content-before-Latest precedence. Verified by planned
-  `TestBR456_v1_existing_release_conflicts`.
+  `TestBR456_v1_existing_release_conflicts`. Given a matching draft on page 1,
+  a later page or page 10 of the forge double's release list, When scanning,
+  Then the exact draft diagnostic exits 1 with zero POSTs, including when a
+  published match also exists. Unrelated drafts do not block. Stop at the
+  first short page without further requests; ten full pages without a match
+  exit 1 with the exact list-bound diagnostic and no page 11 or POST. Model
+  by-tag lookup as returning only published objects (404 for draft-only tags).
+  Verified by planned `TestBR456_v1_draft_release_scan_and_bound`.
 - **AC-09** (BR-456 v1, BR-457 v1) — Given POST timeout/disconnect, 422,
   403/500, malformed 201, or normal 201 with absent/differing confirmation,
   When reconciliation runs, Then at most one POST is sent: matching read-back
@@ -426,7 +472,11 @@ explicitly versioned here. The orchestrator runs tests/gate through Docker/Make.
   exactly the specified diagnostics, and no uncertain write is repeated.
   Model both server-committed and uncommitted timeout outcomes and a racing
   creator with matching/conflicting notes. Verified by planned
-  `TestBR456_v1_uncertain_create_read_only_reconciliation`.
+  `TestBR456_v1_uncertain_create_read_only_reconciliation`. Include a correct
+  stable create whose immediate Latest lookup still returns the prior state:
+  fail safely with the Latest-state diagnostic, then rerun after convergence
+  and return `already matches` without a second POST, verified by planned
+  `TestBR456_v1_delayed_latest_safe_rerun`.
 - **AC-10** (BR-457 v1, BR-459 v1) — Given each script diagnostic-table
   failure and combinations exercising its precedence, When the actual entry
   runs against controlled files/process/HTTP failures, Then exact stderr,
@@ -437,15 +487,17 @@ explicitly versioned here. The orchestrator runs tests/gate through Docker/Make.
   exceptions; all payloads and synthetic credential sentinels stay out of
   output. Verified by planned `TestBR457_v1_exact_diagnostics` and
   `TestBR459_v1_endpoint_and_token_isolation`.
-- **AC-11** (BR-458 v1, BR-354 v4) — Given each recovery state in the owner
-  procedure, When the guide-driven owner model chooses a path, Then missing
-  or uncertain publications/evidence and missing go produce exactly their
-  recovery diagnostics, existing F-024 retry/cleanup rules remain, and no
-  Release is created before successful read-back. For complete publication
-  plus a failed final job, retry only that job; for unavailable/skipped jobs,
-  require the explicitly authorized original-SHA Release-only path, never
-  redispatch or rerun publishers. Verified by planned
-  `TestBR458_v1_partial_publication_recovery_matrix` and
+- **AC-11** (BR-458 v1, BR-354 v4) — Given `docs/publishing.md`, When the
+  guide-content tests inspect the recovery appendix, Then every numbered
+  recovery branch above and both exact recovery-blocked strings appear with
+  their corresponding evidence/go conditions. The guide retains F-024 retry/
+  cleanup rules, requires successful read-back before a Release, retries only
+  the failed final job when available, and requires the authorized original-SHA
+  path otherwise, without redispatch or publisher reruns. Assert the endpoint
+  unset, repository-limited contents-write/packages-read credential with short
+  expiry and revocation, and delayed-Latest rerun guidance. These are content
+  assertions; executable behavior is verified by AC-12. Verified by planned
+  `TestBR458_v1_recovery_guide_content` and
   `TestBR354_v4_automatic_release_guide` (the latter in
   `tests/release-policy.test.ts`).
 - **AC-12** (BR-452 v1, BR-458 v1, BR-459 v1, BR-354 v4) — Given the real
@@ -457,7 +509,10 @@ explicitly versioned here. The orchestrator runs tests/gate through Docker/Make.
   extraction and forge caller, asserts the ordered registry/read-back/Release
   trace, creates at most one Release and never replays a completed publisher.
   Extract and execute the guide block verbatim; failed `release-verify`
-  prevents `release-github`. Include main advancing after publication,
+  prevents `release-github`. Start with a stale `RELEASE_GITHUB_API_URL` and
+  assert it is unset before either command; intercept the default endpoint
+  through the rehearsal transport double without live network access.
+  Include main advancing after publication,
   unavailable retry, missing original artifact evidence, changed defaults,
   existing matching/conflicting Releases and denied recovery go. Preserve
   F-024's original digest, argv, approval and default-restoration assertions.
@@ -491,7 +546,11 @@ evidence at freeze/closure, with missing counters identified, not invented.
   break safe reruns or silently replace reviewed public content. An old
   stable whose Latest designation has since moved is a conflict, not authority
   to promote it again. Beta Latest preservation is a before/after snapshot,
-  not a claim to reconstruct its historical creation state.
+  not a claim to reconstruct its historical creation state. Detect matching
+  drafts through the bounded paginated release list and fail closed on an
+  exhausted bound. The by-tag endpoint returning only published releases is
+  an implementation qualification premise to confirm before implementation,
+  not a live-forge observation from this authoring task.
 - **D-4 — One write, then read-only reconciliation.** Choose the existing
   HTTP-double style and bounded GET confirmation, including uncertain POST
   outcomes. Reject blind create retries, write rollback and rerunning the
