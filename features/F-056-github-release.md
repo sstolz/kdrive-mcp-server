@@ -42,8 +42,6 @@ consumes that existing tag, without adding tag creation to the workflow.
 
 ### Out of scope
 
-- This decision-pass correction task changes only this draft.
-  It runs no tests and creates no code, BR files, commits or acceptance markers.
 - Release preparation, version bumps, dispatches, approvals, live publication,
   backfilling historical Releases, tag creation/movement/deletion, assets,
   generated release notes, automatic editing/deleting of existing Releases,
@@ -622,7 +620,9 @@ evidence at freeze/closure, with missing counters identified, not invented.
   correct published Release on the existing tag; no public content is
   overwritten. The orchestrator confirms these premises read-only at the
   first real automated release, recording any limits of the available
-  evidence. No live probe is required before freeze or implementation;
+  evidence; that run uses the job token only, so the recovery-token part of
+  the second premise stays unconfirmed until a real recovery run, where the
+  same safe outcome applies. No live probe is required before freeze or implementation;
   offline acceptance creates no Release.
 - **D-4 — One write, then read-only reconciliation.** Choose the existing
   HTTP-double style and bounded GET confirmation, including uncertain POST
