@@ -93,7 +93,7 @@ override the current Docker-only development contract.
 | F-052 | #72       | `features/F-052-oauth-qualification-proxy-hardening.md` | Done v1, accepted on main 019f0f5 (2026-11-25); BR-440–BR-442 v1, BR-096/103/127 v2, BR-143 v5 and BR-306/394 v3 active                                                                                                                                                                                                                                  |
 | F-053 | #73       | `features/F-053-http-lifecycle-hardening.md`            | Done v2 (v1 in history), accepted on main 4492616 (2026-11-25); BR-443–BR-446 v1, BR-164/166 v2 and BR-167/169 v4 active                                                                                                                                                                                                                                 |
 | F-054 | #139      | `features/F-054-process-stdio-lifecycle.md`             | Done v2 (v1 in history), accepted on main 23174da (2026-11-26); BR-447/448 v1, BR-069/254 v3 and BR-210/262 v2 active                                                                                                                                                                                                                                    |
-| F-055 | #74       | `features/F-055-content-bounds-hardening.md`            | Ready-for-freeze v1; BR-449–BR-451 v1 allocated, BR-109/424 v2 proposed; security-sensitive; P-1–P-3 measured; independent reviews and freeze pending; no acceptance                                                                                                                                                                                     |
+| F-055 | #74       | `features/F-055-content-bounds-hardening.md`            | Done v1, accepted on main 8161e4e (2026-11-28); BR-449–BR-451 v1 and BR-109/424 v2 active                                                                                                                                                                                                                                                                |
 
 Version history: [v1 immutable snapshot](../features/history/F-001-v1.md),
 [v2 immutable snapshot](../features/history/F-001-v2.md),
@@ -343,17 +343,13 @@ Next free IDs after F-054 were **F-055, BR-449, ADR-013**.
 BR-449–BR-451 v1 for a body-specific uncharged interface, periodic macrotask
 yields and worker-event classification (replacing F-009:209, with
 `ERR_WORKER_OUT_OF_MEMORY` retaining `LIMIT_EXCEEDED` before or after `started`).
-It proposes BR-109 v2 for terminal branded denial and BR-424 v2 solely to remove
-the worker-classification rationale clause; its admission rule is unchanged
-and a History line will state that Rule text is unchanged and
-`TestBR424_v1_*` names stay valid. F-055 v1 is frozen autonomously
-(PROJECT.md D-1) on 2026-11-28, with evidence on
-[PR #146](https://github.com/sstolz/kdrive-mcp-server/pull/146).
-P-1–P-3 are reconciled from `74-probe-1-orchestrator` (2026-11-28).
-Review status: strong-tier approve `74-spec-review-2-opus` (`aed0afc`),
-decision pass approve `74-spec-decision-1-fable` (`66fac55`), minor findings
-folded at freeze. No BR files or active/accepted markers are created by this
-freeze-fix phase. Item 1 remains excluded by
-owner decision `74-decision-1-owner` (2026-11-28); BR-118 v3 / BR-426 v1 remain
-unchanged. No ADR is allocated. Recheck IDs on main before freeze and PR.
+It versions BR-109 to v2 for terminal branded denial and BR-424 to v2 solely
+to remove the worker-classification rationale clause; its admission Rule text
+is unchanged and `TestBR424_v1_*` names stay valid. F-055 v1 is done,
+accepted on main `8161e4e` on 2026-11-28
+([#74 acceptance](https://github.com/sstolz/kdrive-mcp-server/issues/74#issuecomment-7246640440)); all five rule versions are active.
+Previous accepted versions remain superseded history. Item 1 remains excluded
+by owner decision `74-decision-1-owner` (2026-11-28); BR-118 v3 / BR-426 v1
+remain unchanged. No ADR is allocated.
+The follow-up from `74-code-decision-1-fable` finding 2 is tracked in #147.
 Next free IDs: **F-056, BR-452, ADR-013**.
