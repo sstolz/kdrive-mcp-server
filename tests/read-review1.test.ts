@@ -192,8 +192,8 @@ const authorizationTrace = vi.hoisted(() => ({
   beforeCompletePolicy: undefined as ((stage: number) => void) | undefined,
   afterCompletePolicy: undefined as (() => void) | undefined,
   beforeOuter: undefined as (() => void) | undefined,
-  afterComplete: undefined as (() => void) | undefined,
-  substituteFailure: undefined as unknown,
+  afterComplete: undefined as (() => void | Promise<void>) | undefined,
+  substituteFailure: undefined as Error | undefined,
   prepareSource: undefined as ((policy: object) => Promise<void>) | undefined,
 }));
 vi.mock("../src/policy/index.js", async (original) => {
@@ -235,13 +235,13 @@ vi.mock("../src/content.js", async (original) => {
             return await reader.complete(...params);
           } finally {
             authorizationTrace.activeComplete = false;
-            authorizationTrace.afterComplete?.();
+            await authorizationTrace.afterComplete?.();
           }
         },
         async authorize(...params: Parameters<typeof reader.authorize>) {
           authorizationTrace.outer++;
           authorizationTrace.beforeOuter?.();
-          return await reader.authorize(...params);
+          await reader.authorize(...params);
         },
       };
     },
@@ -505,10 +505,10 @@ it("TestBR109_v2_liveness_precedes_final_policy close_suppresses_wire", async ()
     authorizationTrace.substituteFailure = new ContentFailure(
       "VERSION_UNAVAILABLE",
     );
-    let reached = false;
-    authorizationTrace.afterComplete = () => {
+    let reached = false as boolean;
+    authorizationTrace.afterComplete = async () => {
       reached = true;
-      void w.session.close();
+      await w.session.close();
     };
     w.send({
       jsonrpc: "2.0",

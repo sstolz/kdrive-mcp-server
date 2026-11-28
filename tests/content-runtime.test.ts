@@ -21,9 +21,9 @@ export function TestBR449_v1_body_only_runtime(
   // @ts-expect-error BR-449 v1: arbitrary operations cannot select uncharged execution.
   const callbackBody: Parameters<Runtime["read"]>[0] = () =>
     content.describe({ driveId: 7, id: 3 }, runtime.signal());
-  void callbackBody;
-  // @ts-expect-error BR-449 v1: structural methods cannot supply the opaque body brand.
+  expect(callbackBody).toBeTypeOf("function");
   void runtime.read(
+    // @ts-expect-error BR-449 v1: structural methods cannot supply the opaque body brand.
     {
       read: () => content.describe({ driveId: 7, id: 3 }, runtime.signal()),
       close() {},

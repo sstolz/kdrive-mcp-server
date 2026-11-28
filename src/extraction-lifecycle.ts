@@ -18,6 +18,25 @@ export interface ExtractionOwnership {
 }
 const discard = () => {};
 
+/** BR-451 v1: inspect unknown error payloads without invoking a code getter. */
+function resourceLimit(error: unknown): boolean {
+  try {
+    if (
+      (typeof error !== "object" || error === null) &&
+      typeof error !== "function"
+    )
+      return false;
+    const code = Object.getOwnPropertyDescriptor(error, "code");
+    return (
+      code !== undefined &&
+      "value" in code &&
+      code.value === "ERR_WORKER_OUT_OF_MEMORY"
+    );
+  } catch {
+    return false;
+  }
+}
+
 /** BR-118 v3/426: after settlement only the exit watcher and permit survive.
  * No worker listener or pending termination handler retains the invocation,
  * request/source, result, or promise resolvers after detach.
@@ -74,8 +93,13 @@ class OwnedWorker {
   private readonly onAbort = () => {
     this.finish(undefined, "ACCESS_DENIED");
   };
-  private readonly onError = () => {
-    this.finish(undefined, "LIMIT_EXCEEDED");
+  private readonly onError = (error: unknown) => {
+    this.finish(
+      undefined,
+      this.started || resourceLimit(error)
+        ? "LIMIT_EXCEEDED"
+        : "CONTENT_UNAVAILABLE",
+    );
   };
   private readonly onExit = () => {
     if (this.exited) return;
@@ -87,7 +111,7 @@ class OwnedWorker {
     this.permit.workerExited();
     if (!this.stopping) {
       this.stopping = true;
-      this.code = "LIMIT_EXCEEDED";
+      this.code = this.started ? "LIMIT_EXCEEDED" : "CONTENT_UNAVAILABLE";
     }
     this.settle();
   };

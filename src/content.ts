@@ -1,3 +1,4 @@
+import { setImmediate } from "node:timers/promises";
 import type { ResolvedConfiguration } from "./config.js";
 import { navigatePolicy, type Ref } from "./policy/index.js";
 import { record, reference } from "./policy/values.js";
@@ -52,14 +53,16 @@ export interface ContentDependencies {
   describe(target: Ref, signal: AbortSignal): Promise<unknown>;
   open(request: ContentRange, signal: AbortSignal): Promise<unknown>;
 }
+const bodyBrand = Symbol("validated content body");
 interface Body {
+  readonly [bodyBrand]: true;
   read(max: number, signal: AbortSignal): Promise<unknown>;
   close(): void;
 }
 interface Runtime {
   signal(): AbortSignal;
   alive(): void;
-  read<T>(port: () => Promise<T>): Promise<T>;
+  read(body: Body, max: number): Promise<unknown>;
   call<T>(
     port: () => Promise<T>,
     retry: boolean,
@@ -88,6 +91,7 @@ function bodyOf(value: unknown): Body {
   const read = data.read as Body["read"],
     close = data.close as Body["close"];
   return {
+    [bodyBrand]: true,
     read: (max, signal) => Reflect.apply(read, value, [max, signal]),
     close: () => {
       Reflect.apply(close, value, []);
@@ -308,10 +312,11 @@ export function createContentReader(
           );
         }
         bytes = Buffer.alloc(count);
-        let read = 0;
+        let read = 0,
+          dataReads = 0;
         while (read < count) {
           const max = Math.min(16384, count - read);
-          const chunk = await runtime.read(() => body.read(max, signal));
+          const chunk = await runtime.read(body, max);
           if (
             !(chunk instanceof Uint8Array) ||
             ![Uint8Array.prototype, Buffer.prototype].includes(
@@ -323,9 +328,15 @@ export function createContentReader(
             fail("CONTENT_UNAVAILABLE");
           bytes.set(chunk, read);
           read += byteLength(chunk);
+          // BR-450 v1: give cancellation and deadlines a macrotask boundary,
+          // including before the EOF probe when the last data read is 1,024.
+          if (++dataReads % 1024 === 0) {
+            runtime.alive();
+            await setImmediate();
+            runtime.alive();
+          }
         }
-        if ((await runtime.read(() => body.read(1, signal))) !== null)
-          fail("CONTENT_UNAVAILABLE");
+        if ((await runtime.read(body, 1)) !== null) fail("CONTENT_UNAVAILABLE");
       } finally {
         cleanup();
       }
