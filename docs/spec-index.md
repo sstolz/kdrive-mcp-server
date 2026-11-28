@@ -93,6 +93,7 @@ override the current Docker-only development contract.
 | F-052 | #72       | `features/F-052-oauth-qualification-proxy-hardening.md` | Done v1, accepted on main 019f0f5 (2026-11-25); BR-440–BR-442 v1, BR-096/103/127 v2, BR-143 v5 and BR-306/394 v3 active                                                                                                                                                                                                                                  |
 | F-053 | #73       | `features/F-053-http-lifecycle-hardening.md`            | Done v2 (v1 in history), accepted on main 4492616 (2026-11-25); BR-443–BR-446 v1, BR-164/166 v2 and BR-167/169 v4 active                                                                                                                                                                                                                                 |
 | F-054 | #139      | `features/F-054-process-stdio-lifecycle.md`             | Done v2 (v1 in history), accepted on main 23174da (2026-11-26); BR-447/448 v1, BR-069/254 v3 and BR-210/262 v2 active                                                                                                                                                                                                                                    |
+| F-055 | #74       | `features/F-055-content-bounds-hardening.md`            | Ready-for-freeze v1; BR-449–BR-450 v1 allocated, BR-109/424 v2 proposed; security-sensitive; P-1–P-3 measured; independent reviews and freeze pending; no acceptance                                                                                                                                                                                                                     |
 
 Version history: [v1 immutable snapshot](../features/history/F-001-v1.md),
 [v2 immutable snapshot](../features/history/F-001-v2.md),
@@ -336,4 +337,15 @@ F-054 v2 is done (v1 in `features/history/F-054-v1.md`), accepted on main `23174
 V2 records the earlier, stricter cleanup timing implemented on accepted main;
 previous accepted rule versions remain superseded history. No ADR is allocated.
 Deferred minor findings are tracked in #144.
-Next free IDs: **F-055, BR-449, ADR-013**.
+Next free IDs after F-054 were **F-055, BR-449, ADR-013**.
+
+#74 allocates [F-055 v1](../features/F-055-content-bounds-hardening.md) and
+BR-449–BR-450 v1 for a body-specific uncharged interface and periodic macrotask
+yields. It proposes BR-109 v2 for terminal policy denial and BR-424 v2 for
+pre-start worker error/exit classification. F-055 v1 is ready-for-freeze;
+P-1–P-3 are reconciled from `74-probe-1-orchestrator` (2026-11-28).
+Independent reviews and freeze remain pending. No BR files or
+active/accepted markers are created by this draft. Item 1 remains excluded by
+owner decision `74-decision-1-owner` (2026-11-28); BR-118 v3 / BR-426 v1 remain
+unchanged. No ADR is allocated. Recheck IDs on main before freeze and PR.
+Next free IDs: **F-056, BR-451, ADR-013**.
