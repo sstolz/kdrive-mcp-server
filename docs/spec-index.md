@@ -340,12 +340,16 @@ Deferred minor findings are tracked in #144.
 Next free IDs after F-054 were **F-055, BR-449, ADR-013**.
 
 #74 allocates [F-055 v1](../features/F-055-content-bounds-hardening.md) and
-BR-449–BR-450 v1 for a body-specific uncharged interface and periodic macrotask
-yields. It proposes BR-109 v2 for terminal policy denial and BR-424 v2 for
-pre-start worker error/exit classification. F-055 v1 is ready-for-freeze;
+BR-449–BR-451 v1 for a body-specific uncharged interface, periodic macrotask
+yields and worker-event classification (replacing F-009:208, with
+`ERR_WORKER_OUT_OF_MEMORY` retaining `LIMIT_EXCEEDED` before or after `started`).
+It proposes BR-109 v2 for terminal branded denial and BR-424 v2 solely to remove
+the worker-classification rationale clause; its admission rule is unchanged
+and a History line is planned. F-055 v1 is ready-for-freeze;
 P-1–P-3 are reconciled from `74-probe-1-orchestrator` (2026-11-28).
-Independent reviews and freeze remain pending. No BR files or
+Review `74-spec-review-1-opus` findings are addressed; fresh independent
+approval, the security decision pass and freeze remain pending. No BR files or
 active/accepted markers are created by this draft. Item 1 remains excluded by
 owner decision `74-decision-1-owner` (2026-11-28); BR-118 v3 / BR-426 v1 remain
 unchanged. No ADR is allocated. Recheck IDs on main before freeze and PR.
-Next free IDs: **F-056, BR-451, ADR-013**.
+Next free IDs: **F-056, BR-452, ADR-013**.

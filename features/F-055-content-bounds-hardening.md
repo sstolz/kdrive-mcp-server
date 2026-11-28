@@ -15,7 +15,8 @@ cancellation, and failure handling must preserve fresh policy and fixed errors.
 Source inspection identifies the control flow. Pre-freeze runtime measurements
 P-1–P-3 are recorded in #74 as `74-probe-1-orchestrator` (Node v26.13.0,
 dev container, 2026-11-28) and reconciled below. This v1 draft is ready for
-independent review; it grants no freeze, implementation or acceptance status.
+fresh independent re-review after `74-spec-review-1-opus`; it grants no freeze,
+implementation or acceptance status.
 
 ## Scope
 
@@ -24,10 +25,16 @@ independent review; it grants no freeze, implementation or acceptance status.
 - Add periodic macrotask yields to body consumption, including complete-source
   extraction, without charging fragments or introducing a fragment cap.
 - Classify worker `error` and unexpected `exit` by receipt of `started` in
-  `src/extraction-lifecycle.ts`.
-- Skip the outer `kdrive_read` authorization after an existing policy
-  `ACCESS_DENIED`; retain final authorization for other content-dependent
-  failures under the existing liveness rules.
+  `src/extraction-lifecycle.ts`, preserving `LIMIT_EXCEEDED` for
+  `ERR_WORKER_OUT_OF_MEMORY` before or after `started`.
+- Skip the outer `kdrive_read` authorization after any recognized branded
+  `ContentFailure("ACCESS_DENIED")`, including policy denial, dependency errors
+  mapped to that code and non-file items; retain final authorization for other
+  content-dependent failures under the existing liveness rules.
+- Allow an internal yield-scheduler injection seam for deterministic tests
+  (including the large AC-04 fixture). Production defaults to awaiting Node
+  `setImmediate`; AC-02 exercises that default without replacing the scheduler.
+  No public option or configuration is added.
 
 ### Out of scope
 
@@ -42,8 +49,10 @@ independent review; it grants no freeze, implementation or acceptance status.
 
 ## Business rules
 
-BR-449–BR-450 v1 are new. BR-424 v2 and BR-109 v2 are proposed same-purpose
-versions; inherited clauses hold except for the explicit deltas below.
+BR-449–BR-451 v1 are new. BR-109 v2 is a proposed same-purpose version.
+BR-424 v2 only removes the worker-classification clause from its rationale;
+its admission rule remains unchanged. Inherited clauses hold except for the
+explicit deltas below.
 Recheck sequential IDs on main before freeze and again before opening the PR.
 
 - **BR-449 v1** — The uncharged runtime read accepts only an already-open,
@@ -55,12 +64,14 @@ Recheck sequential IDs on main before freeze and again before opening the PR.
   liveness checked before and after the yield. P-1 in
   `74-probe-1-orchestrator` establishes this scheduling boundary. Verified by:
   AC-02–AC-04.
-- **BR-424 v2** — A worker `error` or unexpected `exit` that initiates failure
-  before the parent accepts the exact `{started:true}` message maps to
-  `CONTENT_UNAVAILABLE`, both for `error` followed by `exit` and for `exit`
-  alone without `error`; after that message it maps to `LIMIT_EXCEEDED`.
-  P-2 in `74-probe-1-orchestrator` measured both pre-start paths. Verified by:
-  AC-05–AC-06.
+- **BR-451 v1** — A worker resource-limit `error` with code
+  `ERR_WORKER_OUT_OF_MEMORY` maps to `LIMIT_EXCEEDED` before or after the
+  parent accepts the exact `{started:true}` message; any other worker `error`
+  or unexpected `exit` initiating failure before that message maps to
+  `CONTENT_UNAVAILABLE`, and after it maps to `LIMIT_EXCEEDED`. An `error`
+  followed by `exit` settles once; earlier abort or timeout keeps its selected
+  `ACCESS_DENIED` or `REQUEST_TIMEOUT`. P-2 in `74-probe-1-orchestrator`
+  measured the non-resource-limit pre-start paths. Verified by: AC-05–AC-06.
 - **BR-109 v2** — A live `kdrive_read` whose content outcome is already a
   recognized `ContentFailure("ACCESS_DENIED")` returns `ACCESS_DENIED` without
   another authorization; all other content-dependent outcomes retain the
@@ -76,9 +87,16 @@ cleanup; BR-111 / BR-117 retain complete-source and cumulative bounds.
 BR-118 v3 / BR-426 v1 retain termination, detach and permit ownership.
 BR-120 retains fixed redacted errors. BR-123 v2 already specifies unavailable
 content dependencies and does not pin worker-event classification; it is not
-versioned. BR-424 v1's rationale explicitly pins worker error/exit to
-`LIMIT_EXCEEDED`, so v2 must update that clause and its examples/tests rather
-than silently contradict it. No BR record is changed during this draft phase.
+versioned. BR-451 v1 replaces the blanket contract clause in
+[F-009:208](F-009-bounded-content-reading.md#contract-details), “Worker
+heap/abnormal exit is `LIMIT_EXCEEDED`”, while retaining its heap-limit result.
+F-009 remains a historical done spec. BR-424 v2 removes only “and worker
+error/exit” from its rationale's final `LIMIT_EXCEEDED` sentence, leaving
+“Size limits retain `LIMIT_EXCEEDED`” and its Rule, admission examples and
+verification unchanged. Implementation will add a History line:
+`v2 — <implementation date> — F-055 v1 (#74) — removed worker error/exit
+classification from the rationale; admission rule unchanged; classification
+now defined by BR-451 v1`. No BR record is changed during this draft phase.
 
 ## Contract details
 
@@ -103,9 +121,11 @@ starts after liveness fails; cleanup remains exactly once. There is no new
 wall-clock response guarantee on a blocked event loop. The bound is on reads
 between scheduling opportunities, never on total fragments accepted.
 
-Worker classification uses parent-observed event order, not thread creation
-or a guessed cause. An `error` followed by `exit` settles once; exit caused by
-termination after an already-selected outcome does not replace that outcome.
+Worker classification uses the explicit `ERR_WORKER_OUT_OF_MEMORY` code for
+resource-limit failures and parent-observed `started` order for other events,
+not thread creation or a guessed cause. An `error` followed by `exit` settles
+once; exit caused by termination after an already-selected outcome does not
+replace that outcome.
 Malformed/duplicate messages, constructor failure, declared worker result
 codes, timers, abort, termination rejection and deadline detach keep existing
 behavior and precedence. For the event-mapping ACs, authorization succeeds and
@@ -127,16 +147,20 @@ exception message supplied by a dependency.
 ## Acceptance criteria
 
 All names below are planned tests, not execution claims. `E(code)` means exactly
-`{isError:true,content:[{type:"text",text:code}]}`. Use synthetic ports and
-controlled scheduling; the separate real-runtime premises are established by
+`{isError:true,content:[{type:"text",text:code}]}`. Error shapes stay unchanged:
+resource reads reject with `ProtocolError(-32000, code)` rather than `E(code)`.
+Use synthetic ports and controlled scheduling except for AC-02's real default
+yield; the separate real-runtime premises are established by
 `74-probe-1-orchestrator` and do not constitute execution of these planned ACs.
 Keep the unchanged F-038 boundary tests as characterization controls.
 
-- **AC-01** (BR-449 v1) — Given the runtime type and a validated opened body,
+- **AC-01** (BR-449 v1) — Given runtime type
+  `Parameters<typeof createContentReader>[3]` from `src/content.ts` and a
+  validated opened body,
   When compiling calls using that body and an arbitrary operation callback,
   Then the body call typechecks and the callback call is rejected (negative
-  type assertion); given a charged-operation fixture, When operations 512 and
-  513 are attempted, Then only 512 starts and the latter returns
+  type assertion); given a charged-operation fixture, When operations 1–513
+  are attempted, Then operations 1–512 start; operation 513 does not and returns
   `E("LIMIT_EXCEEDED")`, while consuming an admitted body's data and EOF adds
   zero operations and performs no retry. Verified by planned
   `TestBR449_v1_body_only_runtime` in `tests/content-runtime.test.ts` (included
@@ -146,17 +170,30 @@ Keep the unchanged F-038 boundary tests as characterization controls.
   When consuming 1,023, 1,024 and 1,025 bytes then EOF in separate invocations,
   Then there are respectively 0, 1 and 1 awaited macrotask yields, the first
   yield is after data read 1,024 and before the next read (EOF included), all
-  exact expected bytes are returned and the body closes once. Verify through
+  exact expected bytes are returned and the body closes once. For each fixture
+  of at least 1,024 bytes, arm a real `setImmediate` callback before read 1
+  without injecting a scheduler: it must run after data read 1,024 and before
+  the next data or EOF read. A microtask-only yield variant must fail this
+  assertion; the production default uses real Node `setImmediate`. Verify
+  through
   raw download, resource read and complete-source `kdrive_read` paths with
   their unchanged output projections. Verified by planned
   `TestBR450_v1_yield_boundary_all_consumers` in
   `tests/content-runtime.test.ts`.
 - **AC-03** (BR-450 v1) — Given an immediately-resolved one-byte body longer
   than 1,024 bytes with cancellation or deadline expiry scheduled during its
-  first yield, When that macrotask runs, Then return respectively
-  `E("ACCESS_DENIED")` or `E("REQUEST_TIMEOUT")`, perform no read 1,025, close
-  once and publish no partial result; session close suppresses wire output.
-  Run each row through all AC-02 consumers. Verified by planned
+  first yield, When that macrotask runs, Then the following unchanged error
+  shapes hold for each consumer:
+
+  | Consumer | Cancellation | Deadline expiry |
+  | --- | --- | --- |
+  | Raw `kdrive_download` | `E("ACCESS_DENIED")` | `E("REQUEST_TIMEOUT")` |
+  | Resource read | `ProtocolError(-32000, "ACCESS_DENIED")` | `ProtocolError(-32000, "REQUEST_TIMEOUT")` |
+  | Complete-source `kdrive_read` | `E("ACCESS_DENIED")` | `E("REQUEST_TIMEOUT")` |
+
+  Each row performs no read 1,025, closes once and publishes no partial result.
+  Session close during the yield also prevents read 1,025, closes once and
+  suppresses wire output for every consumer. Verified by planned
   `TestBR450_v1_yield_allows_abort_deadline_and_close` in
   `tests/content-runtime.test.ts`.
 - **AC-04** (BR-450 v1, BR-449 v1) — Given an authorized 8,388,608-byte ASCII
@@ -171,21 +208,34 @@ Keep the unchanged F-038 boundary tests as characterization controls.
   `TestBR450_v1_fragmentation_keeps_byte_bounds` in
   `tests/read-boundaries.test.ts`; use a controlled yield scheduler for the
   large fixture, not millions of real timers.
-- **AC-05** (BR-424 v2) — Given a worker with no accepted `started`, When it
-  emits `error` then `exit`, or exits without `error`, Then the read returns
-  exactly `E("CONTENT_UNAVAILABLE")` once, retains its permit until confirmed
-  exit and publishes no worker details. Include the measured P-2 paths from
-  `74-probe-1-orchestrator`: import failure and throw before `started` each emit `error` then `exit:1`, while
-  `process.exit(3)` before `started` emits only `exit:3`. Also test exit code
-  0 and late duplicate events. Verified by planned
-  `TestBR424_v2_before_started_error_and_exit` in
+- **AC-05** (BR-451 v1) — Given a worker and successful authorization,
+  When the following parent-observed event sequences occur, Then each returns
+  the stated exact result once, retains its permit until confirmed exit and
+  publishes no worker details:
+
+  | Accepted `started` | Event sequence | Expected result |
+  | --- | --- | --- |
+  | No | Import failure or throw, `error` then `exit:1` (P-2) | `E("CONTENT_UNAVAILABLE")` |
+  | No | `process.exit(3)`, only `exit:3` (P-2) | `E("CONTENT_UNAVAILABLE")` |
+  | No | Unexpected `exit:0`, no `error` | `E("CONTENT_UNAVAILABLE")` |
+  | No | `error` with `ERR_WORKER_OUT_OF_MEMORY`, then `exit` | `E("LIMIT_EXCEEDED")` |
+  | Yes | `error` with `ERR_WORKER_OUT_OF_MEMORY`, then `exit` | `E("LIMIT_EXCEEDED")` |
+  | No | Abort selected, then non-resource-limit `error`/`exit` | `E("ACCESS_DENIED")` |
+  | No | Timeout selected, then non-resource-limit `error`/`exit` | `E("REQUEST_TIMEOUT")` |
+  | No | Abort selected, then `ERR_WORKER_OUT_OF_MEMORY`/`exit` | `E("ACCESS_DENIED")` |
+  | No | Timeout selected, then `ERR_WORKER_OUT_OF_MEMORY`/`exit` | `E("REQUEST_TIMEOUT")` |
+
+  For every row, late duplicate events cannot settle again or replace the
+  selected outcome. P-2 paths cite `74-probe-1-orchestrator`; resource-limit
+  and precedence rows are planned coverage, not measured P-2 claims. Verified
+  by planned `TestBR451_v1_before_started_error_and_exit` in
   `tests/read-worker-lifecycle.test.ts`.
-- **AC-06** (BR-424 v2) — Given the same fixture after accepting
+- **AC-06** (BR-451 v1) — Given the same fixture after accepting
   `{started:true}`, When worker error/exit occurs in the AC-05 rows, Then
   return exactly `E("LIMIT_EXCEEDED")` once with unchanged exit-before-release
   ownership; an earlier abort or timeout instead retains `ACCESS_DENIED` or
-  `REQUEST_TIMEOUT`. Verified by planned
-  `TestBR424_v2_after_started_mapping_and_precedence` in
+  `REQUEST_TIMEOUT`, including for `ERR_WORKER_OUT_OF_MEMORY`. Verified by
+  planned `TestBR451_v1_after_started_mapping_and_precedence` in
   `tests/read-worker-lifecycle.test.ts`.
 - **AC-07** (BR-109 v2) — Given the no-retry nonempty source fixture with
   policy denial at stage 1, 2, 3 or 4 and successful policy answers configured
@@ -195,7 +245,20 @@ Keep the unchanged F-038 boundary tests as characterization controls.
   rejects after the change, Then `kdrive_read` returns exactly
   `E("ACCESS_DENIED")` with respectively complete=1/2/3/4, outer=0,
   total=1/2/3/4, no subsequent authorization and no extraction; after stage 4
-  the body has closed once. Verified by planned
+  the body has closed once. Include these additional rows:
+
+  - `open` throws an unrecognized dependency error while live: the existing
+    bounded wrapper maps it to branded `ACCESS_DENIED`; complete=3, outer=0,
+    total=3, result `E("ACCESS_DENIED")`, no extraction. No opened body exists.
+  - A branded denial at complete-source stage N after exactly 512 charged
+    operations have started, with the skipped outer authorization otherwise
+    requiring operation 513: complete=N, outer=0, total=N, result
+    `E("ACCESS_DENIED")`; operation 513 never starts and cannot replace the
+    denial with `LIMIT_EXCEEDED`. Use a synthetic charged-runtime fixture
+    to establish the budget state before stage N's denial settles.
+
+  Skipping the outer call for dependency-mapped or non-file-item branded
+  denial preserves the existing fixed denial result. Verified by planned
   `TestBR109_v2_existing_denial_is_terminal` in `tests/read-review1.test.ts`.
 - **AC-08** (BR-109 v2) — Given the no-retry nonempty source fixture, P-3 in
   `74-probe-1-orchestrator` establishes these unchanged-code baselines, which
@@ -242,14 +305,22 @@ Keep the unchanged F-038 boundary tests as characterization controls.
   timers (unnecessary scheduling overhead) and a fragment cap (forbidden by
   F-038). The measurement supports scheduling opportunities, not a throughput
   or wall-clock response guarantee.
-- **D-4 — Version existing failure rules.** Choose parent-observed `started`
-  to distinguish startup unavailability from the retained post-start limit
-  result. Reject mapping all events to unavailable or keeping all as limits.
-  P-2 in `74-probe-1-orchestrator` measured startup/import failure and a
-  pre-start throw as `error` then `exit:1`, pre-start `process.exit(3)` as
-  `exit:3` alone, and a post-start throw as `message`, `error`, `exit:1`.
-  Handling only `error` would miss the measured exit-only path. BR-424 v2
-  changes its existing blanket clause; no duplicate rule is added.
+- **D-4 — Separate worker classification from admission.** Choose BR-451 v1
+  for worker events and BR-424 v2 solely to remove the rationale clause, with
+  its admission rule unchanged and a History line planned. BR-451 replaces
+  F-009:208's blanket worker heap/abnormal-exit classification. Parent-observed
+  `started` distinguishes non-resource-limit startup unavailability from the
+  retained post-start limit result. Keep `LIMIT_EXCEEDED` for explicit
+  `ERR_WORKER_OUT_OF_MEMORY` before or after `started`: workerData transfer
+  and module imports can hit the resource limit before the message. Reject
+  mapping that pre-start resource-limit failure to `CONTENT_UNAVAILABLE`,
+  because it weakens the F-009 contract. Reject keeping all non-resource-limit
+  startup events as limits. P-2 in `74-probe-1-orchestrator` measured
+  startup/import failure and a pre-start throw as `error` then `exit:1`,
+  pre-start `process.exit(3)` as `exit:3` alone, and a post-start throw as
+  `message`, `error`, `exit:1`. Handling only `error` would miss the measured
+  exit-only path. Resource-limit classification uses the explicit code and
+  preserves earlier liveness outcomes.
 - **D-5 — Denial is already final.** Version BR-109 to omit only the redundant
   authorization after recognized denial. Reject deleting final authorization
   for other content failures, which could reveal content-dependent outcomes
@@ -262,14 +333,43 @@ Keep the unchanged F-038 boundary tests as characterization controls.
 
 ## Stress-test
 
-Not independently reviewed. No review verdict, freeze or test result is claimed.
+Review `74-spec-review-1-opus` returned `changes`. Dispositions in this
+never-frozen v1 revision:
+
+- **Finding 1 (major) — Retained with orchestrator decision.** Allocate
+  BR-451 v1 for worker-event classification; BR-424 v2 only removes the
+  rationale clause, preserving its Rule and planning a History line. Cite
+  F-009:208 as the replaced contract clause; advance the next free ID to BR-452.
+- **Finding 2 (major) — Retained.** AC-03 now gives each consumer its expected
+  error shape, including resource `ProtocolError(-32000, code)`, and explicitly
+  preserves existing shapes.
+- **Finding 3 (major) — Retained with orchestrator decision.** BR-451, D-4 and
+  AC-05 preserve `LIMIT_EXCEEDED` for `ERR_WORKER_OUT_OF_MEMORY` before and
+  after `started`. Mapping the pre-start resource-limit failure to unavailable
+  is rejected because it weakens F-009's contract.
+- **Finding 4 (minor) — Retained.** AC-05 adds earlier abort and timeout rows
+  before pre-start error/exit, including resource-limit errors; the selected
+  liveness outcome remains authoritative.
+- **Finding 5 (minor) — Retained.** Scope covers every recognized branded
+  denial. AC-07 adds unrecognized `open` error mapping and a stage-N denial
+  with the skipped outer call otherwise requiring operation 513.
+- **Finding 6 (minor) — Retained.** Scope declares the internal test seam;
+  AC-02 observes a real callback armed before read 1 with the production
+  scheduler and rejects a microtask-only variant. AC-04 uses the controlled
+  seam for the large fixture.
+- **Finding 7 (minor) — Retained.** AC-01 names
+  `Parameters<typeof createContentReader>[3]` as the runtime type source and
+  states that operations 1–512 start while 513 does not.
+
+Every disposition above cites `74-spec-review-1-opus`. No approval, freeze or
+execution result is claimed. Status remains `ready-for-freeze`, version 1.
 Freeze still requires fresh strong-tier approval and the security-sensitive
 strongest-tier decision pass. The orchestrator records the reviewed SHA, freeze
 evidence and exposed token counters in #74; author usage unavailable here is
-reported as unavailable, never estimated. The orchestrator obtains fresh
-reviews and records retained/rejected findings with reasons here before freeze. After freeze, characterize touched behavior,
-write the AC tests first and record expected failures before implementation;
-then run the Docker local gate, PR CI and actual-main acceptance. Implementation
-prepares BR-109 v2 / BR-424 v2 histories and boundary examples plus new BR records
-as pending acceptance; accepted markers wait for actual-main acceptance under
-AGENTS.md §7.
+reported as unavailable, never estimated. After freeze, characterize touched
+behavior, write the AC tests first and record expected failures before
+implementation; then run the Docker local gate, PR CI and actual-main
+acceptance. Implementation prepares BR-109 v2 / BR-424 v2 histories and new
+BR-449–BR-451 v1 records as pending acceptance; BR-424's admission examples and
+verification remain unchanged. Accepted markers wait for actual-main acceptance
+under AGENTS.md §7.
