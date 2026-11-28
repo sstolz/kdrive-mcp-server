@@ -42,7 +42,7 @@ consumes that existing tag, without adding tag creation to the workflow.
 
 ### Out of scope
 
-- This authoring task changes only this draft and `docs/spec-index.md`.
+- This decision-pass correction task changes only this draft.
   It runs no tests and creates no code, BR files, commits or acceptance markers.
 - Release preparation, version bumps, dispatches, approvals, live publication,
   backfilling historical Releases, tag creation/movement/deletion, assets,
@@ -102,13 +102,15 @@ and before the implementation PR. No ADR is allocated.
   the Release job from running. Verified by: AC-01–AC-02, AC-12.
 - **BR-453 v1** — Release notes are exactly the canonical body extracted
   from the single dated CHANGELOG section for the requested version under
-  the extraction contract below; missing, duplicate, malformed or empty
+  the extraction contract below; missing, duplicate, malformed, empty or oversized
   sections fail rather than substituting Unreleased or generated notes.
   Verified by: AC-03–AC-04.
 - **BR-454 v1** — A newly created Release is public, non-draft, named
   `v<version>` and attached to `v<version>`; stable uses `prerelease: false`
   and `make_latest: "true"`, while beta uses `prerelease: true` and
-  `make_latest: "false"`, preserving GitHub Latest. Verified by: AC-05.
+  `make_latest: "false"`, preserving GitHub Latest. A stable create is allowed
+  only when the pre-create Latest snapshot is absent or names a supported
+  stable tag of strictly lower SemVer precedence. Verified by: AC-05, AC-08.
 - **BR-455 v1** — Before a Release write, the local checkout and the
   existing local and remote release tag resolve to `RELEASE_SHA`; missing,
   unreadable or differing evidence stops publication without creating or
@@ -119,7 +121,9 @@ and before the implementation PR. No ADR is allocated.
   without editing the Release or tags. A matching draft found by the bounded
   release-list scan below blocks publication without a POST; an incomplete
   scan fails closed. An uncertain create is reconciled
-  read-only, never blindly repeated. Verified by: AC-07–AC-09.
+  read-only, never blindly repeated. An absent stable Release with a Latest
+  snapshot that fails BR-454's create condition causes zero POSTs and the
+  Latest-state diagnostic. Verified by: AC-07–AC-09.
 - **BR-457 v1** — Each new failure emits exactly its fixed diagnostic below
   and exits nonzero, without token, notes, response body or exception text in
   the diagnostic. Verified by: AC-04, AC-06–AC-10.
@@ -156,15 +160,21 @@ Both accept the existing supported version syntax: plain stable `X.Y.Z` or
 `X.Y.Z-beta.N`, with canonical nonnegative decimal components and no leading
 zeroes except `0`. No other prerelease or build metadata is accepted.
 
-Decode UTF-8 strictly and normalize CRLF to LF. Outside fenced code blocks,
-a target section starts with exactly `## [<version>] - YYYY-MM-DD`, with a
-valid calendar date, and ends before the next level-2 heading or EOF.
+Decode UTF-8 strictly and normalize CRLF to LF. Track fence state across the
+whole file, starting outside a fence, including before and after the selected
+section. Outside fences, a target section starts with exactly
+`## [<version>] - YYYY-MM-DD`, with a valid calendar date, and ends before
+the next line matching `^## ` (column zero, literal SPACE) or EOF.
 An undated/invalid-date target heading is malformed. Count target headings
 throughout the file, including after the selected section: more than one is
 duplicate, even if one lacks a valid date. Heading-looking text inside a
-backtick or tilde fence is body text, not a delimiter or duplicate. Fences
-follow the Markdown rule of at least three matching opening characters and
-a closing run at least as long; an unclosed fence fails as malformed.
+backtick or tilde fence is body text, not a delimiter or duplicate. An opening
+fence matches ````^ {0,3}(`{3,}|~{3,})(.*)$````; a backtick opener's suffix contains
+no backticks. While inside a fence, only a line matching `^ {0,3}C{N,}[ \t]*$`
+closes it, where C is its opening character and N its opening run length.
+Other fence-looking lines are body text. Four or more leading spaces, or a
+list marker before the fence, do not open or close a fence. An unclosed fence
+anywhere in the file fails as malformed.
 
 Remove single-line reference definitions outside fences matching
 `^[ \t]{0,3}\[[^\]\r\n]+\]:[ \t]*\S.*$`. This includes version-comparison
@@ -177,6 +187,10 @@ LF/outer-blank-line normalization defines comparison of an existing Release
 body; internal whitespace, wording and links remain significant. A null body
 does not match nonempty notes. This is a single-line reference-definition
 contract; multiline reference-definition syntax is not introduced here.
+The canonical body, including its terminal LF, is limited to 125,000 Unicode
+code points. Check this offline in `notes`, hence during `verify`, and through
+the shared extractor in `publish`; exceeding the bound fails with the fixed
+notes-size diagnostic before any registry publication in the workflow.
 
 `make release-notes` depends only on the container-config guard and runs
 `$(COMPOSE) run --rm -T -e RELEASE_VERSION dev node scripts/release-github.ts notes`.
@@ -190,7 +204,8 @@ Fixtures live under `tests/fixtures/release/github-release/`; tests use Vitest,
 temporary checkouts and asynchronous child execution like the release tests.
 
 `publish` validates version, full lowercase 40-hex SHA and literal boolean
-before any file, Git or forge operation. In Actions, an API endpoint override
+before any file, Git or forge operation. The endpoint guard applies to every
+mode, including `notes` and invalid modes: in Actions, an API endpoint override
 is refused even when empty, before any other operation, exactly as in the
 existing release scripts. Outside Actions, the override is solely a double
 seam. A valid `dry_run=true` then exits 0 with
@@ -213,7 +228,10 @@ requested SHA, and in Actions `GITHUB_SHA` must equal it too. Peel the local
 tag to a commit, then resolve the exact remote tag through the GitHub API,
 following annotated tag objects to their commit (at most eight tag objects;
 cycles, missing objects and non-commit targets fail). Lightweight and annotated
-tags are supported. Recheck the remote tag immediately before POST. Never
+tags are supported. Recheck the remote tag immediately before POST and again
+after a 201, before confirmation GETs or success. A missing, unreadable or
+different remote tag at either recheck uses the remote-tag diagnostic; after
+a write, stop without repair or another POST. Never
 call a Git ref create/update/delete endpoint or a Git push, and never supply
 `target_commitish` as a fallback for an absent tag. Retain F-024's P-5 tag
 protection prerequisite: Release creation is not permission to create a tag.
@@ -245,7 +263,13 @@ is malformed lookup evidence, not an existing-Release comparison case.
 Latest snapshots compare ID and tag; absence is a distinct snapshot.
 Malformed JSON/fields fail closed.
 
-For an absent Release, POST exactly `tag_name`, `name`, `body`, `draft: false`,
+For an absent stable Release, permit POST only if the Latest snapshot is
+absent or its tag is exactly `v<supported stable version>` of strictly lower
+SemVer precedence than the candidate. A newer stable, equal version on another
+Release ID, beta, unsupported or unparsable Latest tag fails with the existing
+Latest-state diagnostic and zero POSTs. Existing matching Releases follow the
+comparison path, without this create-only condition.
+For an eligible absent Release, POST exactly `tag_name`, `name`, `body`, `draft: false`,
 `prerelease` and `make_latest` as defined in BR-454, without assets, generated
 notes or a target commit fallback. On 201, GET by tag and GET Latest again
 before reporting success. Stable must be the Latest Release ID; beta must
@@ -280,7 +304,7 @@ Missing/invalid dry_run. Every other table row exits 1, including a missing
 or empty token. Stop at the first applicable failure: endpoint guard, mode,
 version, SHA, boolean, dry-run skip, token, checkout, local tag, notes, remote
 tag, release-list scan, Release lookup, Latest lookup, comparison/create,
-confirmation. `notes` uses only mode/version/notes checks.
+confirmation. `notes` uses the endpoint guard, then mode/version/notes checks.
 Upstream skipped jobs emit no new diagnostic; their existing failure remains
 the reason no Release job ran. Existing F-024 diagnostics are unchanged.
 
@@ -299,19 +323,21 @@ the reason no Release job ran. Existing F-024 diagnostics are unchanged.
 | Multiple target headings | `release-github: FAIL CHANGELOG version section duplicated` |
 | Bad target heading/date or unclosed fence | `release-github: FAIL CHANGELOG version section malformed` |
 | Empty extracted body | `release-github: FAIL CHANGELOG version section empty` |
+| Canonical body exceeds 125,000 Unicode code points | `release-github: FAIL CHANGELOG version section too large` |
 | Remote tag absent, wrong SHA or unreadable, including recheck | `release-github: FAIL remote release tag missing or on another commit` |
 | Matching draft found in release list | `release-github: FAIL draft GitHub Release exists for tag` |
 | Release-list page 10 full without a matching draft | `release-github: FAIL GitHub Release list bound exceeded` |
 | Release-list non-200, transport or malformed response; by-tag GET non-200/non-404, transport or malformed response | `release-github: FAIL GitHub Release lookup failed` |
 | Latest GET non-200/non-404, transport or malformed response | `release-github: FAIL GitHub Latest lookup failed` |
 | Existing/reconciled tag, title, body or prerelease differs | `release-github: FAIL existing GitHub Release differs` |
-| Stable is not Latest, beta is Latest, or beta snapshot changes | `release-github: FAIL GitHub Latest state differs` |
+| Stable create fails the pre-create Latest condition, stable is not Latest, beta is Latest, or beta snapshot changes | `release-github: FAIL GitHub Latest state differs` |
 | POST not confirmed and reconciliation finds no Release | `release-github: FAIL GitHub Release creation unconfirmed` |
 | Normal 201 followed by absent/different Release content | `release-github: FAIL GitHub Release confirmation differs` |
 | Other internal/file/process failure not covered above | `release-github: FAIL internal error` |
 
 Within notes failures, precedence is unreadable, duplicate, malformed, missing,
-empty. After POST, lookup failures precede content comparison, which precedes
+empty, too large. After a 201, the remote-tag recheck precedes confirmation
+lookups. After POST, lookup failures precede content comparison, which precedes
 Latest-state comparison. Non-201 reconciliation conflicts use the existing
 Release conflict diagnostic. No arbitrary HTTP status or response text is
 included in these new diagnostics.
@@ -337,22 +363,32 @@ absent. A Release error makes the workflow fail; it never retracts artifacts.
    have advanced; use the original run's SHA, not the new main HEAD.
    A post-create Latest-state failure can reflect delayed Latest visibility;
    once it converges, this read-only rerun returns `already matches`.
+   If the Release is absent, a stable retry creates it only when Latest is
+   absent or a supported stable tag of strictly lower precedence. A newer,
+   equal-version on another ID, beta or unsupported Latest blocks the retry
+   with the Latest-state diagnostic and zero POSTs; stop for owner diagnosis.
 4. If that retry is unavailable, the Release job was never reached, or npm
    accepted despite a failed publish command, the owner first reconciles both
    artifacts read-only. Require the original exact-pair go/dry-run/approval
    evidence, original verified tarball hash and stable image digest, the
    unchanged original tag, and a checkout of that SHA. Unknown outcomes or
    missing evidence block recovery. Obtain an explicit owner go for this
-   Release-only operation, provision the authorized owner credential outside
-   the repository, limited to this repository with contents write and packages
-   read only, a short expiry, and revocation after use. Run the following
+   Release-only operation. Provision two credentials outside the repository:
+   the existing authorized read credential for `make release-verify`, then a
+   separate token limited to this repository with Contents write only, a
+   short expiry and revocation after use for `make release-github`. This choice
+   does not assume that fine-grained tokens support Packages; that fact is
+   unverified. Supply them privately as `RELEASE_READ_TOKEN` and
+   `RELEASE_CONTENTS_WRITE_TOKEN`, without printing or recording their values.
+   Run the following
    guide block with the original
    `RELEASE_VERSION`, `RELEASE_SHA`, `RELEASE_TARBALL_SHA256`,
    `RELEASE_IMAGE_DIGEST` and `RELEASE_DRY_RUN=false` exported:
 
    ```sh
    unset RELEASE_GITHUB_API_URL
-   make release-verify && make release-github
+   GITHUB_TOKEN="$RELEASE_READ_TOKEN" make release-verify &&
+     GITHUB_TOKEN="$RELEASE_CONTENTS_WRITE_TOKEN" make release-github
    ```
 
    Run the unmodified F-024 read-back with all its current default, provenance,
@@ -418,6 +454,9 @@ explicitly versioned here. The orchestrator runs tests/gate through Docker/Make.
   unrelated sections and reference definitions, preserves fenced examples
   and inline links, and makes zero forge calls. Test both final and middle
   sections, missing terminal newline and versions with a shared prefix.
+  Include fences before the target section, three-space fence indentation,
+  four-space/list-marker non-fences, longer closing runs and indented or
+  tab-separated level-2 lookalikes to pin the file-wide delimiter contract.
   Verified by planned `TestBR453_v1_exact_changelog_notes`.
 - **AC-04** (BR-453 v1, BR-457 v1) — Given missing/unreadable/invalid UTF-8
   CHANGELOGs, absent/duplicate/undated/invalid-date target headings, an unclosed
@@ -427,22 +466,32 @@ explicitly versioned here. The orchestrator runs tests/gate through Docker/Make.
   malformed over missing. Invalid version exits 2 before reading a file.
   In the workflow, notes failure prevents both publishers. Verified by planned
   `TestBR453_v1_invalid_notes_fail_closed` and
-  `TestBR457_v1_notes_diagnostic_precedence`.
+  `TestBR457_v1_notes_diagnostic_precedence`. Canonical bodies of 125,000
+  Unicode code points pass; 125,001 fail with the exact notes-size diagnostic,
+  including terminal LF and supplementary-character cases, before registry
+  writes in `verify`. Verified by planned `TestBR453_v1_notes_size_bound`.
 - **AC-05** (BR-454 v1, BR-455 v1) — Given successful prerequisite jobs,
   matching existing tag/SHA, valid notes and no Release, When stable `1.1.1`
   and beta `1.2.0-beta.1` publish against the forge double, Then each performs
   one POST with exactly the six specified fields and exact note bytes;
-  neither sends `target_commitish` or a ref mutation. Stable becomes Latest;
+  neither sends `target_commitish` or a ref mutation. Stable succeeds with
+  absent Latest and with a lower supported stable Latest, and becomes Latest;
   beta preserves a prior stable Latest, and separately preserves absent
   Latest. Confirm by GET before printing `release-github: created` and exit 0.
-  Verified by planned `TestBR454_v1_stable_latest_and_beta_prerelease`.
+  A newer Latest, equal version on another ID, beta or unparsable/unsupported
+  tag blocks stable creation with the Latest-state diagnostic and zero POSTs.
+  Verified by planned `TestBR454_v1_stable_latest_and_beta_prerelease` and
+  `TestBR454_v1_stable_create_latest_guard`.
 - **AC-06** (BR-455 v1, BR-457 v1) — Given lightweight, annotated and nested
   annotated tags, When local HEAD, Actions SHA, local tag or remote peeled
   commit differs or is missing/unreadable, or tag peeling cycles/exceeds eight
   objects, Then the matching exact diagnostic occurs and zero POST/ref writes
   occur. Matching tags pass; deletion/movement detected on the immediate
   pre-POST recheck stops the write. Verified by planned
-  `TestBR455_v1_existing_tag_and_sha_binding`.
+  `TestBR455_v1_existing_tag_and_sha_binding`. A tag deleted, moved or
+  unreadable after 201 fails the post-201 recheck with the remote-tag
+  diagnostic, without success or a second write. Verified by planned
+  `TestBR455_v1_post_create_remote_tag_recheck`.
 - **AC-07** (BR-456 v1, BR-454 v1) — Given a Release with the same tag,
   exact title, matching canonical body, `draft=false` and correct prerelease/
   Latest state, When rerunning, Then exit 0 prints exactly
@@ -450,14 +499,18 @@ explicitly versioned here. The orchestrator runs tests/gate through Docker/Make.
   write. Include CRLF/outer-blank-line-equivalent notes; internal whitespace
   stays significant. A beta verification preserves both present and absent
   Latest snapshots. Verified by planned `TestBR456_v1_existing_release_matches`.
-- **AC-08** (BR-456 v1, BR-457 v1) — Given one differing field at a time
+- **AC-08** (BR-454 v1, BR-456 v1, BR-457 v1) — Given one differing field at a time
   (tag, title, body text/internal whitespace/null, prerelease), When
   reconciling, Then exit 1 prints `release-github: FAIL existing GitHub Release differs`
   and performs no write. A stable no longer Latest, beta at Latest, or a
   changed beta Latest snapshot instead prints
   `release-github: FAIL GitHub Latest state differs`. Include multiple
   differences to prove content-before-Latest precedence. Verified by planned
-  `TestBR456_v1_existing_release_conflicts`. Given a matching draft on page 1,
+  `TestBR456_v1_existing_release_conflicts`. With no Release, a newer stable
+  Latest, an equal version on another ID, a beta or an unparsable/unsupported
+  Latest tag also fails with the Latest-state diagnostic and zero POSTs,
+  including an original-run retry after a newer release. Verified by planned
+  `TestBR454_v1_stable_create_latest_guard`. Given a matching draft on page 1,
   a later page or page 10 of the forge double's release list, When scanning,
   Then the exact draft diagnostic exits 1 with zero POSTs, including when a
   published match also exists. Unrelated drafts do not block. Stop at the
@@ -482,7 +535,9 @@ explicitly versioned here. The orchestrator runs tests/gate through Docker/Make.
   runs against controlled files/process/HTTP failures, Then exact stderr,
   terminal LF, exit status and absence of dependent writes match the table.
   Invalid inputs precede Git/HTTP; Actions override refusal includes empty
-  overrides; a local override reaches only the double. Exercise malformed
+  overrides in `notes`, `publish` (including dry-run) and invalid modes,
+  before mode/version parsing; a local override reaches only the double.
+  Exercise malformed
   response fields, GET 401/403/500, timeouts, redirects and unexpected internal
   exceptions; all payloads and synthetic credential sentinels stay out of
   output. Verified by planned `TestBR457_v1_exact_diagnostics` and
@@ -494,8 +549,10 @@ explicitly versioned here. The orchestrator runs tests/gate through Docker/Make.
   cleanup rules, requires successful read-back before a Release, retries only
   the failed final job when available, and requires the authorized original-SHA
   path otherwise, without redispatch or publisher reruns. Assert the endpoint
-  unset, repository-limited contents-write/packages-read credential with short
-  expiry and revocation, and delayed-Latest rerun guidance. These are content
+  unset, existing read credential confined to `release-verify`, separate
+  repository-limited Contents-write-only token confined to `release-github`
+  with short expiry and revocation, and delayed-Latest/stale-stable retry
+  guidance. These are content
   assertions; executable behavior is verified by AC-12. Verified by planned
   `TestBR458_v1_recovery_guide_content` and
   `TestBR354_v4_automatic_release_guide` (the latter in
@@ -511,7 +568,14 @@ explicitly versioned here. The orchestrator runs tests/gate through Docker/Make.
   Extract and execute the guide block verbatim; failed `release-verify`
   prevents `release-github`. Start with a stale `RELEASE_GITHUB_API_URL` and
   assert it is unset before either command; intercept the default endpoint
-  through the rehearsal transport double without live network access.
+  through a harness-only transport double (PATH shim or Node preload as in
+  the existing release tests), without live network access. The product script
+  has no endpoint seam other than `RELEASE_GITHUB_API_URL`; add a negative
+  assertion that no preload/shim control or extra endpoint variable is read
+  or forwarded by product code/Make targets. Use distinct synthetic read/write
+  credential sentinels: the read credential reaches only `release-verify`
+  (including GHCR read-back), the Contents-write-only credential only
+  `release-github`, and neither appears in output or recorded evidence.
   Include main advancing after publication,
   unavailable retry, missing original artifact evidence, changed defaults,
   existing matching/conflicting Releases and denied recovery go. Preserve
@@ -548,11 +612,18 @@ evidence at freeze/closure, with missing counters identified, not invented.
   to promote it again. Beta Latest preservation is a before/after snapshot,
   not a claim to reconstruct its historical creation state. Detect matching
   drafts through the bounded paginated release list and fail closed on an
-  exhausted bound. Two implementation qualification premises are confirmed
-  before implementation, not live-forge observations from this authoring
-  task: the by-tag endpoint returns only published releases, and the release
-  list includes drafts for both the job token (`contents: write`) and the
-  owner's recovery credential.
+  exhausted bound. Two premises reflect documented REST behavior, not
+  live-forge observations from this authoring task: the by-tag endpoint returns
+  only published releases, and the release list includes drafts for both the
+  job token (`contents: write`) and the owner's Contents-write-only recovery
+  token. If the first premise is wrong and by-tag returns a draft, malformed
+  lookup evidence stops with zero POSTs. If the second is wrong and drafts
+  are hidden, an unseen draft may remain orphaned while POST creates the
+  correct published Release on the existing tag; no public content is
+  overwritten. The orchestrator confirms these premises read-only at the
+  first real automated release, recording any limits of the available
+  evidence. No live probe is required before freeze or implementation;
+  offline acceptance creates no Release.
 - **D-4 — One write, then read-only reconciliation.** Choose the existing
   HTTP-double style and bounded GET confirmation, including uncertain POST
   outcomes. Reject blind create retries, write rollback and rerunning the
@@ -576,3 +647,25 @@ evidence at freeze/closure, with missing counters identified, not invented.
 ## Open questions
 
 ## Stress-test
+
+All findings below were retained. Earlier fixes remain part of this draft;
+decision-pass corrections do not freeze it or claim checks have run.
+
+| Finding ID | Severity | Disposition | Reason / location fixed |
+| --- | --- | --- | --- |
+| 101-spec-review-1-opus-1 | major | retained | Drafts need list-based detection; BR-456, bounded scan and AC-08 define refusal and bounds. |
+| 101-spec-review-1-opus-2 | minor | retained | Recovery strings are guide content; AC-11 checks content and AC-12 executes the procedure. |
+| 101-spec-review-1-opus-3 | minor | retained | Exit codes must be deterministic; Exact diagnostics explicitly lists all five exit-2 rows. |
+| 101-spec-review-1-opus-4 | minor | retained | Prevent stale-endpoint token exposure; recovery step 4 unsets the override and now separates read and repository-scoped write credentials. |
+| 101-spec-review-1-opus-5 | minor | retained | Offline tests cannot run the Actions scheduler; AC-01/02 use static guards/needs assertions and mutations. |
+| 101-spec-review-1-opus-6 | minor | retained | Delayed Latest visibility fails safely; confirmation contract, guide step 3 and AC-09 define a read-only rerun. |
+| 101-spec-review-2-opus-1 | minor | retained | Draft visibility depends on credentials; D-3 states both token premises, with decision-pass timing and safe outcomes. |
+| 101-spec-decision-1-fable-1 | major | retained | Prevent stale stable retries from regressing Latest; BR-454/456, pre-create guard, AC-05/08 and guide step 3 require absent or strictly older supported stable Latest. |
+| 101-spec-decision-1-fable-2 | major (conditional, unverified) | retained | Avoid relying on unverified Packages-token feasibility; step 4 and AC-11/12 use separate existing read and repository-limited Contents-write-only credentials. |
+| 101-spec-decision-1-fable-3 | minor | retained | No live qualification probe before implementation; D-3 gives documented premises, safe contrary outcomes and orchestrator read-only confirmation at first real automated release. |
+| 101-spec-decision-1-fable-4 | minor | retained | Preserve all review decisions before freeze; this table records each of the 16 findings and its disposition. |
+| 101-spec-decision-1-fable-5 | minor | retained | Make extraction deterministic; Notes and script boundary pins column-zero terminators, fence syntax/indentation and file-wide state, covered by AC-03/04. |
+| 101-spec-decision-1-fable-6 | minor | retained | Reject oversized notes before registry writes; shared extraction enforces 125,000 Unicode code points during verify, with a fixed diagnostic and AC-04 boundary test. |
+| 101-spec-decision-1-fable-7 | minor | retained | Remove mode/precedence ambiguity; the endpoint guard applies to every mode, with AC-10 cases. |
+| 101-spec-decision-1-fable-8 | minor | retained | Detect tag movement after creation; post-201 remote-tag re-resolution precedes confirmation and uses the existing diagnostic, covered by AC-06. |
+| 101-spec-decision-1-fable-9 | minor | retained | Keep default-endpoint interception in the harness; AC-12 names PATH/preload doubles and negatively asserts extra product seams. |
