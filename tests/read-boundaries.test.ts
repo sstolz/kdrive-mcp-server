@@ -406,3 +406,117 @@ it("TestBR070_v4_AC01_eight_MiB_PDF_reaches_bounded_extraction_worker", async ()
     c.close();
   }
 });
+
+// F-055: deliberately retain every fragment; no millions-entry mock call log.
+const AC04_TIMEOUT_MS = 60000;
+it(
+  "TestBR450_v1_fragmentation_keeps_byte_bounds",
+  async () => {
+    const { fragmentedFixture, yieldScheduler } =
+      await import("./helpers/f055-content.js");
+    const size = 8388608;
+    const f = await fragmentedFixture(size);
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });
+    let yields = 0;
+    yieldScheduler.mockImplementation(() => {
+      yields++;
+      expect(f.dataReads()).toBe(yields * 1024);
+      return Promise.resolve();
+    });
+    const c = createNavigationController(f.config, f.dependencies);
+    try {
+      expect(await c.invoke("kdrive_read", { ...read, length: 1 })).toEqual(
+        contentResult({
+          drive_id: 7,
+          file_id: 3,
+          etag: f.etag,
+          size_bytes: size,
+          format: "text",
+          offset: 0,
+          characters_read: 1,
+          total_characters: size,
+          text: "a",
+          has_more: true,
+          next_offset: 1,
+          encoding: "utf-8",
+        }),
+      );
+      expect(f.reads()).toBe(size + 1);
+      expect(yields).toBe(8192);
+      expect(f.invalidMax()).toBe(false);
+      expect(f.eofMax()).toBe(1);
+      expect(f.content.open).toHaveBeenCalledOnce();
+      expect(f.close).toHaveBeenCalledOnce();
+    } finally {
+      c.close();
+      vi.useRealTimers();
+      yieldScheduler.mockReset();
+    }
+  },
+  AC04_TIMEOUT_MS,
+);
+it.each([
+  "declared-over-cap",
+  "oversized-chunk",
+  "empty-chunk",
+  "early-eof",
+  "extra-eof-byte",
+])("TestBR450_v1_fragmentation_keeps_byte_bounds $0", async (row) => {
+  const f = await contentFixture(
+    { KDRIVE_MCP_MAX_READ_BYTES: "8388608" },
+    Buffer.from("aa"),
+  );
+  const close = vi.fn();
+  if (row === "declared-over-cap")
+    f.content.describe.mockResolvedValue({
+      target: { driveId: 7, id: 3 },
+      size_bytes: 8388609,
+      etag: f.etag,
+      version_bound: true,
+    });
+  else
+    f.content.open.mockImplementation((request) => {
+      let reads = 0;
+      return Promise.resolve({
+        ...request,
+        status: 206,
+        body: {
+          read: () =>
+            Promise.resolve(
+              row === "oversized-chunk"
+                ? Buffer.alloc(3)
+                : row === "empty-chunk"
+                  ? Buffer.alloc(0)
+                  : row === "early-eof"
+                    ? null
+                    : ++reads === 1
+                      ? Buffer.from("aa")
+                      : Buffer.from("x"),
+            ),
+          close,
+        },
+      });
+    });
+  const c = createNavigationController(f.config, f.dependencies);
+  try {
+    expect(await c.invoke("kdrive_read", read)).toEqual(
+      contentError(
+        row === "declared-over-cap" ? "LIMIT_EXCEEDED" : "CONTENT_UNAVAILABLE",
+      ),
+    );
+    if (row === "declared-over-cap")
+      expect(f.content.open).not.toHaveBeenCalled();
+    else {
+      expect(f.content.open).toHaveBeenCalledOnce();
+      expect(close).toHaveBeenCalledOnce();
+    }
+  } finally {
+    c.close();
+  }
+});
+
+// Mock only the internal Node yield scheduler; its default remains a real macrotask.
+vi.mock("node:timers/promises", async (original) => {
+  const actual = await original<typeof import("node:timers/promises")>();
+  return { ...actual, setImmediate: vi.fn(actual.setImmediate) };
+});

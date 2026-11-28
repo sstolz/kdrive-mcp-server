@@ -713,3 +713,113 @@ it("TestBR063_v2_info_received_authority_and_hostile_fields", async () => {
   expect(shared.execute).not.toHaveBeenCalled();
   expect(calls).toBe(0);
 });
+
+it("TestBR449_v1_charged_operations_and_uncharged_body", async () => {
+  // Retain the real controller's exact 512/513 admission boundary above.
+  for (const pageCount of [2, 3]) {
+    const f = await receivedFixture();
+    const roots = Array.from({ length: 255 }, (_, i) => ({
+      ...node(100 + i, `root${i}`, "dir"),
+      anchorId: 100 + i,
+    }));
+    let page = 0;
+    const chunks =
+      pageCount === 2
+        ? [roots.slice(0, 1), roots.slice(1)]
+        : [roots.slice(0, 1), roots.slice(1, 2), roots.slice(2)];
+    f.received.list.mockImplementation(async (request) => {
+      await Promise.resolve();
+      return {
+        ...request,
+        status: "complete",
+        entries: chunks[page++]!,
+        discover: true,
+        ...(page < pageCount ? { next: `page${page}` } : { terminal: true }),
+      };
+    });
+    f.received.inspect.mockImplementation(async (target) => {
+      await Promise.resolve();
+      return structuredClone(
+        roots.find((root) => root.id === target.id) ?? { status: "missing" },
+      );
+    });
+    const c = createNavigationController(f.config, {
+      ...f.configured,
+      execute: f.execute,
+      received: f.received,
+    });
+    try {
+      const result = await c.invoke("kdrive_resolve_path", {
+        drive_id: 8,
+        path: "/Shared/root0",
+      });
+      if (pageCount === 2)
+        expect(payload(result)).toEqual({ item: projection(roots[0]!) });
+      else expect(result).toEqual(error("LIMIT_EXCEEDED"));
+      expect(
+        f.received.list.mock.calls.length +
+          f.received.inspect.mock.calls.length,
+      ).toBe(512);
+    } finally {
+      c.close();
+    }
+  }
+  const { contentFixture, contentError } = await import("./helpers/content.js");
+  const counts: number[] = [];
+  for (const fragments of [1, 1025]) {
+    const f = await contentFixture({}, Buffer.alloc(1025, "a"));
+    let offset = 0;
+    const read = vi.fn<() => Promise<Buffer | null>>();
+    // One full chunk and 1,025 one-byte chunks produce identical data/EOF.
+    read.mockImplementation(() => {
+      if (offset === 1025) return Promise.resolve(null);
+      const length = fragments === 1 ? 1025 : 1;
+      offset += length;
+      return Promise.resolve(Buffer.alloc(length, "a"));
+    });
+    const close = vi.fn();
+    f.content.open.mockImplementation((request) =>
+      Promise.resolve({ ...request, status: 206, body: { read, close } }),
+    );
+    const c = createNavigationController(f.config, f.dependencies);
+    try {
+      expect(
+        payload(await c.invoke("kdrive_download", { file_id: 3 })),
+      ).toMatchObject({
+        bytes_read: 1025,
+        data: Buffer.alloc(1025, "a").toString("base64"),
+        has_more: false,
+      });
+      expect(read).toHaveBeenCalledTimes(fragments + 1);
+      expect(f.content.describe).toHaveBeenCalledOnce();
+      expect(f.content.open).toHaveBeenCalledOnce();
+      expect(close).toHaveBeenCalledOnce();
+      counts.push(
+        f.inspect.mock.calls.length +
+          f.content.describe.mock.calls.length +
+          f.content.open.mock.calls.length,
+      );
+    } finally {
+      c.close();
+    }
+  }
+  expect(counts[0]).toBeGreaterThan(0);
+  expect(counts[1]).toBe(counts[0]);
+  const f = await contentFixture({}, Buffer.from("a"));
+  const close = vi.fn();
+  const read = vi.fn(() => Promise.reject(Error("CANARY_BODY_ERROR")));
+  f.content.open.mockImplementation((request) =>
+    Promise.resolve({ ...request, status: 206, body: { read, close } }),
+  );
+  const c = createNavigationController(f.config, f.dependencies);
+  try {
+    expect(await c.invoke("kdrive_download", { file_id: 3 })).toEqual(
+      contentError("ACCESS_DENIED"),
+    );
+    expect(read).toHaveBeenCalledOnce();
+    expect(f.content.open).toHaveBeenCalledOnce();
+    expect(close).toHaveBeenCalledOnce();
+  } finally {
+    c.close();
+  }
+});
