@@ -548,9 +548,11 @@ evidence at freeze/closure, with missing counters identified, not invented.
   to promote it again. Beta Latest preservation is a before/after snapshot,
   not a claim to reconstruct its historical creation state. Detect matching
   drafts through the bounded paginated release list and fail closed on an
-  exhausted bound. The by-tag endpoint returning only published releases is
-  an implementation qualification premise to confirm before implementation,
-  not a live-forge observation from this authoring task.
+  exhausted bound. Two implementation qualification premises are confirmed
+  before implementation, not live-forge observations from this authoring
+  task: the by-tag endpoint returns only published releases, and the release
+  list includes drafts for both the job token (`contents: write`) and the
+  owner's recovery credential.
 - **D-4 — One write, then read-only reconciliation.** Choose the existing
   HTTP-double style and bounded GET confirmation, including uncertain POST
   outcomes. Reject blind create retries, write rollback and rerunning the
