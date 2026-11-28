@@ -1,18 +1,19 @@
 # Capability map
 
-## Provisional — Content consumption bounds and failure classification
+## Accepted — Content consumption bounds and failure classification
 
 [F-055 v1](features/F-055-content-bounds-hardening.md) (#74),
 [BR-449 v1](business-rules/BR-449.md), [BR-450 v1](business-rules/BR-450.md),
 [BR-451 v1](business-rules/BR-451.md), [BR-109 v2](business-rules/BR-109.md)
-and [BR-424 v2](business-rules/BR-424.md) are pending acceptance:
+and [BR-424 v2](business-rules/BR-424.md) are active:
 uncharged reads accept only validated opaque bodies; raw, resource and
 complete-source consumption yield every 1,024 data reads; worker errors and
 unexpected exits distinguish startup from accepted `started`, preserving
 explicit heap-limit failures; recognized extraction denial skips redundant
 final authorization. Admission semantics, byte/operation limits and deadline
-ownership remain unchanged. F-055 stays frozen; execution, review, CI and
-actual-main acceptance remain pending.
+ownership remain unchanged.
+Accepted on actual main `8161e4e` on 2026-11-28
+([#74 acceptance](https://github.com/sstolz/kdrive-mcp-server/issues/74#issuecomment-7246640440)). F-055 v1 is done.
 
 ## Accepted — Process and stdio lifecycle
 

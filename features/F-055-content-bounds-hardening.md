@@ -2,11 +2,14 @@
 id: F-055
 title: Harden content consumption bounds and failure classification
 ticket: "#74"
-status: frozen
+status: done
 version: 1
 ---
 
 ## Context
+
+This version was accepted on main `8161e4e` on 2026-11-28
+([#74 acceptance](https://github.com/sstolz/kdrive-mcp-server/issues/74#issuecomment-7246640440)).
 
 Issue #74 items 2–5 affect raw downloads, resource readers and extracted-content
 callers. This is a **full-path, security-sensitive** ticket: an overly broad
@@ -20,7 +23,7 @@ approve `74-spec-review-2-opus` (`aed0afc`), decision pass approve
 
 **Freeze:** autonomous freeze (PROJECT.md D-1), 2026-11-28, reviewed heads
 `aed0afc` and `66fac55`, evidence on [PR #146](https://github.com/sstolz/kdrive-mcp-server/pull/146).
-Implementation and acceptance remain pending.
+Implementation and actual-main acceptance are complete; see the acceptance evidence above.
 
 ## Scope
 
@@ -486,12 +489,12 @@ with seven minor findings folded at freeze:
   update the index and specify in BR-424's planned History line that Rule text
   is unchanged and `TestBR424_v1_*` names stay valid.
 
-F-055 v1 is frozen; no execution or acceptance result is claimed. The
-orchestrator records freeze evidence and exposed token counters in #74;
-author usage unavailable here is reported as unavailable, never estimated.
-After freeze, characterize touched behavior, write the AC tests first and record expected failures before
-implementation; then run the Docker local gate, PR CI and actual-main
-acceptance. Implementation prepares BR-109 v2 / BR-424 v2 histories and new
-BR-449–BR-451 v1 records as pending acceptance; BR-424's admission examples and
-verification remain unchanged. Accepted markers wait for actual-main acceptance
-under AGENTS.md §7.
+### Acceptance — 2026-11-28
+
+F-055 v1 is done. AC-01–AC-09 hold on actual main `8161e4e`;
+`make check` exited 0 (7,170 passed, 9 skipped), and the targeted verbose
+AC run exited 0 ([#74 acceptance](https://github.com/sstolz/kdrive-mcp-server/issues/74#issuecomment-7246640440), `74-acceptance-1-orchestrator`).
+BR-449–BR-451 v1 and BR-109/BR-424 v2 are active; BR-424's Rule text and
+`TestBR424_v1_*` names are unchanged. Freeze and closure token evidence remain
+in #74. The follow-up from `74-code-decision-1-fable` finding 2 is tracked
+in #147.

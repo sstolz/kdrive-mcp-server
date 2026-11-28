@@ -19,7 +19,7 @@ User-facing changes follow Keep a Changelog and Semantic Versioning.
 
 ### Changed
 
-- #74 / F-055 v1 / BR-449–BR-451 v1 / BR-424 v2 (pending acceptance):
+- #74 / F-055 v1 / BR-449–BR-451 v1 / BR-424 v2 (accepted 2026-11-28 on main `8161e4e`; [#74 acceptance](https://github.com/sstolz/kdrive-mcp-server/issues/74#issuecomment-7246640440)):
   uncharged body reads require an opaque validated body; all content consumers
   yield every 1,024 data reads without a fragment cap or additional operation
   charge. Non-resource-limit worker errors and unexpected exits before
@@ -47,7 +47,7 @@ User-facing changes follow Keep a Changelog and Semantic Versioning.
 
 ### Fixed
 
-- #74 / F-055 v1 / BR-109 v2 (pending acceptance): recognized extraction
+- #74 / F-055 v1 / BR-109 v2 (accepted 2026-11-28 on main `8161e4e`; [#74 acceptance](https://github.com/sstolz/kdrive-mcp-server/issues/74#issuecomment-7246640440)): recognized extraction
   `ACCESS_DENIED` failures skip redundant final authorization; other
   content-dependent outcomes retain fresh authorization and liveness precedence.
 
