@@ -1,5 +1,19 @@
 # Capability map
 
+## Provisional — Content consumption bounds and failure classification
+
+[F-055 v1](features/F-055-content-bounds-hardening.md) (#74),
+[BR-449 v1](business-rules/BR-449.md), [BR-450 v1](business-rules/BR-450.md),
+[BR-451 v1](business-rules/BR-451.md), [BR-109 v2](business-rules/BR-109.md)
+and [BR-424 v2](business-rules/BR-424.md) are pending acceptance:
+uncharged reads accept only validated opaque bodies; raw, resource and
+complete-source consumption yield every 1,024 data reads; worker errors and
+unexpected exits distinguish startup from accepted `started`, preserving
+explicit heap-limit failures; recognized extraction denial skips redundant
+final authorization. Admission semantics, byte/operation limits and deadline
+ownership remain unchanged. F-055 stays frozen; execution, review, CI and
+actual-main acceptance remain pending.
+
 ## Accepted — Process and stdio lifecycle
 
 [F-054 v2](features/F-054-process-stdio-lifecycle.md) (#139),

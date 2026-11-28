@@ -19,6 +19,13 @@ User-facing changes follow Keep a Changelog and Semantic Versioning.
 
 ### Changed
 
+- #74 / F-055 v1 / BR-449–BR-451 v1 / BR-424 v2 (pending acceptance):
+  uncharged body reads require an opaque validated body; all content consumers
+  yield every 1,024 data reads without a fragment cap or additional operation
+  charge. Non-resource-limit worker errors and unexpected exits before
+  accepted `started` return `CONTENT_UNAVAILABLE`; post-start events and
+  explicit heap-limit errors retain `LIMIT_EXCEEDED`.
+
 - #139 / F-054 v2 (accepted 2026-11-26 on main `23174da`; [#139 acceptance](https://github.com/sstolz/kdrive-mcp-server/issues/139#issuecomment-7185165708)): stdio gate-error text is re-serialized
   from its validated object; attempts and optional status must be finite.
 
@@ -39,6 +46,10 @@ User-facing changes follow Keep a Changelog and Semantic Versioning.
   retain the same key and kid.
 
 ### Fixed
+
+- #74 / F-055 v1 / BR-109 v2 (pending acceptance): recognized extraction
+  `ACCESS_DENIED` failures skip redundant final authorization; other
+  content-dependent outcomes retain fresh authorization and liveness precedence.
 
 - #139 / F-054 v2 (accepted 2026-11-26 on main `23174da`; [#139 acceptance](https://github.com/sstolz/kdrive-mcp-server/issues/139#issuecomment-7185165708)): close failures select status 1 after
   committed mutation drain; stdio server close shares the existing shutdown

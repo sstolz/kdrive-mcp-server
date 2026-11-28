@@ -621,8 +621,18 @@ export function createNavigationController(
       if (boundCode) throw new ContentFailure(boundCode);
     },
     call: (port, retry, before) => bounded(port, false, retry, before),
-    // BR-070 v4: consume an already-open body without charging or retrying it.
-    read: (port) => bounded(port, false, false, undefined, "body"),
+    // BR-449 v1: only this adapter selects uncharged, non-retried body reads.
+    read: (body, max) =>
+      bounded(
+        () => {
+          if (!current) throw new ContentFailure("ACCESS_DENIED");
+          return body.read(max, current.controller.signal);
+        },
+        false,
+        false,
+        undefined,
+        "body",
+      ),
   });
   async function navigation(
     kind: "read" | "list",
@@ -723,11 +733,15 @@ export function createNavigationController(
         } catch (error) {
           outcome = { ok: false, error };
         }
-        // BR-109: even fixed content-dependent failures require current authority.
+        // BR-109 v2: recognized denial is final; other content outcomes
+        // still require current authority before publication.
         // Liveness dominates: never start a fresh policy call after abort/deadline/close.
         alive(inv);
-        if (!outcome.ok && contentFailure(outcome.error) === "REQUEST_TIMEOUT")
-          throw outcome.error;
+        if (!outcome.ok) {
+          const code = contentFailure(outcome.error);
+          if (code === "REQUEST_TIMEOUT" || code === "ACCESS_DENIED")
+            throw outcome.error;
+        }
         await content.authorize(target);
         alive(inv);
         if (!outcome.ok) throw outcome.error;

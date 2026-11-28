@@ -828,3 +828,208 @@ it("TestBR426_v1_AC08_worker_exit_precedes_permit_reuse termination-rejection-fi
     "reject",
   );
 });
+
+// F-055 BR-451: a synthetic worker keeps error receipt and confirmed exit separate.
+const resourceCodeGetter = vi.fn(() => "ERR_WORKER_OUT_OF_MEMORY");
+const startupErrors = [
+  { label: "import-failure", value: Error("CANARY_IMPORT") },
+  { label: "throw", value: Error("CANARY_THROW") },
+  { label: "null", value: null },
+  { label: "primitive", value: "CANARY" },
+  { label: "code-less", value: {} },
+  { label: "other-code", value: { code: "CANARY" } },
+  {
+    label: "inherited-code",
+    value: Object.create({ code: "ERR_WORKER_OUT_OF_MEMORY" }) as unknown,
+  },
+  {
+    label: "accessor-code",
+    value: Object.defineProperty({}, "code", { get: resourceCodeGetter }),
+  },
+  {
+    label: "throwing-inspection",
+    value: new Proxy(
+      {},
+      {
+        getOwnPropertyDescriptor() {
+          throw Error("CANARY_INSPECT");
+        },
+      },
+    ),
+  },
+  { label: "oom", value: { code: "ERR_WORKER_OUT_OF_MEMORY" } },
+];
+const eventRows = [
+  ...startupErrors.map(({ label, value }) => ({
+    label,
+    value,
+    exit: 1,
+    event: "error",
+  })),
+  ...[0, 3].map((exit) => ({
+    label: `exit-${exit}`,
+    value: undefined,
+    exit,
+    event: "exit",
+  })),
+];
+async function workerClassification(
+  started: boolean,
+  row: (typeof eventRows)[number],
+  prior: string,
+) {
+  const { ControlledWorker, pump } =
+    await import("./helpers/f040-admission.js");
+  const { runOwnedWorker } = await import("../src/extraction-lifecycle.js");
+  const { contentFailure } = await import("../src/content.js");
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });
+  const worker = new ControlledWorker(
+    {} as ConstructorParameters<typeof ControlledWorker>[0],
+  );
+  const exitAck = deferred<number>();
+  worker.terminate.mockImplementation(() => exitAck.promise);
+  const permit = { release: vi.fn(), detach: vi.fn(), workerExited: vi.fn() };
+  const abort = new AbortController();
+  let settlements = 0;
+  const task = runOwnedWorker(worker as unknown as Worker, abort.signal, 500, {
+    permit,
+    deadline: 10000,
+  }).then(
+    () => {
+      settlements++;
+      return "UNEXPECTED_SUCCESS";
+    },
+    (error: unknown) => {
+      settlements++;
+      return contentFailure(error);
+    },
+  );
+  try {
+    if (started) worker.emit("message", { started: true });
+    if (prior === "abort") abort.abort();
+    if (prior === "timeout") await vi.advanceTimersByTimeAsync(500);
+    if (row.event === "error") {
+      worker.emit("error", row.value);
+      await pump();
+      expect(settlements).toBe(0);
+      expect(permit.workerExited).not.toHaveBeenCalled();
+      expect(permit.release).not.toHaveBeenCalled();
+    }
+    worker.exited = true;
+    worker.emit("exit", row.exit);
+    exitAck.resolve(row.exit);
+    const code =
+      prior === "abort"
+        ? "ACCESS_DENIED"
+        : prior === "timeout"
+          ? "REQUEST_TIMEOUT"
+          : started || row.label === "oom"
+            ? "LIMIT_EXCEEDED"
+            : "CONTENT_UNAVAILABLE";
+    expect(await task).toBe(code);
+    expect(permit.workerExited).toHaveBeenCalledOnce();
+    expect(permit.detach).not.toHaveBeenCalled();
+    expect(resourceCodeGetter).not.toHaveBeenCalled();
+    worker.emit("error", Error("CANARY_LATE"));
+    worker.emit("exit", 7);
+    worker.emit("message", { started: true });
+    await pump();
+    expect(settlements).toBe(1);
+    expect(permit.workerExited).toHaveBeenCalledOnce();
+  } finally {
+    exitAck.resolve(0);
+    await task;
+    vi.useRealTimers();
+  }
+}
+it.each(
+  eventRows.flatMap((row) =>
+    ["none", "abort", "timeout"].map((prior) => ({ ...row, prior })),
+  ),
+)(
+  "TestBR451_v1_before_started_error_and_exit $label $prior",
+  async ({ prior, ...row }) => {
+    await workerClassification(false, row, prior);
+  },
+);
+it.each(
+  eventRows.flatMap((row) =>
+    ["none", "abort", "timeout"].map((prior) => ({ ...row, prior })),
+  ),
+)(
+  "TestBR451_v1_after_started_mapping_and_precedence $label $prior",
+  async ({ prior, ...row }) => {
+    await workerClassification(true, row, prior);
+  },
+);
+it.each(
+  [false, true].flatMap((started) =>
+    ["import-failure", "exit-3", "exit-0", "oom"].map((label) => ({
+      started,
+      label,
+    })),
+  ),
+)(
+  "TestBR451_v1_before_started_error_and_exit controller_ownership started=$started $label",
+  async ({ started, label }) => {
+    const { admissionHarness, ControlledWorker, deferred, pump, safeResult } =
+      await import("./helpers/f040-admission.js");
+    const h = admissionHarness();
+    h.factory.mockImplementation((request) => {
+      const worker = new ControlledWorker(request);
+      h.workers.push(worker);
+      return worker as unknown as Worker;
+    });
+    try {
+      const a = await h.caller("classification-A"),
+        b = await h.caller("classification-B");
+      const first = a.invoke();
+      b.invoke();
+      await pump();
+      expect(h.workers).toHaveLength(2);
+      const c = await h.caller("classification-C"),
+        waiting = c.invoke();
+      await pump();
+      expect(c.f.content.describe).not.toHaveBeenCalled();
+      const worker = h.workers[0]!;
+      const ack = deferred<number>();
+      worker.terminate.mockImplementation(() => ack.promise);
+      if (started) worker.emit("message", { started: true });
+      if (label === "import-failure" || label === "oom") {
+        worker.emit(
+          "error",
+          label === "oom"
+            ? { code: "ERR_WORKER_OUT_OF_MEMORY" }
+            : Error("CANARY_IMPORT"),
+        );
+        await pump();
+        expect(first.observation.settled).toBe(false);
+        expect(c.f.content.describe).not.toHaveBeenCalled();
+      }
+      worker.exited = true;
+      worker.emit("exit", label === "exit-0" ? 0 : 3);
+      ack.resolve(3);
+      await pump();
+      const expected = contentError(
+        started || label === "oom" ? "LIMIT_EXCEEDED" : "CONTENT_UNAVAILABLE",
+      );
+      expect(await first.task).toEqual(expected);
+      expect(c.f.content.describe).toHaveBeenCalledOnce();
+      worker.emit("error", Error("CANARY_LATE"));
+      worker.emit("exit", 1);
+      await pump();
+      expect(first.observation.count).toBe(1);
+      expect(first.observation.value).toEqual(expected);
+      for (const live of h.workers)
+        if (!live.exited) {
+          live.emit("message", { started: true });
+          live.success();
+        }
+      await pump();
+      expect(await waiting.task).toEqual(safeResult);
+      expect(a.f.bodies[0]!.close).toHaveBeenCalledOnce();
+    } finally {
+      await h.dispose();
+    }
+  },
+);
