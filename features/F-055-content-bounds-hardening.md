@@ -2,7 +2,7 @@
 id: F-055
 title: Harden content consumption bounds and failure classification
 ticket: "#74"
-status: ready-for-freeze
+status: frozen
 version: 1
 ---
 
@@ -14,9 +14,13 @@ uncharged port can bypass operation accounting, fragmented bodies can delay
 cancellation, and failure handling must preserve fresh policy and fixed errors.
 Source inspection identifies the control flow. Pre-freeze runtime measurements
 P-1–P-3 are recorded in #74 as `74-probe-1-orchestrator` (Node v26.13.0,
-dev container, 2026-11-28) and reconciled below. This v1 draft is ready for
-fresh independent re-review after `74-spec-review-1-opus`; it grants no freeze,
-implementation or acceptance status.
+dev container, 2026-11-28) and reconciled below. Review status: strong-tier
+approve `74-spec-review-2-opus` (`aed0afc`), decision pass approve
+`74-spec-decision-1-fable` (`66fac55`), minor findings folded at freeze.
+
+**Freeze:** autonomous freeze (PROJECT.md D-1), 2026-11-28, reviewed heads
+`aed0afc` and `66fac55`, evidence on [PR #146](https://github.com/sstolz/kdrive-mcp-server/pull/146).
+Implementation and acceptance remain pending.
 
 ## Scope
 
@@ -56,7 +60,8 @@ explicit deltas below.
 Recheck sequential IDs on main before freeze and again before opening the PR.
 
 - **BR-449 v1** — The uncharged runtime read accepts only an already-open,
-  validated body and a bounded read size, never an arbitrary operation callback;
+  validated body of the opaque branded type returned by `bodyOf` and a bounded
+  read size, never an arbitrary operation callback or unbranded object literal;
   request-issuing operations use the charged operation interface. Verified by:
   AC-01.
 - **BR-450 v1** — Each body-consumption loop awaits a `setImmediate` yield after
@@ -106,14 +111,17 @@ valid. F-009 and F-040 remain historical done specs. BR-424 v2 removes only
 “Size limits retain `LIMIT_EXCEEDED`” and its Rule, admission examples and
 verification unchanged. Implementation will add a History line:
 `v2 — <implementation date> — F-055 v1 (#74) — removed worker error/exit
-classification from the rationale; admission rule unchanged; classification
-now defined by BR-451 v1`. No BR record is changed during this draft phase.
+classification from the rationale; Rule text unchanged and TestBR424_v1_*
+names stay valid; classification now defined by BR-451 v1`. No BR record is
+changed during this freeze-fix phase.
 
 ## Contract details
 
 Replace `Runtime.read<T>(port)` with a body-specific operation, for example
 `read(body, max)`, where the body is obtained only after validating the opened
-response envelope. Navigation builds the guarded body-read closure itself;
+response envelope. `bodyOf` returns an opaque branded body type whose brand
+cannot be supplied by callers; a structural `{read, close}` literal is not
+assignable to it. Navigation builds the guarded body-read closure itself;
 content callers cannot supply a generic thunk to select uncharged execution.
 Keep any generic `kind: "body"` selection private to that adapter. This narrows
 the trusted composition; it does not prove that a malicious body implementation
@@ -134,7 +142,12 @@ between scheduling opportunities, never on total fragments accepted.
 
 Worker classification uses the explicit `ERR_WORKER_OUT_OF_MEMORY` code for
 resource-limit failures and parent-observed `started` order for other events,
-not thread creation or a guessed cause. An `error` followed by `exit` settles
+not thread creation or a guessed cause. Treat the `error` payload as `unknown`:
+only an own data property `code` strictly equal to
+`"ERR_WORKER_OUT_OF_MEMORY"` selects resource-limit classification. Invoke no
+accessor. Null, primitives, inherited or accessor properties, missing or other
+codes, and exotic objects whose property inspection throws are non-resource-limit
+errors. An `error` followed by `exit` settles
 once; exit caused by termination after an already-selected outcome does not
 replace that outcome.
 Malformed/duplicate messages, constructor failure, declared worker result
@@ -142,13 +155,19 @@ codes, timers, abort, termination rejection and deadline detach keep existing
 behavior and precedence. For the event-mapping ACs, authorization succeeds and
 termination confirms exit before the invocation deadline.
 
-For authorization ACs, count calls to the content reader's `authorize(target)`,
-not underlying policy inspections. In a nonempty, no-retry source fixture the
-complete-source stages 1–4 are initial, before describe, before open and after
+For AC-07/AC-08, use module-mock counting of the content reader's
+`authorize(target)`, delegating to the real implementation, with no production
+seam; do not count underlying policy inspections. In a nonempty, no-retry source
+fixture the complete-source stages 1–4 are initial, before describe, before open and after
 complete body receipt, with outer final publication counted separately after
 extraction. A denial at complete-source stage N returns the fixed denial with
 N complete-source calls, zero outer calls and N total authorize calls; it cannot
 be replaced by a later successful policy result or operation-budget failure.
+Intended changes also include retaining `ACCESS_DENIED` where the skipped outer
+call would have replaced it with `READ_UNAVAILABLE` (branded upstream failure
+during policy inspection), or with `REQUEST_TIMEOUT` / suppressed output if
+liveness failed during that call. Liveness failures already present before
+settlement still take precedence under the existing checks.
 For other failures the outer authorization still runs, and denial there takes
 precedence over the content failure. Existing abort/deadline/close checks run
 first and never start a fresh policy call after liveness fails; the existing
@@ -167,10 +186,12 @@ Keep the unchanged F-038 boundary tests as characterization controls.
 
 - **AC-01** (BR-449 v1) — Given runtime type
   `Parameters<typeof createContentReader>[3]` from `src/content.ts` and a
-  validated opened body,
-  When compiling calls using that body and an arbitrary operation callback,
-  Then the body call typechecks and the callback call is rejected (negative
-  type assertion); given a charged-operation fixture, When operations 1–513
+  validated opened body of the opaque branded type returned by `bodyOf`,
+  When compiling calls using that body, an arbitrary operation callback and an
+  unbranded `{read, close}` object literal (including a `read` that calls
+  `content.describe`), Then the branded body call typechecks and both the
+  callback and object-literal calls are rejected (negative type assertions);
+  given a charged-operation fixture, When operations 1–513
   are attempted, Then operations 1–512 start; operation 513 does not and returns
   `E("LIMIT_EXCEEDED")`, while consuming an admitted body's data and EOF adds
   zero operations and performs no retry. Verified by planned
@@ -183,8 +204,10 @@ Keep the unchanged F-038 boundary tests as characterization controls.
   yield is after data read 1,024 and before the next read (EOF included), all
   exact expected bytes are returned and the body closes once. For each fixture
   of at least 1,024 bytes, arm a real `setImmediate` callback before read 1
-  without injecting a scheduler: it must run after data read 1,024 and before
-  the next data or EOF read. A microtask-only yield variant must fail this
+  without injecting a scheduler. Count yields with a wrapper delegating to
+  real Node `setImmediate`, or from armed-callback observations at each yield
+  boundary; neither substitutes the scheduler. The callback must run after
+  data read 1,024 and before the next data or EOF read. A microtask-only yield variant must fail this
   assertion; the production default uses real Node `setImmediate`. Verify
   through
   raw download, resource read and complete-source `kdrive_read` paths with
@@ -220,7 +243,11 @@ Keep the unchanged F-038 boundary tests as characterization controls.
   byte on EOF retains `E("CONTENT_UNAVAILABLE")`. Verified by planned
   `TestBR450_v1_fragmentation_keeps_byte_bounds` in
   `tests/read-boundaries.test.ts`; use a controlled yield scheduler for the
-  large fixture, not millions of real timers.
+  large fixture, not millions of real timers. The orchestrator sets this
+  test's timeout from a bounded timing measurement of the guarded read path
+  taken when the tests are written and records the measurement and timeout on
+  #74; execution in the gate must not exceed that timeout. P-1's bare-loop
+  timing is not a measurement of this guarded path.
 - **AC-05** (BR-451 v1) — Given a worker and successful authorization,
   When the following parent-observed event sequences occur, Then each returns
   the stated exact result once, retains its permit until confirmed exit and
@@ -231,6 +258,7 @@ Keep the unchanged F-038 boundary tests as characterization controls.
   | No | Import failure or throw, `error` then `exit:1` (P-2) | `E("CONTENT_UNAVAILABLE")` |
   | No | `process.exit(3)`, only `exit:3` (P-2) | `E("CONTENT_UNAVAILABLE")` |
   | No | Unexpected `exit:0`, no `error` | `E("CONTENT_UNAVAILABLE")` |
+  | No | `error` with `null` or a code-less value, then `exit` | `E("CONTENT_UNAVAILABLE")` |
   | No | `error` with `ERR_WORKER_OUT_OF_MEMORY`, then `exit` | `E("LIMIT_EXCEEDED")` |
   | Yes | `error` with `ERR_WORKER_OUT_OF_MEMORY`, then `exit` | `E("LIMIT_EXCEEDED")` |
   | No | Abort selected, then non-resource-limit `error`/`exit` | `E("ACCESS_DENIED")` |
@@ -272,11 +300,23 @@ Keep the unchanged F-038 boundary tests as characterization controls.
     operations have started, with the skipped outer authorization otherwise
     requiring operation 513: complete=N, outer=0, total=N, result
     `E("ACCESS_DENIED")`; operation 513 never starts and cannot replace the
-    denial with `LIMIT_EXCEEDED`. Use a synthetic charged-runtime fixture
-    to establish the budget state before stage N's denial settles.
+    denial with `LIMIT_EXCEEDED`. Use a controller-level construction like
+    `tests/navigation-boundaries.test.ts:409-452`: synthetic received-root
+    pages and fresh inspections consume the real controller budget (two
+    nonempty pages + 255 discovery inspections + 255 fresh anchor reads =
+    512), adapting the counts to include the charged read path before stage
+    N's denial settles. Invoke through `createNavigationController` so the
+    outer authorization and its absence are observable; do not preset a
+    content-reader runtime's budget.
+  - A branded denial at stage N with the otherwise-next outer policy inspection
+    configured to fail with branded `READ_UNAVAILABLE`: complete=N, outer=0,
+    total=N, result `E("ACCESS_DENIED")`; the configured inspection never
+    starts and cannot replace the denial with `READ_UNAVAILABLE`.
 
   Skipping the outer call for dependency-mapped or non-file-item branded
-  denial preserves the existing fixed denial result. Verified by planned
+  denial retains the fixed denial result, with the intended replacements of
+  outer-call `LIMIT_EXCEEDED`, `READ_UNAVAILABLE`, `REQUEST_TIMEOUT` or
+  suppressed output described above. Verified by planned
   `TestBR109_v2_existing_denial_is_terminal` in `tests/read-review1.test.ts`.
 - **AC-08** (BR-109 v2) — Given the no-retry nonempty source fixture, P-3 in
   `74-probe-1-orchestrator` establishes these unchanged-code baselines, which
@@ -309,9 +349,10 @@ Keep the unchanged F-038 boundary tests as characterization controls.
 - **D-1 — Preserve invocation-deadline settlement.** Owner decision
   `74-decision-1-owner` (2026-11-28) excludes item 1. Reject early termination
   grace and early detach; BR-118 v3 / BR-426 v1 remain unchanged.
-- **D-2 — Structural body interface.** Choose a validated body plus size
-  instead of an unrestricted callback. Reject a comment-only exemption and
-  charging every fragment: neither enforces F-038's accounting boundary.
+- **D-2 — Opaque branded body interface.** Choose the validated opaque
+  branded body returned by `bodyOf` plus size instead of an unrestricted
+  callback or structurally assignable object literal. Reject a comment-only
+  exemption and charging every fragment: neither enforces F-038's accounting boundary.
 - **D-3 — Await `setImmediate` every 1,024 data reads.** P-1 in
   `74-probe-1-orchestrator` used 8,388,608 already-resolved one-byte reads
   with `setTimeout(0)` armed before the loop: without yields the timer did
@@ -322,7 +363,9 @@ Keep the unchanged F-038 boundary tests as characterization controls.
   microtask-only yielding (no event-loop scheduling boundary), per-fragment
   timers (unnecessary scheduling overhead) and a fragment cap (forbidden by
   F-038). The measurement supports scheduling opportunities, not a throughput
-  or wall-clock response guarantee.
+  or wall-clock response guarantee. AC-04's test timeout is set by the
+  orchestrator from a bounded guarded-path timing measurement when the tests
+  are written, recorded on #74, and must not be exceeded in the gate.
 - **D-4 — Separate worker classification from admission.** Choose BR-451 v1
   for worker events and BR-424 v2 solely to remove the rationale clause, with
   its admission rule unchanged and a History line planned. BR-451 replaces
@@ -410,13 +453,43 @@ Dispositions in this never-frozen v1 revision:
   post-start rows explicitly: `error` then `exit:1`, exit-only `exit:3`,
   unexpected `exit:0`, and `ERR_WORKER_OUT_OF_MEMORY` then `exit`.
 
-No freeze or execution result is claimed. Status remains `ready-for-freeze`,
-version 1.
-Freeze still requires fresh strong-tier approval and the security-sensitive
-strongest-tier decision pass. The orchestrator records the reviewed SHA, freeze
-evidence and exposed token counters in #74; author usage unavailable here is
-reported as unavailable, never estimated. After freeze, characterize touched
-behavior, write the AC tests first and record expected failures before
+Decision pass `74-spec-decision-1-fable` returned `approve` at `66fac55`,
+with seven minor findings folded at freeze:
+
+- **Finding 1 (minor) — Retained (`74-spec-decision-1-fable`).** List the
+  intended replacement of outer-call `READ_UNAVAILABLE`, `REQUEST_TIMEOUT`
+  and suppressed output alongside operation 513; add the AC-07
+  `READ_UNAVAILABLE` row and retain pre-settlement liveness precedence.
+- **Finding 2 (minor) — Retained (`74-spec-decision-1-fable`).** Require the
+  opaque branded body type returned by `bodyOf`; AC-01 rejects both callbacks
+  and unbranded object literals with negative type assertions.
+- **Finding 3 (minor) — Retained (`74-spec-decision-1-fable`).** Read only an
+  own data `code` property strictly equal to `"ERR_WORKER_OUT_OF_MEMORY"`,
+  invoke no accessor, classify other unknown payloads as non-resource-limit,
+  and add a pre-start null/code-less error row to AC-05.
+- **Finding 4 (minor) — Retained (`74-spec-decision-1-fable`).** Name the
+  controller-level budget construction in
+  `tests/navigation-boundaries.test.ts:409-452`, adapted for the charged read
+  path, so the real outer call and 512-operation boundary are observable.
+- **Finding 5 (minor) — Retained (`74-spec-decision-1-fable`).** Specify
+  module-mock authorization counting with no production seam. AC-02 counts
+  yields through a wrapper delegating to real `setImmediate` or armed-callback
+  observations, retaining the production scheduler.
+- **Finding 6 (minor) — Retained with orchestrator timing deferred
+  (`74-spec-decision-1-fable`).** No new runtime premise is added at freeze.
+  When writing tests, the orchestrator takes a bounded guarded-path timing
+  measurement, records it and the derived AC-04 timeout on #74, and ensures
+  gate execution does not exceed it; P-1's bare-loop timing is not substituted.
+- **Finding 7 (minor) — Retained (`74-spec-decision-1-fable`).** Record
+  strong-tier approve `74-spec-review-2-opus` (`aed0afc`), decision pass approve
+  `74-spec-decision-1-fable` (`66fac55`), minor findings folded at freeze;
+  update the index and specify in BR-424's planned History line that Rule text
+  is unchanged and `TestBR424_v1_*` names stay valid.
+
+F-055 v1 is frozen; no execution or acceptance result is claimed. The
+orchestrator records freeze evidence and exposed token counters in #74;
+author usage unavailable here is reported as unavailable, never estimated.
+After freeze, characterize touched behavior, write the AC tests first and record expected failures before
 implementation; then run the Docker local gate, PR CI and actual-main
 acceptance. Implementation prepares BR-109 v2 / BR-424 v2 histories and new
 BR-449–BR-451 v1 records as pending acceptance; BR-424's admission examples and

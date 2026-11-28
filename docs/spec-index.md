@@ -341,15 +341,19 @@ Next free IDs after F-054 were **F-055, BR-449, ADR-013**.
 
 #74 allocates [F-055 v1](../features/F-055-content-bounds-hardening.md) and
 BR-449–BR-451 v1 for a body-specific uncharged interface, periodic macrotask
-yields and worker-event classification (replacing F-009:208, with
+yields and worker-event classification (replacing F-009:209, with
 `ERR_WORKER_OUT_OF_MEMORY` retaining `LIMIT_EXCEEDED` before or after `started`).
 It proposes BR-109 v2 for terminal branded denial and BR-424 v2 solely to remove
 the worker-classification rationale clause; its admission rule is unchanged
-and a History line is planned. F-055 v1 is ready-for-freeze;
+and a History line will state that Rule text is unchanged and
+`TestBR424_v1_*` names stay valid. F-055 v1 is frozen autonomously
+(PROJECT.md D-1) on 2026-11-28, with evidence on
+[PR #146](https://github.com/sstolz/kdrive-mcp-server/pull/146).
 P-1–P-3 are reconciled from `74-probe-1-orchestrator` (2026-11-28).
-Review `74-spec-review-1-opus` findings are addressed; fresh independent
-approval, the security decision pass and freeze remain pending. No BR files or
-active/accepted markers are created by this draft. Item 1 remains excluded by
+Review status: strong-tier approve `74-spec-review-2-opus` (`aed0afc`),
+decision pass approve `74-spec-decision-1-fable` (`66fac55`), minor findings
+folded at freeze. No BR files or active/accepted markers are created by this
+freeze-fix phase. Item 1 remains excluded by
 owner decision `74-decision-1-owner` (2026-11-28); BR-118 v3 / BR-426 v1 remain
 unchanged. No ADR is allocated. Recheck IDs on main before freeze and PR.
 Next free IDs: **F-056, BR-452, ADR-013**.
