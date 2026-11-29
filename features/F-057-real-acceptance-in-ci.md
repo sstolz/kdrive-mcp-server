@@ -9,7 +9,9 @@ version: 1
 ## Context
 
 The owner decision of 2026-11-16 requires real API and client acceptance to run
-without an owner action after one-time setup. This work starts after 1.0.
+without an owner action after one-time setup. This setup may be completed in
+two provisioning steps: A first, then B later (owner fact, 2026-11-29). This
+work starts after 1.0.
 Affected users are maintainers operating acceptance and releases, contributors
 whose normal CI rehearses it, and consumers relying on published artifacts.
 This is security-sensitive: a public repository will execute code with real
@@ -120,8 +122,13 @@ changed here. The implementation updates its History and tests with this version
   write and upload, retain pre-Docker path/symlink/entry validation and the
   read-only two-file consumer mount. CI materializes A's token and the generated
   manifest outside the checkout after build; B's credential is available only
-  to the fixture operator, never to the product process. No other secret is
-  added to that two-file directory. Verified by: AC-02, AC-04, AC-16.
+  to a separate B operator process with its own read-only B-only credential
+  mount, never to the product process (including in-process `main(deps)`
+  composition). Its closed command channel accepts only fixed, schema-validated
+  fixture operations and returns bounded results to the A/journal operator; no
+  arbitrary command, endpoint, environment injection or credential return is
+  allowed. B is absent from product environments, mounts and dependencies.
+  No other secret is added to that two-file directory. Verified by: AC-02, AC-04, AC-16.
 - **BR-215 v3** (from v2) — Navigation acceptance runs noninteractively, preserving
   F-014 AC-23–AC-26 assertions, 400 GET attempts, 900,000 ms and timeout failure.
   BR-466/467 replace the two prompts through a separately bounded operator;
@@ -179,8 +186,9 @@ changed here. The implementation updates its History and tests with this version
   environment, uses hosted `ubuntu-24.04`, timeout 5 minutes and permissions
   exactly `{contents: read, actions: read, issues: write}`. `publish-image`
   needs `verify`, `real-acceptance` and `acceptance-evidence`; only successful
-  exact-SHA acceptance and evidence permit publication. Later dependencies
-  remain transitive. With the switch disabled, both new release jobs are
+  exact-SHA acceptance and evidence permit publication. All downstream jobs
+  retain their dependency edges and receive the explicit conditions below.
+  With the switch disabled, both new release jobs are
   skipped and the existing verify/publication dependency policy is preserved;
   no skipped result is presented as acceptance success. Each guarded job `if`
   embeds a reviewed literal `false`, never `vars` or `env`; activation changes
@@ -196,13 +204,32 @@ changed here. The implementation updates its History and tests with this version
   Both jobs expose only their validated nonsecret `run_attempt` as job output;
   the evidence job validates the full run/attempt/SHA binding. Missing outputs
   fail the enabled condition, including rerunning publication alone.
-  The `!false` bypass becomes `!true` on activation. The explicit status function avoids implicit skipping
-  because disabled acceptance dependencies are skipped. No acceptance credential
-  reaches publishing jobs. Verified by: AC-14–AC-15.
+  The `!false` bypass becomes `!true` on activation. Every other job transitively
+  downstream of the gated pair (`real-acceptance`, `acceptance-evidence`) has an explicit `!cancelled()` and
+  `needs.<each>.result == 'success'` for every direct need, plus its original
+  guards; `publish-image` alone uses the explicit literal bypass above for its
+  two gated direct needs while disabled. In particular, `publish-npm`,
+  `read-back` and `publish-release` receive these explicit clauses, even when
+  their only direct needs are successful publishing jobs. Policy rejects any
+  implicit status condition anywhere in this transitive downstream set and
+  verifies every direct-need clause (including the two gated needs when enabled).
+  Hypothesis, not an offline measurement: implicit `success()` may consider
+  skipped ancestors (the actions/runner#491 behavior). The explicit policy makes
+  that hypothesis irrelevant; the orchestration double models ancestor-skip
+  semantics and verifies the whole publication chain in disabled mode.
+  No acceptance credential reaches publishing jobs. Verified by: AC-14–AC-15.
 - **BR-357 v4** (from v3) — Existing release steps retain order. The new job
   checks out `github.sha` with full history and no persisted credentials,
   validates the original release inputs with `make release-check`, prepares
-  dependencies without secrets, validates the protected environment, then runs
+  dependencies without secrets, downloads and validates BR-477's prior
+  verified-baseline summary through a commit-SHA-pinned action before operator
+  admission (absent/invalid evidence refuses with zero provider calls), then
+  downloads this run's `verify`-produced
+  `npm-tarball` using a commit-SHA-pinned artifact-download action, and matches
+  its digest to `verify`'s integrity evidence for the selected SHA before any
+  extraction/execution or secret admission. The candidate CLI under test is
+  exactly this verified tarball; missing/mismatched integrity fails closed.
+  It validates the protected environment, then runs
   `make real-acceptance` with always-run cleanup. It never executes code from
   `inputs.sha`; a mismatch refuses admission. `acceptance-evidence` has exactly
   pinned checkout of `github.sha` without persisted credentials, pinned download
@@ -218,7 +245,8 @@ changed here. The implementation updates its History and tests with this version
   likewise fails if main has advanced during the run; acceptance success never
   waives that check. Verified by: AC-14–AC-15, AC-17.
 - **BR-358 v4** (from v3) — Existing closed step-input sets remain. The new job
-  has only the BR-357 steps; release-check receives the existing verify-phase
+  has only the BR-357 steps, including its pinned verified-tarball download
+  and integrity match; release-check receives the existing verify-phase
   input set; the environment-check step receives only `GITHUB_TOKEN` by name;
   only the run/cleanup operator steps receive the acceptance secret-file
   provisioning inputs enumerated by BR-461. The evidence command receives only
@@ -252,8 +280,17 @@ changed here. The implementation updates its History and tests with this version
   protected metadata provenance solely as environment secrets. Test content is
   synthetic. Secret identifiers are fixed configuration keys; values are never
   workflow inputs, repository variables or artifacts. Environment protection,
-  journal anchor and any immutable timestamp-oracle fixtures belong to this
-  single setup, not later manual fixture work. No real browser-login or OAuth
+  journal anchor and all option-(c) immutable timestamp-oracle fixtures with
+  provenance are always provisioned in this single setup, even if the setter
+  later qualifies. The single setup is one provisioning procedure that may
+  occur in two steps: A and A-only fixtures first, B and B-dependent fixtures
+  later; no later per-run manual fixture work is required. Until B's secrets
+  exist, every B-dependent item, including received-share fixtures, F-050
+  AC-09's received item, F-014 AC-25 revocation and BR-466, reports exactly
+  `pending setup` with zero provider calls for that item and never success.
+  A-only items continue in qualification/measurement modes; missing required
+  A/setup secrets still refuse admission. A pending B item prevents overall
+  acceptance, verified cold baseline completion and closure of #87 and #75. No real browser-login or OAuth
   callback secret is required. Dedicated accounts and selected-drive/ownership
   checks bound access; token scope alone does not. Protected setup records token
   expiry privately and provisions a lifetime covering scheduled operation or
@@ -280,7 +317,10 @@ changed here. The implementation updates its History and tests with this version
   and verify owner, source, recipient, ancestry, rights and unique visibility
   before regenerating the manifest; neither ID is persistent. The version-file
   ETag is also fresh, verified on its unchanged file ID against expected bytes.
-  Immutable metadata-oracle identities stay persistent. Conflicting, foreign,
+  Immutable metadata-oracle identities stay persistent. With B pending, keep
+  only a private incomplete A-only inventory for independent setup/probes;
+  withhold the complete consumer manifest, never fabricate received IDs or
+  mark a B-dependent consumer successful. Conflicting, foreign,
   ambiguous or extra data fails closed without destructive repair.
   Verified by: AC-04–AC-05.
 - **BR-464 v1** — Before each fixture mutation or bounded batch (at most 50
@@ -322,7 +362,12 @@ changed here. The implementation updates its History and tests with this version
   run; the next run reconciles the journal before new mutations. Runner loss
   cannot guarantee immediate remote cleanup and never reports it as completed.
   Verified by: AC-06, AC-13.
-- **BR-466 v1** — In the same AC-25 product process, after the successful
+- **BR-466 v1** — With B's setup complete, the product remains in the same
+  AC-25 process/session while a separate B-only operator process (BR-212 v2)
+  performs revocation/recreation through its closed command channel; B's token
+  never enters that product process. While B's secrets are absent, this item
+  ends as fixed sanitized `pending setup`, with zero provider calls and never
+  success; independent items proceed. After the successful
   revocable-item read and snapshot, B revokes through the provider API; a
   definite ACK plus verified removal starts the monotonic 60,000 ms wait.
   Preserve F-014 AC-25's denial, no-content and discovery/repeat-read conditions,
@@ -363,8 +408,8 @@ changed here. The implementation updates its History and tests with this version
   `real-acceptance-fixtures`, `cancel-in-progress: false`; one operator owns
   both accounts at a time. GitHub can replace an older pending run despite
   `cancel-in-progress: false`; report it as cancelled/blocked, never accepted
-  or measured. Schedule replacing pending release acceptance, or the reverse,
-  blocks that release. D6 specifies phase inputs/evidence. The dedicated
+  or measured. Replacement of pending release acceptance by any other run
+  (including dedicated dispatch or schedule), or the reverse, blocks that release. D6 specifies phase inputs/evidence. The dedicated
   workflow has only dispatch/schedule
   triggers, top-level `permissions: {}`, one hosted protected runtime job with
   `{contents: read, actions: read}` and timeout 120 minutes, followed by a
@@ -388,13 +433,14 @@ changed here. The implementation updates its History and tests with this version
   settle exactly once and are counted. No-sample routes say `not measured`,
   never zero latency; timeout samples are marked censored, not provider response
   time. No extra requests are sent merely to improve the sample size.
-  Verified by: AC-11.
+  Verified by: AC-11, AC-19.
 - **BR-473 v1** — Success requires all required checks, each matrix cell,
   metadata qualification and cleanup to pass. Timeout, missing sample coverage,
-  unsupported shape, required `not qualified` item, skipped stage or inconclusive
+  unsupported shape, required `not qualified` or `pending setup` item, skipped
+  stage or inconclusive
   check produces unsuccessful acceptance, preserving sanitized partial
   measurements. Distributions describe
-  this run and impose no new percentile pass threshold. Verified by: AC-11–AC-15.
+  this run and impose no new percentile pass threshold. Verified by: AC-11–AC-15, AC-19.
 - **BR-474 v1** — `make kdrive-info-acceptance` or its bounded successor checks
   a mandatory designated file, folder and received-share item against raw
   metadata and SDK `kdrive_info`, with independently known size and whole-second
@@ -403,14 +449,27 @@ changed here. The implementation updates its History and tests with this version
   Timestamp expectations use (a) an API-supported setter with exact read-back
   on synthetic fixtures only if phase-1 qualification proves it; otherwise (c)
   independently measured immutable metadata fixtures provisioned once, with
-  provenance in protected setup data for all three classes. The response under
+  provenance in protected setup data for all three classes. Always provision
+  these fallback fixtures during the single two-step setup, irrespective of
+  eventual setter qualification. Their independent measurement uses a separate
+  owner setup observation of the provider UI/export (not the API/SDK response
+  under test), recording the observed timestamp, source timezone, conversion
+  to whole-second UTC, item class/identity, observation date and immutable
+  content hash/size where applicable in protected provenance. A source lacking
+  second-level precision or unambiguous timezone is unqualified; never round a
+  coarse display into an expected second. Freeze these fixtures after measurement
+  and verify identity/content and provenance before use; drift fails closed.
+  If B is absent, the received item instead follows BR-461's zero-call
+  `pending setup` result while file/folder checks proceed. The response under
   test never supplies both value and expectation. Without a qualified independent
   oracle, only dependent metadata items report sanitized `not qualified` and
   cannot pass; other checks continue. A real qualification contradicting this
   contract requires a new spec version, review and freeze before phase 2.
   Preserve the 32 GET-attempt and 120,000 ms bounds. Verified by: AC-12, AC-18.
 - **BR-475 v1** — Operator docs give only placeholder setup, automatic sequence,
-  budgets, evidence schema and failure/reconciliation instructions; former
+  budgets, evidence schema, BR-474's independent timestamp measurement method
+  and protected provenance fields, the single setup's A-then-B steps and
+  `pending setup` handling, and failure/reconciliation instructions; former
   owner-run fixture/prompt/cleanup instructions link to their replacement.
   Post applicable evidence to #87, #75 and #77 only while each is open;
   after each closes use workflow summary only, with no comment. Failure to read
@@ -440,15 +499,39 @@ changed here. The implementation updates its History and tests with this version
   unmodified source-image-to-provider) checks first execute in Real. Before full real acceptance,
   the complete combined procedure passes this rehearsal. Verified by: AC-17, AC-18.
 - **BR-477 v1** — Before any release-gating activation decision, execute three
-  bounded automated measurement runs: one cold, then two warm, without resetting
-  the persistent baseline. Each uses unchanged 5,000 ms request deadlines and
-  D4's per-run bounds, and publishes BR-472's sanitized per-route distributions
-  and timeout/error counts to #77 and #87, including partial evidence on failure.
-  These are three measured executions, not retries to obtain green results;
-  failed checks retain their normal failing status. If cold setup cannot reach
-  a verified baseline, dependent warm runs are recorded as blocked, never as
-  completed measurements; #87 remains open until all three runs are measured.
-  Verified by: AC-19.
+  bounded automated measured executions: one cold, then two warm, without
+  resetting the persistent baseline. `full`, schedule and release modes refuse
+  with zero provider calls until a verified cold baseline is recorded in the
+  journal. Before operator admission, require a validated prior measurement
+  evidence record attesting the journal's verified-baseline generation; absent,
+  invalid or unavailable evidence refuses even a provider journal read. This
+  record is the sanitized run/attempt/SHA-bound summary artifact validated by
+  the isolated publisher, selected only from canonical protected measurement
+  runs, downloaded via pinned action and validated, never a caller flag.
+  The baseline-generation marker persists unchanged through later checkpoint
+  commits. After admission, reconcile that exact marker in the journal before
+  any mutation;
+  stale/mismatched state refuses further work. Only `measurement` can create or
+  resume the large cold baseline; qualification remains limited to probe targets.
+  A measurement ending before the journal records the complete verified baseline
+  is `cold-incomplete`, including a run with B pending. Record its attempt ID,
+  status, partial distributions and error/timeout counts separately; increment
+  the incomplete-attempt count, never the measured-execution count. The next
+  measurement resumes bootstrap from durable intents/ACKs, never replays uncertain
+  writes and is the cold measurement only if it completes and durably records
+  the verified baseline. Its report identifies resumed setup and earlier
+  incomplete-attempt count; timings cover only that execution, not a fabricated
+  fresh creation. A completed baseline requires all A/B invariants and cleanup;
+  record its marker only after those verifications. The run completing it counts
+  as the one cold measured execution even if a later independent check fails;
+  normal failing status is retained. Subsequent two measurement executions are
+  warm; each has independent D4 bounds and unchanged 5,000 ms deadlines. Publish
+  sanitized BR-472 distributions and timeout/error counts to #77/#87, including
+  partial evidence on failure. These are measurements, not retries to obtain
+  green results; no failure is ignored. Blocked/cancelled runs never count as
+  measured, and incomplete runs have their own count. #87 remains open until
+  all three executions are measured and actual-main acceptance succeeds;
+  #87 and #75 cannot close while B is pending. Verified by: AC-19.
 - **BR-478 v1** — The version-controlled release-gating switch
   `real_acceptance_release_gate` is the policy name for the consistent reviewed
   literals in BR-356's guarded job conditions, not an `env` or `vars` key. It
@@ -475,7 +558,7 @@ It is regenerated from verified state each run and is never logged or uploaded.
 | Owner | Required fixture and invariant |
 | --- | --- |
 | A | Synthetic namespace, nested permitted folder, known 16-byte binary, exactly 1,001-child pagination folder, denied child, outside-namespace permitted control for run B, verified nonexistent ID, version file of at least one byte |
-| B → A | Stable received root; child folder with at least 257 children, readable grandchild, denied descendant; separate revocable received folder; unrelated inaccessible control |
+| B → A | Stable received root; child folder with exactly 257 children, readable grandchild, denied descendant; separate revocable received folder; unrelated inaccessible control |
 | A | Run-owned disposable write folder used as the sole write/upload root, with the unchanged per-run name-prefix isolation of F-017/F-018 |
 | A and B → A | Distinct metadata file, folder and received item; file byte counts from deterministic payload generation; timestamp expectations from the qualified setter or one-time immutable oracle and protected provenance of BR-474, never copied from the metadata response under test |
 
@@ -501,25 +584,34 @@ AC-07–AC-12 Real run only in phase 3. Neither mode's results are claimed here.
   excessive permissions or acceptance secrets in normal CI are rejected.
   Verified by **Double** `TestBR460_admission_matrix` and
   `TestBR015_v8_acceptance_secret_policy` in `tests/real-acceptance/policy.test.ts`.
-- **AC-02 (BR-461–BR-462, BR-212 v2, BR-171 v4)** — Given valid and invalid
+- **AC-02 (BR-461–BR-462, BR-212 v2, BR-171 v4, BR-358 v4)** — Given valid and invalid
   external secret/state paths, planted credential/identifier canaries and a
   dependency install attempting to read secrets, When the real Make/entry path
   executes, Then existing refusals precede Docker, install/build receive no
   secret, each runtime receives only its allowed files, B's token never reaches
-  the product, and every public output omits canaries. Verified by **Double**
+  the product process's environment, mounts or injected dependencies; the B
+  operator is a separate process with a B-only mount and closed validated
+  command channel. Every public output omits canaries. Verified by **Double**
+  `TestBR461_two_step_setup_and_pending_B` and
   `TestBR462_secret_lifetime_and_launcher_isolation` in
   `tests/real-acceptance/entry.test.ts`; **Real** the same launcher's sanitized
   setup/teardown outcomes, without publishing private filesystem evidence.
-- **AC-03 (BR-460–BR-461)** — Given main-only protected environment policy with
+- **AC-03 (BR-460–BR-461, BR-358 v4)** — Given main-only protected environment policy with
   no required per-run approval and complete synthetic provisioning, When setup
-  validation runs, Then admission succeeds; missing secrets, unreadable policy,
+  validation runs, Then admission succeeds. With A provisioned and B absent,
+  B-dependent items finish as fixed `pending setup` with zero calls (including
+  A-side received discovery for those items); independent A-only checks proceed
+  in qualification/measurement, without overall success or #87/#75 closure.
+  Full/schedule/release still obey BR-477's zero-call baseline refusal. Later B
+  provisioning completes the same setup and enables qualification/bootstrap of
+  B-dependent items without resetting A. Missing required A/setup secrets, unreadable policy,
   wildcard/branch-wide admission, absent environment or approval-required policy
   fails before provider access. Expired/revoked token cases stop at the first
   401 with BR-461's fixed setup diagnostic and no retry or raw error.
   Verified by **Double**
   `TestBR460_environment_protection` in `tests/real-acceptance/policy.test.ts`;
   **Real** workflow's environment-check and automatic start after the single
-  documented setup. Administrative policy read uses only the job token and
+  documented setup (possibly A first, B later). Administrative policy read uses only the job token and
   fails closed if unavailable; no broader credential is added as a fallback.
 - **AC-04 (BR-463, BR-212 v2)** — Given dedicated drives empty except for
   protected one-time setup data and bounded phase-1 probe targets, When bootstrap
@@ -531,7 +623,7 @@ AC-07–AC-12 Real run only in phase 3. Neither mode's results are claimed here.
   Verified by **Double** `TestBR463_cold_then_warm_bootstrap` in
   `tests/real-acceptance/fixtures.test.ts`; **Real** initial automated cold run
   and two subsequent warm measurement runs, summarized only as counts and booleans.
-- **AC-05 (BR-463–BR-464)** — Given wrong ownership, duplicates, invalid
+- **AC-05 (BR-463–BR-464, BR-469)** — Given wrong ownership, duplicates, invalid
   ancestry/content/counts, partial bootstrap, checkpoint/version retention at
   its bounds, or crash before/after each intent, target, ACK or housekeeping
   boundary, When bootstrap/rerun reconciles, Then foreign/ambiguous data is
@@ -557,7 +649,8 @@ AC-07–AC-12 Real run only in phase 3. Neither mode's results are claimed here.
   `TestBR466_revoke_wait_refuse_recreate` with virtual time in
   `tests/real-acceptance/navigation.test.ts`; **Real** navigation stage with
   the real 60-second interval, not a shortened clock, and re-verification of
-  recreated share/received-item IDs.
+  recreated share/received-item IDs. Double also asserts the separate B process
+  boundary and absent-B zero-call `pending setup` path, never success.
 - **AC-08 (BR-467, BR-215 v3)** — Given two identical initial ETags, When the
   one API overwrite succeeds, Then content changes on the same ID, the new
   ETag differs and old-ETag continuation yields `VERSION_CHANGED`. Uncertain
@@ -591,11 +684,17 @@ AC-07–AC-12 Real run only in phase 3. Neither mode's results are claimed here.
   aggregation and boundary admission run, Then each attempt settles once,
   nearest-rank quantiles/buckets/counts match the scripted values, censored
   samples are labelled, attempt N+1 sends nothing and a deadline fails the
-  check without retry. Verified by **Double** `TestBR472_distribution_and_bounds`
+  check without retry. The cold counter rehearsal asserts D4's two-hop
+  journal pricing, each stage bound/margin, phase-1 inclusion without double
+  counting, cleanup reserve and the 11,000-attempt global ceiling; it also
+  covers qualified single-hop optimization with unchanged fallback caps.
+  Verified by **Double** `TestBR471_cold_stage_and_global_budget_arithmetic`,
+  `TestBR473_required_item_failure_and_pending_setup` and
+  `TestBR472_distribution_and_bounds`
   in `tests/real-acceptance/metrics.test.ts`; **Real** per-route sanitized
   distribution collected on success and failure in phase 3 only, within
   unchanged deadlines. Phase-1 probe metrics do not satisfy AC-11 Real.
-- **AC-12 (BR-474, BR-473; BR-436 v1, BR-437 v1)** — Given independently known
+- **AC-12 (BR-461, BR-469, BR-474, BR-473; BR-436 v1, BR-437 v1)** — Given independently known
   metadata for all three designated classes, When the real info launcher or
   successor compares raw metadata and SDK output, Then bytes/null folder size
   and whole-second UTC timestamps match F-050 AC-09. Missing received item,
@@ -606,7 +705,10 @@ AC-07–AC-12 Real run only in phase 3. Neither mode's results are claimed here.
   stage with sanitized qualification included in #75/#87 evidence. Double cases
   exercise both the qualified setter/exact-read-back and immutable-oracle paths,
   missing provenance and circular expectations; Real uses the phase-1 selected
-  qualified oracle, without a new manual measurement per run.
+  qualified oracle, without a new manual measurement per run. Double proves
+  fallback fixtures/provenance were provisioned even when the setter qualifies,
+  rejects coarse/ambiguous independent timestamps, and covers A-only file/folder
+  progress with the B received item `pending setup` and zero calls.
 - **AC-13 (BR-462, BR-464–BR-465, BR-471, BR-473)** — Given phase/global
   exhaustion, SIGTERM, client/server crash, cleanup failure and killed runner between
   intent/ACK, When teardown or next-run reconciliation executes, Then business
@@ -619,12 +721,16 @@ AC-07–AC-12 Real run only in phase 3. Neither mode's results are claimed here.
   BR-357 v4, BR-358 v4, BR-452 v2)** — Given the shipped workflow and synthetic
   enabled/disabled switch states, all dependency results and exact/mismatched
   SHAs, earlier-attempt artifacts, main moving before admission and pending-run
-  replacement in either schedule/release direction, When workflow-contract
+  replacement by any other run (including dedicated dispatch/schedule/release),
+  When workflow-contract
   validation and orchestration execute, Then the
   initial shipped switch is false and no dispatch override exists; activation
   requires the later owner decision and measurement evidence. Disabled release
   acceptance/evidence jobs are skipped with publication behavior identical to
-  BR-356 v3 across success/failure/skip/cancel/dry-run cases. Pending replacement
+  BR-356 v3 across success/failure/skip/cancel/dry-run cases, through final
+  Release publication. The double models implicit ancestor-skip semantics;
+  policy mutations removing the explicit status or any required direct-need
+  success clause from any transitive downstream job are rejected. Pending replacement
   is cancelled/blocked, never accepted. With gating
   enabled, only this dispatch's successful exact-SHA acceptance and evidence
   permit the first publication; failure/cancellation/skip/inconclusive results
@@ -632,13 +738,14 @@ AC-07–AC-12 Real run only in phase 3. Neither mode's results are claimed here.
   release go, read-back and artifact rules remain. Verified by **Double**
   `TestBR478_release_gate_defaults_off_and_owner_activation_contract`,
   `TestBR452_v2_pre_release_dependency_and_dry_run` and
-  `TestBR356_v4_literal_gate_disabled_equivalence_enabled_fail_closed` in
+  `TestBR356_v4_literal_gate_disabled_equivalence_enabled_fail_closed` and
+  `TestBR470_any_run_pending_replacement` in
   `tests/release-policy.test.ts` and the release orchestration rehearsal.
   **Real** actual-main workflow-contract verification after the later owner
   decision and reviewed activation; future explicitly authorized non-dry release
   exercises the live prerequisite job separately. No live release is requested
   to close #87; disabled gating prevents closure.
-- **AC-15 (BR-462, BR-470, BR-473, BR-475)** — Given planted identifiers/raw
+- **AC-15 (BR-462, BR-470, BR-473, BR-475, BR-356 v4, BR-357 v4)** — Given planted identifiers/raw
   errors in every stage, When the allowlist sanitizer and secret-free evidence
   publisher run, Then only validated summary fields reach workflow summary and
   applicable #87/#75/#77 comments only while each is open; closed destinations
@@ -655,7 +762,7 @@ AC-07–AC-12 Real run only in phase 3. Neither mode's results are claimed here.
   `tests/real-acceptance/evidence.test.ts`; **Real** workflow summaries/comments
   and the reviewed observation update. Publishing failure fails evidence
   completion, never reruns provider writes.
-- **AC-16 (BR-475 and all versioned rules)** — Given owner-run documentation
+- **AC-16 (BR-461, BR-475 and all versioned rules)** — Given owner-run documentation
   and pending records, When content/contract tests inspect them, Then Make help,
   README, `docs/kdrive-read-evidence.md`, `docs/kdrive-write-evidence.md`,
   `docs/oauth-proxy.md`, `docs/mcp-client-compatibility.md`, `docs/publishing.md`
@@ -680,13 +787,16 @@ AC-07–AC-12 Real run only in phase 3. Neither mode's results are claimed here.
   Supported token/bearer provisioning is exercised through the actual launcher.
   Record successful combined PR rehearsal before any full real acceptance run;
   phase-1 real qualification requires its own AC-18 rehearsal first.
-- **AC-18 (BR-469, BR-464–BR-465, BR-474, BR-476)** — Given the protected journal
+- **AC-18 (BR-461, BR-469, BR-464–BR-465, BR-474, BR-476)** — Given the protected journal
   anchor, synthetic owned probe targets and qualified/unqualified operation
   variants, When phase 1 runs its bounded probe and reconciliation, Then B's
   share remove/re-create, scoped trash removal and journal intent/ACK/read-back,
   version retention and compaction are classified independently. Journal-write uncertainty never replays a write
   or recreates by name. Qualified timestamp setting has exact read-back;
-  otherwise the protected immutable oracle is validated. Unsupported operations
+  otherwise the protected immutable oracle, already provisioned with independent
+  provenance in the single setup, is validated. B-absent cases assert each
+  dependent item `pending setup` with zero calls while A-only probes proceed.
+  Unsupported operations
   yield sanitized `not qualified` only for dependent items, leaving independent
   checks runnable; any required unqualified item prevents overall acceptance.
   A contradictory real result blocks phase 2 until a new version/review/freeze.
@@ -697,13 +807,21 @@ AC-07–AC-12 Real run only in phase 3. Neither mode's results are claimed here.
   qualification after that rehearsal, with sanitized #87 evidence and private
   route/predicate/read-back details.
 - **AC-19 (BR-477–BR-478, BR-472–BR-473)** — Given a rehearsed full workflow
-  and cold baseline, When one cold and two warm automated measurement runs
+  and an initially absent cold baseline, When one cold and two warm automated
+  measurement runs
   execute within independent D4 bounds, Then each publishes per-route latency
   distributions, timeout/error counts and unchanged failure status to #77/#87.
   No failed check is ignored, no 5,000 ms deadline is enlarged, and blocked warm
-  runs cannot count as completed measurements. Pending replacement in either
-  schedule/release direction is cancelled/blocked, blocks release and cannot
-  count as measured; Double covers both directions. Gating stays disabled pending
+  runs cannot count as completed measurements. Double covers full, schedule
+  and release before baseline (zero provider calls, including journal reads),
+  failure/loss at every cold-bootstrap boundary, repeated `cold-incomplete`
+  attempts, journal-resumed completion as the sole cold measured execution,
+  separate incomplete counts and partial reports, then exactly two warm measured
+  executions. B-pending attempts remain cold-incomplete; independent checks
+  proceed without acceptance or #87/#75 closure. Pending replacement by any
+  other run is cancelled/blocked, blocks release and cannot count as measured;
+  Double covers dispatch, schedule and release in both directions.
+  Gating stays disabled pending
   the later owner decision on those measurements; #87 stays open while disabled
   or measurements/actual-main acceptance are incomplete. Verified by **Double**
   `TestBR477_three_run_measurement_and_closure` in
@@ -716,7 +834,8 @@ AC-07–AC-12 Real run only in phase 3. Neither mode's results are claimed here.
 ## Decisions
 
 - **D1 — Persistent verified baseline; disposable mutation area per run.** Keep
-  the 1,001-child and received ≥257-child fixtures across runs and verify them
+  the 1,001-child and received 257-child fixtures across runs, with exact
+  counts verified
   each time; recreate only run-owned write/upload data. This avoids thousands
   of unnecessary writes. Reject full recreation per run (slow, more uncertain
   writes and load) and unchecked persistent fixtures (drift). The version file
@@ -743,30 +862,37 @@ AC-07–AC-12 Real run only in phase 3. Neither mode's results are claimed here.
   selected before secret admission; never use floating npx/image `latest` at
   execution. Pre-release runs test those same public artifacts plus the exact
   candidate's packed CLI and locally built image. The existing `verify` integrity
-  evidence binds the candidate tarball; build its image from the selected clean
+  evidence binds the candidate tarball downloaded by BR-357's pinned action
+  and matched before execution; no repack substitutes for it. Build its image
+  from the selected clean
   SHA without secrets. A not-yet-published candidate cannot run from public
   npx/registry; previous-release checks cannot prove its public distribution.
   F-056's post-publication read-back remains required. No staging publication is
   introduced to solve this ordering constraint.
 - **D4 — Serial, hard-bounded run with journal arithmetic.** Remote operations
-  and stages are serial. Global operator ceiling: 10,000 attempts / 5,400,000 ms
-  (90 minutes), including a reserved final 300,000 ms / 1,536 attempts for cleanup.
+  and stages are serial. Global operator ceiling: 11,000 attempts / 5,400,000 ms
+  (90 minutes), including a reserved final 300,000 ms / 1,664 attempts for cleanup.
   Caps count all hops, journal traffic, retention and reconciliation. A journal
-  batch costs at most eight attempts: two checkpoint writes, two exact read-backs
-  and four version-retention delete/absence reads. Target attempts are additional.
+  batch costs at most ten attempts: two checkpoint writes + two exact content
+  read-backs × two hops (API 302 plus storage hop, per the API observations) +
+  four version-retention delete/absence reads = 2 + 4 + 4 = 10. Every journal
+  content read-back is priced at two hops, including admission/compaction and
+  reconciliation. A single-hop route may be used only if phase 1 proves it;
+  fallback pricing and caps remain two-hop, never assume that optimization.
+  Target attempts are additional.
   Existing product invocation caps stay unchanged; journal traffic is separate
   operator traffic, charged within the same stage/global ceilings.
 
   | Runtime stage | Cold-run attempt arithmetic (upper bound) | Attempt cap / margin | Duration ms |
   | --- | --- | --- | --- |
-  | Bootstrap/verify, controls and version overwrite | 1,300 creations × 2 target hops + 40 batches × 8 journal + 64 controls × (2 target + 8 journal) + 400 verification/reconciliation reads + 128 probe + 128 checkpoint admission/compaction = 4,216 | 4,500 / 284 | 1,800,000 |
-  | Phase-1 qualification (inside bootstrap) | ≤8 probe actions × (2 target + 8 journal) + 32 reads + 16 finalization = 128 | 160 / 32 | 150,000 (inside bootstrap) |
+  | Bootstrap/verify, controls and version overwrite | 1,300 creations × 2 target hops + 40 batches × 10 journal + 64 controls × (2 target + 10 journal) + 400 verification/reconciliation hops + 144 probe + 128 checkpoint admission/compaction hops = 4,440 | 4,800 / 360 | 1,800,000 |
+  | Phase-1 qualification (inside bootstrap) | ≤8 probe actions × (2 target + 10 journal) + 32 read hops + 16 finalization hops = 144 | 176 / 32 | 150,000 (inside bootstrap) |
   | F-014 navigation | ≤400 product GET attempts; mutations charged to bootstrap controls | 400 / legacy cap unchanged | 900,000 |
   | F-050 info | ≤32 product GET attempts | 32 / legacy cap unchanged | 120,000 |
-  | F-017 write | ≤200 product attempts + ≤200 single-member batches × 8 journal = 1,800 | 2,000 / 200; product cap 200 | 600,000 |
-  | F-018 upload | ≤100 product attempts + ≤100 single-member batches × 8 journal = 900 | 1,000 / 100; product cap 100 | 300,000 |
+  | F-017 write | ≤200 product attempts + ≤200 single-member batches × 10 journal = 2,200 | 2,400 / 200; product cap 200 | 600,000 |
+  | F-018 upload | ≤100 product attempts + ≤100 single-member batches × 10 journal = 1,100 | 1,200 / 100; product cap 100 | 300,000 |
   | SDK npx/image and bearer HTTP | ≤96 provider attempts + spare capacity | 128 / 32 | 300,000 |
-  | Reserved cleanup/reconciliation | ≤96 actions × (2 target + 8 journal) + 256 reads/compaction = 1,216 | 1,536 / 320 | 300,000 |
+  | Reserved cleanup/reconciliation | ≤96 actions × (2 target + 10 journal) + 256 read/compaction hops = 1,408 | 1,664 / 256 | 300,000 |
 
   Cold inventory: 1,001 A children + exactly 257 B children + at most 42 other
   structural/control fixtures = 1,300 creations. Larger received inventories
@@ -781,11 +907,23 @@ AC-07–AC-12 Real run only in phase 3. Neither mode's results are claimed here.
   fixture/batch allocation and counter-based cold rehearsal with all journal
   traffic; no silent bound expansion. Bootstrap uploads total ≤16 MiB; upload
   acceptance keeps ≤1,048,576 bytes. Warm runs omit persistent creation batches.
-  Stage caps sum to 9,596, leaving 404 global attempts beyond stage margins.
+  Read/reconciliation/compaction allowances above are hop totals, not logical
+  content-download counts: e.g. 400 hops permit at most 200 two-hop content
+  reads, 128 at most 64, 32 at most 16, 16 at most 8, and 256 at most 128.
+  The concrete allocation must fit these allowances with two-hop journal reads.
+  Stage caps sum to 4,800 + 400 + 32 + 2,400 + 1,200 + 128 + 1,664 = 10,624,
+  leaving 376 global attempts beyond stage margins. Calculated stage upper
+  bounds sum to 4,440 + 400 + 32 + 2,200 + 1,100 + 96 + 1,408 = 9,676;
+  explicit stage margins total 948, plus 376 global spare = 1,324. Legacy
+  navigation/info caps have zero added margin and remain unchanged. The
+  qualification row is included in bootstrap, never added again. The cold
+  counter-based rehearsal asserts these equations and every actual request hop,
+  including failure/reconciliation and journal read-backs, against its stage
+  cap and global reserve before dispatch; counter N+1 is refused.
   Durations sum to 4,320,000 ms, leaving 1,080,000 ms inside the operator ceiling.
-  The phase-1 standalone procedure has 160 attempts / 150,000 ms including its
-  cleanup (128 calculated plus 32 spare); in full runs its unused 32-attempt
-  probe margin comes from bootstrap's 284 spare. Its targets never warm the
+  The phase-1 standalone procedure has 176 attempts / 150,000 ms including its
+  cleanup (144 calculated plus 32 spare); in full runs its unused 32-attempt
+  probe margin comes from bootstrap's 360 spare. Its targets never warm the
   large baseline. Uncertainty may fail a run within bounds; capacity does not
   guarantee provider latency. Navigation's 60-second wait counts; optional
   recording remains separate. Each measurement run has independent ceilings.
@@ -823,7 +961,9 @@ AC-07–AC-12 Real run only in phase 3. Neither mode's results are claimed here.
   AC-13, AC-18); (2) noninteractive navigation, SDK stdio/bearer HTTP and
   independently qualified metadata (AC-07–AC-12); (3) workflow/release switch
   integration (shipped disabled), evidence/docs and full rehearsal (AC-14–AC-17),
-  followed by three bounded real measurement runs (AC-19). Phase 1's probe
+  followed by three bounded real measured executions (AC-19), with incomplete
+  cold attempts separately reported; (4) owner decision, reviewed activation
+  and actual-main enabled-contract verification (AC-14, AC-19). Phase 1's probe
   procedure, including restart/failure paths, runs end to end against a double
   in normal PR CI before real qualification. Its real results select qualified
   routes/oracle before phase 2; any contradiction requires a new spec version,
@@ -845,15 +985,30 @@ AC-07–AC-12 Real run only in phase 3. Neither mode's results are claimed here.
   | 2: consumers/rehearsal | Existing `.github/workflows/ci.yml`; qualification workflow unchanged | Existing CI triggers/closed inputs unchanged; no Real consumer mode | `make check` with phase-2 complete double launcher rehearsal | Normal CI report; qualification evidence remains phase 1 only |
   | 3: measurements/full acceptance | `.github/workflows/real-acceptance.yml` | Main dispatch; sole required choice `mode` in `{qualification, measurement, full}`; weekly `0 3 * * 1` selects `full`, no inputs | `make real-acceptance MODE=<closed mode>`, then evidence target | Attempt-bound summary artifact → isolated evidence job → summary and applicable open #87/#75/#77 |
   | 3: release integration | `.github/workflows/release.yml` | Existing closed release dispatch inputs unchanged; guarded job fixes `full`, initially disabled | `make real-acceptance MODE=full`, then evidence target | Same attempt-bound artifact and isolated evidence path |
+  | 4: activation after three measurements | `.github/workflows/release.yml` | Explicit owner decision on measurements, then reviewed consistent literal change `false` → `true`; existing dispatch inputs unchanged | Actual-main enabled workflow-contract verification (AC-14/AC-19); no live release required | Owner decision and reviewed activation linked in #87, then exact-main-SHA enabled-contract evidence |
+
+  Full dispatch, weekly schedule and release admission require BR-477's
+  verified-baseline evidence; until then they refuse with zero provider calls.
+  Measurement resumes cold-incomplete bootstrap from the journal. Missing B
+  never blocks independent A-only qualification/measurement items; it prevents
+  baseline completion, overall acceptance and closure of #87/#75.
 
   No arbitrary target, ref, endpoint or parameter input exists. Qualification
   runs only AC-18's bounded probe. Measurement/full run the complete suite;
   measurement sequence position is journalled internally, with no reset input.
+  A B-pending run executes only independent items and emits incomplete results;
+  it cannot supply a complete manifest or baseline marker.
   Phase 1 ships policy checks, concurrency, sanitizer and publisher before its
-  first Real evidence; phase 3 extends these mechanisms. The artifact location
+  first Real evidence; phase 3 extends these mechanisms, including the fixed
+  prior-baseline artifact download/validation during secret-free preparation. The artifact location
   for every Real mode is the fixed private-to-sanitized handoff
   `real-acceptance-summary-<run_id>-<run_attempt>-<SHA>/summary.json`, downloaded
-  only by the isolated evidence job. No raw manifest/journal accompanies it.
+  by the isolated evidence job; baseline preflight may also download a prior
+  canonical measurement summary via a pinned action under BR-477. Both readers
+  validate the fixed schema/provenance before use. Its baseline fields are only
+  a verified boolean, nonsecret baseline-generation counter and run/attempt/SHA
+  binding; incomplete-attempt count/status and resumed-setup boolean are also
+  allowlisted. No private anchor, fixture ID or raw manifest/journal accompanies it.
   No PRs are stacked, no intermediate phase closes #87, and disabled release
   gating prevents closure. The reduced scope excludes #152's login phase.
 - **D7 — Evidence without a privileged runtime publisher.** Runtime produces
@@ -865,7 +1020,8 @@ AC-07–AC-12 Real run only in phase 3. Neither mode's results are claimed here.
   executes artifact content or expands arbitrary strings into shell commands.
   Durable observations are promoted in a reviewed records PR, not by granting
   runtime contents-write access. #75 stays open until its actual-main evidence
-  and observation are recorded; a successful script alone does not close it.
+  and observation are recorded and B setup is complete; a successful A-only
+  script never closes #75 or #87 while B is pending.
 - **D8 — Q1 owner decision and Q2 disposition, 2026-11-29.** Move real
   headless provider OAuth login and its callback/setup arrangement to #152;
   Q2 is moot for #87. Select existing supported API token/bearer authentication
@@ -889,7 +1045,9 @@ AC-07–AC-12 Real run only in phase 3. Neither mode's results are claimed here.
   oracle.** Select (a), an API-supported timestamp setter with exact read-back
   on synthetic fixtures if phase 1 qualifies it; otherwise select (c),
   independently measured immutable metadata fixtures provisioned once with
-  provenance in protected setup data. Reject (b), a separate provider audit/
+  provenance in protected setup data. Always provision (c) during the single
+  setup, in its applicable A/B steps, before qualification needs the fallback;
+  BR-474 defines the independent measurement method. Reject (b), a separate provider audit/
   change source (another unqualified dependency when the chosen alternatives
   suffice), per-run manual measurement (violates one-time setup), and deriving
   both expectation and value from the same raw read (circular verification).
@@ -914,3 +1072,14 @@ AC-07–AC-12 Real run only in phase 3. Neither mode's results are claimed here.
 - 87-spec-review-1-opus F11 (minor) — retained — Comment only on open fixed tickets; closed destinations receive workflow summary only.
 - 87-spec-review-1-opus F12 (minor) — retained — Product-wide drive scope, private token lifetime/rotation setup and fixed first-401 replacement diagnostic are explicit.
 - 87-spec-review-1-opus F13 (minor) — retained — Declining activation requires a new reviewed/frozen spec version redefining closure.
+
+- 87-spec-review-2-opus F1 (major) — retained — Two-hop journal read-backs yield ten-attempt batches; all stage/probe caps, margins and the 11,000 global ceiling are re-derived and asserted by the cold counter rehearsal.
+- 87-spec-review-2-opus F2 (major) — retained — Every transitive downstream job has explicit status/direct-need clauses and original guards; policy rejects implicit status, and the double models ancestor-skip as an unmeasured hypothesis.
+- 87-spec-review-2-opus F3 (major) — retained — Full/schedule/release refuse with zero provider calls before verified-baseline evidence; cold-incomplete attempts resume from the journal and are counted/reported separately, never as measured.
+- 87-spec-review-2-opus F4 (minor) — retained — Separate B-only operator process/mount and closed command channel; AC-02 asserts B absent from product environment, mounts and dependencies.
+- 87-spec-review-2-opus F5 (minor) — retained — Always provision fallback timestamp fixtures/provenance in the single two-step setup; independent UI/export observation, precision/timezone and immutable verification method are documented.
+- 87-spec-review-2-opus F6 (minor) — retained — Received pagination inventory and D1 require exactly 257 children, consistent with D4's fail-closed bound.
+- 87-spec-review-2-opus F7 (minor) — retained — D6 adds phase 4: owner decision, reviewed literal activation, actual-main enabled-contract verification and evidence.
+- 87-spec-review-2-opus F8 (minor) — retained — Named BR-461/470/471/473 tests added and missing AC/BR reverse links made symmetric.
+- 87-spec-review-2-opus F9 (minor) — retained — Closed release steps include pinned verify npm-tarball download and integrity match; pending-release replacement covers any other run.
+- Owner fact (2026-11-29) — retained — Single setup permits A first, B later; all B-dependent items return fixed sanitized `pending setup` with zero item calls and never success until B secrets exist; independent items proceed and #87/#75 remain open.
