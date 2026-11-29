@@ -222,6 +222,10 @@ consumer scenario or qualify B-to-A sharing.
   they never depend on newly qualified version deletion or trash purge to
   restore the anchor. Retained child history/scoped trash is reported separately;
   unsupported deletion/purge reports `not qualified`, never successful erasure.
+  When identity is `not qualified`, a write additionally requires the target's
+  provider owner field to equal the protected A identity allowlist value; if that
+  field is unavailable, every probe mutation is blocked and only read-only
+  probes run.
   Before a write, retain a bounded private intent with exact target, expected
   state and dispatch status; a definite result and read-back precede dependence.
   An uncertain write is never replayed or recreated by name. Only bounded reads
@@ -426,6 +430,8 @@ is claimed by this draft. Fault injection occurs only on the double.
   cleanup uses exact references, unresolved state refuses restart mutations,
   and lost/uncertain cleanup is never reported clean. A lost create response is
   reconciled read-only by verified parent ID plus intent's run-unique name.
+  With identity `not qualified`, a target whose owner field mismatches or is
+  absent receives zero write attempts and the run reports read-only probes only.
   Unsupported version deletion/purge falls back to verified child trashing,
   reports the retained history/trash and leaves the anchor restorable; known
   disposal permits restart, unresolved disposal blocks it. Verified by **Double**
@@ -604,3 +610,4 @@ is claimed by this draft. Fault injection occurs only on the double.
 - 87-spec-decision-2-fable F7 (minor) — retained — Public values are enums, bounded numbers, SHAs, run/attempt IDs or dates; free-form strings fail schema validation.
 - 87-spec-decision-2-fable F8 (minor) — retained — Runtime timeout is 45 minutes with five minutes of overhead margin; only checkout, upload-artifact and download-artifact at existing repository SHAs are admitted.
 - 87-spec-decision-2-fable F9 (minor) — retained — Metrics publish the maximum rolling-60-second request count and flag percentiles whose rank equals the maximum sample; the cap does not prove achieved throughput.
+- 87-spec-review-8-opus N1 (minor) — retained — BR-466 and AC-07: with identity `not qualified`, writes require the target owner field to match the protected A identity; absent field blocks all probe mutations (read-only probes only).
