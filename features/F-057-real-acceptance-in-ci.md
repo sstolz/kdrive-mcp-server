@@ -416,7 +416,7 @@ changed here. The implementation updates its History and tests with this version
   secret-free evidence job with only
   `{contents: read, actions: read, issues: write}`. No acceptance job has
   package-write, contents-write or id-token-write permission. Release evidence
-  uses the same isolated publisher contract. Verified by: AC-01, AC-14–AC-15.
+  uses the same isolated publisher contract. Verified by: AC-01, AC-14–AC-15, AC-19.
 - **BR-471 v1** — Every request attempt, redirect hop,
   polling read and cleanup request reserves budget before dispatch; phase and
   global limits in D4 abort further business requests when exhausted. Teardown
@@ -502,12 +502,18 @@ changed here. The implementation updates its History and tests with this version
   bounded automated measured executions: one cold, then two warm, without
   resetting the persistent baseline. `full`, schedule and release modes refuse
   with zero provider calls until a verified cold baseline is recorded in the
-  journal. Before operator admission, require a validated prior measurement
+  journal. Before operator admission, require a validated prior
   evidence record attesting the journal's verified-baseline generation; absent,
   invalid or unavailable evidence refuses even a provider journal read. This
   record is the sanitized run/attempt/SHA-bound summary artifact validated by
-  the isolated publisher, selected only from canonical protected measurement
-  runs, downloaded via pinned action and validated, never a caller flag.
+  the isolated publisher, selected as the latest validated canonical protected
+  summary of any mode (measurement, full or schedule) reconciling the same
+  baseline-generation marker, downloaded via pinned action and validated, never
+  a caller flag. Later full/schedule summaries renew the attestation within
+  retention. If all qualifying summaries expire, admission fails closed with
+  zero provider calls, including journal reads; no automatic recovery exists.
+  A newly dispatched measurement must reconcile the journal's verified baseline
+  and publish a validated summary to restore admission.
   The baseline-generation marker persists unchanged through later checkpoint
   commits. After admission, reconcile that exact marker in the journal before
   any mutation;
@@ -806,7 +812,7 @@ AC-07–AC-12 Real run only in phase 3. Neither mode's results are claimed here.
   success/failure/restart procedure in normal PR CI; **Real** phase-1 bounded
   qualification after that rehearsal, with sanitized #87 evidence and private
   route/predicate/read-back details.
-- **AC-19 (BR-477–BR-478, BR-472–BR-473)** — Given a rehearsed full workflow
+- **AC-19 (BR-477–BR-478, BR-470, BR-472–BR-473)** — Given a rehearsed full workflow
   and an initially absent cold baseline, When one cold and two warm automated
   measurement runs
   execute within independent D4 bounds, Then each publishes per-route latency
@@ -820,7 +826,13 @@ AC-07–AC-12 Real run only in phase 3. Neither mode's results are claimed here.
   executions. B-pending attempts remain cold-incomplete; independent checks
   proceed without acceptance or #87/#75 closure. Pending replacement by any
   other run is cancelled/blocked, blocks release and cannot count as measured;
-  Double covers dispatch, schedule and release in both directions.
+  Double covers dispatch, schedule and release in both directions. Double also
+  covers admission using the latest validated canonical protected measurement,
+  full or schedule summary reconciling the same baseline-generation marker,
+  and all qualifying summaries older than retention: full/schedule/release
+  refuse with zero provider calls, including journal reads. No automatic
+  recovery exists after expiry; a newly dispatched measurement reconciling the
+  verified baseline and publishing a validated summary restores admission.
   Gating stays disabled pending
   the later owner decision on those measurements; #87 stays open while disabled
   or measurements/actual-main acceptance are incomplete. Verified by **Double**
@@ -1004,7 +1016,8 @@ AC-07–AC-12 Real run only in phase 3. Neither mode's results are claimed here.
   for every Real mode is the fixed private-to-sanitized handoff
   `real-acceptance-summary-<run_id>-<run_attempt>-<SHA>/summary.json`, downloaded
   by the isolated evidence job; baseline preflight may also download a prior
-  canonical measurement summary via a pinned action under BR-477. Both readers
+  canonical summary of any mode (measurement, full or schedule) via a pinned
+  action under BR-477. Both readers
   validate the fixed schema/provenance before use. Its baseline fields are only
   a verified boolean, nonsecret baseline-generation counter and run/attempt/SHA
   binding; incomplete-attempt count/status and resumed-setup boolean are also
@@ -1083,3 +1096,6 @@ AC-07–AC-12 Real run only in phase 3. Neither mode's results are claimed here.
 - 87-spec-review-2-opus F8 (minor) — retained — Named BR-461/470/471/473 tests added and missing AC/BR reverse links made symmetric.
 - 87-spec-review-2-opus F9 (minor) — retained — Closed release steps include pinned verify npm-tarball download and integrity match; pending-release replacement covers any other run.
 - Owner fact (2026-11-29) — retained — Single setup permits A first, B later; all B-dependent items return fixed sanitized `pending setup` with zero item calls and never success until B secrets exist; independent items proceed and #87/#75 remain open.
+
+- 87-spec-review-3-opus N1 (major) — retained — Admission uses the latest validated canonical protected measurement/full/schedule summary reconciling the same baseline-generation marker; AC-19 covers retention expiry with zero-call refusal and explicit measurement recovery, with no automatic recovery after expiry.
+- 87-spec-review-3-opus N2 (minor) — retained — BR-470 and AC-19 now link to each other for pending-run replacement coverage.
