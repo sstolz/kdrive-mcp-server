@@ -133,9 +133,12 @@ consumer scenario or qualify B-to-A sharing.
   setup records token expiry and rotation instructions; CI never refreshes tokens.
   Missing A setup refuses admission. B may be provisioned later: every B-dependent
   qualification item with B absent reports exactly `pending setup`, with zero
-  calls for that item, including A-side received discovery, and never success.
+  calls for that item, including A-side received discovery (the specific B-share
+  lookup calls only), and never success. A's complete reachable-drive enumeration
+  is always performed, including received test drives.
   A-only qualification proceeds. V1 makes no B-dependent mutation/probe even when
-  B exists; such scenarios remain deferred. A present B token, if admitted, is
+  B exists; every such item reports exactly `deferred in v1`, never success or
+  `pending setup`. A present B token, if admitted, is
   used only for its identity/drive-boundary checks under BR-465, isolated from
   A's probe. No bearer, browser-login or OAuth-callback secret is required by v1.
   The first 401 on identity/admission or expected-access routes stops without
@@ -171,8 +174,10 @@ consumer scenario or qualify B-to-A sharing.
 - **BR-464 v1** — The bounded account-A probe tests complete reachable-drive
   enumeration, journal-anchor read/write/exact read-back, share/trash/version
   routes where testable using A alone, and timestamp setter/exact read-back on
-  synthetic owned items. It uses only minimal probe code and fixed route aliases;
-  ownership predicates, concrete routes and read-back details stay private.
+  synthetic owned items. Fixed concrete routes and ownership/read-back predicate
+  logic live in reviewed public probe code; no route or predicate is read from
+  secrets. Identifiers, names, paths, values and raw responses stay private;
+  public output uses only fixed route aliases.
   Unsupported/unavailable operations report `not qualified` independently;
   B-dependent routes report BR-461's status rather than borrowed A-only success.
   Journal-write uncertainty is tested against the double and read-reconciled
@@ -213,7 +218,25 @@ consumer scenario or qualify B-to-A sharing.
   reconciliation and cleanup. Across admitted tokens combined it sends at most
   50 requests per rolling 60 seconds, with at least 1,200 ms after the prior
   attempt terminates and a 60-second quiet start. Its ledger survives subprocess
-  boundaries; operator loss ends the execution. D2's caps/time reserves refuse
+  boundaries; operator loss ends the execution. Each attempt has a 5,000 ms
+  timeout covering send through terminal body completion or abort, including
+  request uploads and response bodies. A reserved attempt costs 6,200 ms
+  (spacing plus full timeout), with every redirect hop charged separately.
+  Before a multi-attempt action starts, reserve its entire maximum including
+  bounded reconciliation and cleanup; unknown/unbounded routes are not dispatched.
+  The counter rehearsal derives each concrete route's hop maximum before Real.
+
+  | Phase-1 allocation | Attempt cap | Time cap |
+  | --- | --- | --- |
+  | Identity/enumeration, anchor and A-only route probes, including reconciliation | 128 | 900,000 ms, including 60,000 ms quiet start |
+  | Reserved probe cleanup and final verification | 48 | 600,000 ms |
+  | Whole operator | 176 | 1,500,000 ms (25 min) |
+
+  Unused cleanup reserve never increases probe caps. The operator ceiling includes
+  local work; stop business admission early enough to preserve cleanup.
+  Preparation is at most 10 minutes, operator 25 minutes, runtime finalization
+  5 minutes: runtime job 40 minutes; isolated evidence job 5 minutes.
+  These caps/time reserves refuse
   N+1 and any action whose worst case cannot fit before dispatch. Pacing occurs
   only before the operator's own direct calls; no wait enters a product request,
   and no product request/deadline/observer hook is changed. No automatic write
@@ -250,7 +273,8 @@ consumer scenario or qualify B-to-A sharing.
   only while open; a closed #87 gets no comment. Unreadable ticket state or
   publishing failure fails evidence completion, never retries provider writes.
   Each record includes date, command, actual-main SHA, run/attempt and unique
-  `<ticket>-<act>-<round>-<author>` identifier. Verified by: AC-10;
+  `87-qualification-<run_id>.<run_attempt>-real-acceptance-workflow` identifier;
+  run ID and attempt make it unique. Verified by: AC-10;
   `TestBR469_publisher_provenance_and_fixed_destination`.
 - **BR-470 v1** — Normal secret-free PR CI runs the actual phase-1 Make/Compose
   launcher, admission, probe, metrics, sanitizer, publisher and finalizer end to
@@ -265,7 +289,8 @@ consumer scenario or qualify B-to-A sharing.
   identity/drive boundaries, fixed prefix/anchor, bounds, result schema and safe
   failure/reconciliation instructions. Qualification completion is distinct from
   full real acceptance: all supported A-only probe assertions and cleanup must
-  pass for runtime success; measured unsupported routes or B `pending setup`
+  pass for runtime success; measured unsupported routes or B `pending setup` /
+  `deferred in v1`
   remain explicit and never count as qualified or full acceptance. Admission
   failure, contradiction/429, assertion failure, uncertainty, timeout or incomplete
   cleanup makes runtime unsuccessful; valid partial evidence remains publishable.
@@ -296,7 +321,9 @@ is claimed by this draft. Fault injection occurs only on the double.
 - **AC-02 (BR-461)** — Given complete A setup, absent A, absent/later B and
   expired/revoked tokens, When setup and boundary admission execute, Then
   absent A refuses, absent B makes every B-dependent item exactly `pending setup`
-  with zero item calls while A-only probes proceed, and the first unexpected
+  with zero item calls while A-only probes proceed, present B makes every
+  B-dependent item exactly `deferred in v1` (never success or `pending setup`),
+  and the first unexpected
   401 stops with the fixed diagnostic and no retry/raw error. Expected denials
   remain denial assertions; no B-dependent real probe is enabled by v1.
   Verified by **Double** `TestBR461_setup_pending_B_and_token_failure` in
@@ -321,7 +348,8 @@ is claimed by this draft. Fault injection occurs only on the double.
   unavailable and contradictory route variants, When the probe runs, Then
   journal anchor read/write/exact read-back, A-only share/trash/version routes
   and timestamp setter/read-back each get independent qualified/not-qualified
-  results without a fixture baseline or product process. No A result qualifies
+  results without a fixture baseline or product process. Rehearsal asserts that
+  no route or predicate is read from secrets. No A result qualifies
   B-to-A sharing. Verified by **Double** `TestBR464_A_only_route_qualification`
   in `tests/real-acceptance/qualification.test.ts`; **Real** the same bounded
   A-only probe, publishing only fixed route aliases/results.
@@ -330,7 +358,8 @@ is claimed by this draft. Fault injection occurs only on the double.
   unavailable enumeration/completeness predicate, When boundary qualification
   runs, Then only exact identity and complete set equality enable fixture
   access; no protected setup assertion substitutes for enumeration. B absence
-  does not trigger B or A-side B-discovery calls. Verified by **Double**
+  does not trigger B or A-side B-share lookup calls; A's complete reachable-drive
+  enumeration, including received test drives, always runs. Verified by **Double**
   `TestBR465_identity_and_reachable_drive_equality` in
   `tests/real-acceptance/qualification.test.ts`; **Real** bounded identity and
   complete reachable-drive enumeration before A probe mutations.
@@ -347,7 +376,7 @@ is claimed by this draft. Fault injection occurs only on the double.
   and insufficient remaining time for a write plus cleanup, When direct-call
   admission runs, Then all hops share the rolling-window ledger, quiet start
   and spacing, no action starts without its worst-case reservation, stage/global
-  exhaustion sends nothing further, and cleanup retains D2's reserve. A 429
+  exhaustion sends nothing further, and cleanup retains BR-467's reserve. A 429
   stops new qualification and is not retried. No product is driven and no
   product-request wait/hook is installed. Verified by **Double**
   `TestBR467_direct_call_pacing_and_budget_bounds` in
@@ -368,25 +397,32 @@ is claimed by this draft. Fault injection occurs only on the double.
   current-attempt summaries reach fixed rendering/destination, failed runtime
   remains failed, closed tickets get no comment, and any validation/state failure
   fails evidence completion. No account secrets, artifact execution or provider
-  retry occurs. Verified by **Double**
+  retry occurs. Each record uses exactly
+  `87-qualification-<run_id>.<run_attempt>-real-acceptance-workflow`, with distinct
+  run IDs or attempts producing distinct identifiers. Verified by **Double**
   `TestBR469_publisher_provenance_and_fixed_destination` in
   `tests/real-acceptance/evidence.test.ts`; **Real** provenance-checked artifact,
   workflow summary and an open-#87 comment, if applicable.
 - **AC-11 (BR-470, BR-015 v8)** — Given a normal PR checkout with synthetic
   secrets/services, When `make real-acceptance MODE=qualification` and
   `make real-acceptance-evidence` are driven through the actual launcher under
-  `make test`, Then admission, all probe routes, timing, sanitizer, publication
+  `make test` with a stand-in Docker CLI via `DOCKER=<fake>`, following
+  `tests/dev-environment.test.ts` (the dev container has no Docker socket), Then
+  admission, all probe routes, timing, sanitizer, publication
   and cleanup complete end to end on success and every defined failure/restart
   refusal path with zero external provider requests and no prompt. Verified by
   **Double** `TestBR470_whole_qualification_procedure_rehearsal` in
   `tests/real-acceptance/rehearsal.test.ts` and
-  `TestBR015_v8_acceptance_secret_policy`. **Real:** not applicable; successful
-  PR-CI rehearsal is required before requesting the real phase-1 procedure.
+  `TestBR015_v8_acceptance_secret_policy`. **Real:** real Compose execution is
+  exercised only on Real; successful PR-CI rehearsal is required before requesting
+  the real phase-1 procedure.
 - **AC-12 (BR-471)** — Given phase-1 docs, pending records and supported,
-  unsupported, B-pending, contradictory and uncertain outcomes, When content
+  unsupported, B-absent and B-present, contradictory and uncertain outcomes, When content
   checks and status rendering run, Then BR histories/test references match this
   version, docs cover setup/bounds/safe recovery, status preserves measured
-  limitations and no result claims full acceptance, #75/#87 closure or activation.
+  limitations, B-dependent items report `pending setup` when B is absent and
+  `deferred in v1` when B is present (never success), and no result claims full
+  acceptance, #75/#87 closure or activation.
   Verified by **Double** `TestBR471_phase1_records_and_result_status` in
   `tests/real-acceptance/records.test.ts`; **Real** sanitized actual-main
   qualification evidence and a reviewed dated observation update linked to it.
@@ -398,27 +434,11 @@ is claimed by this draft. Fault injection occurs only on the double.
   probe. Reject implementing later phases before provider measurements: doing so
   assumes unqualified routes and budgets. Only BR-015 changes an existing rule
   (v7 → v8); all fixture, recording, consumer and release-rule bumps are dropped.
-- **D2 — Bound direct calls, never product traffic.** Use serial direct calls,
-  50 per rolling 60 seconds, 1,200 ms spacing after termination and a 60-second
-  quiet start. Each attempt has a 5,000 ms direct-call timeout. This is probe
-  policy, not a change to product deadlines. Price a reserved attempt at
-  6,200 ms (spacing plus full timeout), with every redirect hop charged separately.
-  Before starting a multi-attempt action, reserve its entire maximum including
-  bounded reconciliation and cleanup; unknown/unbounded routes are not dispatched.
-  The counter rehearsal derives each concrete route's hop maximum before Real.
-
-  | Phase-1 allocation | Attempt cap | Time cap |
-  | --- | --- | --- |
-  | Identity/enumeration, anchor and A-only route probes, including reconciliation | 128 | 900,000 ms, including 60,000 ms quiet start |
-  | Reserved probe cleanup and final verification | 48 | 600,000 ms |
-  | Whole operator | 176 | 1,500,000 ms (25 min) |
-
+- **D2 — Bound direct calls, never product traffic.** BR-467's bounds are probe
+  policy, not a change to product deadlines.
   The first allocation fits `128 × 6,200 + 60,000 = 853,600 ms`; cleanup fits
-  `48 × 6,200 = 297,600 ms`. Unused cleanup reserve never increases probe caps.
-  The operator ceiling includes local work; stop business admission early enough
-  to preserve cleanup. Preparation is at most 10 minutes, operator 25 minutes,
-  runtime finalization 5 minutes: runtime job 40 minutes; isolated evidence job
-  5 minutes. No baseline, consumer, measurement-run or release budget exists in v1.
+  `48 × 6,200 = 297,600 ms`. No baseline, consumer, measurement-run or release
+  budget exists in v1.
   Reject the former 1,000 ms service-time premise and product-hook pacing:
   neither is established by measurement, and v1 does not drive product traffic.
 - **D3 — Minimal journal qualification and safe probe cleanup.** Use the protected
@@ -495,3 +515,10 @@ is claimed by this draft. Fault injection occurs only on the double.
 - 87-spec-review-5-opus F6 (minor) — moved out of v1
 - 87-spec-review-5-opus F7 (minor) — retained — Contiguous phase-1 BR/AC mapping includes BR-460 on AC-04; deferred consumer BRs and their AC headers are removed.
 - 87-spec-review-5-opus F8 (minor) — moved out of v1
+- 87-spec-review-6-opus F1 (major) — retained — Fixed routes and predicate logic live in reviewed public probe code; private values remain protected, public output uses fixed aliases, and AC-05 asserts no route or predicate comes from secrets.
+- 87-spec-review-6-opus F2 (minor) — retained — Moved binding caps, time reserves and timeout into BR-467; D2 retains rationale and budget arithmetic.
+- 87-spec-review-6-opus F3 (minor) — retained — The 5,000 ms timeout covers send through terminal body completion or abort, including uploads and response bodies.
+- 87-spec-review-6-opus F4 (minor) — retained — B-present dependent items report exactly `deferred in v1`, never success or `pending setup`; AC-02 and AC-12 cover both B states.
+- 87-spec-review-6-opus F5 (minor) — retained — Received discovery means only specific B-share lookup calls; A's complete reachable-drive enumeration always runs, including received test drives.
+- 87-spec-review-6-opus F6 (minor) — retained — Fixed the publisher identifier to `87-qualification-<run_id>.<run_attempt>-real-acceptance-workflow`; AC-10 checks its format and run/attempt uniqueness.
+- 87-spec-review-6-opus F7 (minor) — retained — AC-11 uses a stand-in Docker CLI through `DOCKER=<fake>` under `make test`; real Compose execution is exercised only on Real.
