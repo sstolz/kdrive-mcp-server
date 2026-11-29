@@ -764,10 +764,12 @@ it("TestBR457_v1_exact_diagnostics_fixed_failure", async () => {
     await invoke("notes", repo, { NODE_OPTIONS: `--import=file://${preload}` }),
     "internal error",
   );
-  // A short harness clock covers transport timeout without adding a product seam.
+  // A short harness clock on the POST only covers transport timeout without
+  // adding a product seam; GETs keep the product timeout so slow runners
+  // (coverage) do not time out the tag recheck.
   writeFileSync(
     preload,
-    "const timeout = AbortSignal.timeout.bind(AbortSignal); AbortSignal.timeout = () => timeout(50);\n",
+    'const fetch0 = globalThis.fetch; globalThis.fetch = (url, init = {}) => fetch0(url, init.method === "POST" ? { ...init, signal: AbortSignal.timeout(50) } : init);\n',
   );
   for (const committed of [false, true]) {
     const { state, url } = await forge();
