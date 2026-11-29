@@ -2,7 +2,7 @@
 id: F-056
 title: Create the GitHub Release from the release workflow
 ticket: "#101"
-status: draft
+status: frozen
 version: 1
 ---
 
@@ -288,7 +288,8 @@ completed list scan are:
 
 - Existing: GET by tag, GET Latest (baseline), GET Latest again, then compare.
 - Create: GET by tag (404), GET Latest (baseline), pre-POST tag recheck, POST,
-  post-attempt tag recheck, GET by tag, GET Latest, then compare.
+  post-attempt tag recheck, GET by tag and, only if present, GET Latest, then
+  compare; absence is unconfirmed.
 - Reconcile (non-201 or malformed 201): the same pre-create baseline and
   post-attempt tag recheck, then exactly one GET by tag and, only if present,
   one GET Latest, then compare; absence is unconfirmed.
@@ -695,7 +696,7 @@ decision-pass corrections do not freeze it or claim checks have run.
 | 101-spec-decision-1-fable-1 | major | retained | Prevent stale stable retries from regressing Latest; BR-454/456, pre-create guard, AC-05/08 and guide step 3 require absent or strictly older supported stable Latest. |
 | 101-spec-decision-1-fable-2 | major (conditional, unverified) | retained | Avoid relying on unverified Packages-token feasibility; step 4 and AC-11/12 use separate existing read and repository-limited Contents-write-only credentials. |
 | 101-spec-decision-1-fable-3 | minor | retained | No live qualification probe before implementation; D-3 gives documented premises, safe contrary outcomes and orchestrator read-only confirmation at first real automated release. |
-| 101-spec-decision-1-fable-4 | minor | retained | Preserve all review decisions before freeze; this table records each of the 26 findings and its disposition. |
+| 101-spec-decision-1-fable-4 | minor | retained | Preserve all review decisions before freeze; this table records each of the 27 findings and its disposition. |
 | 101-spec-decision-1-fable-5 | minor | retained | Make extraction deterministic; Notes and script boundary pins column-zero terminators, fence syntax/indentation and file-wide state, covered by AC-03/04. |
 | 101-spec-decision-1-fable-6 | minor | retained | Reject oversized notes before registry writes; shared extraction enforces 125,000 Unicode code points during verify, with a fixed diagnostic and AC-04 boundary test. |
 | 101-spec-decision-1-fable-7 | minor | retained | Remove mode/precedence ambiguity; the endpoint guard applies to every mode, with AC-10 cases. |
@@ -711,3 +712,4 @@ decision-pass corrections do not freeze it or claim checks have run.
 | 101-spec-decision-2-fable-6 | minor | retained | AC-12 drops denied recovery go; AC-11 retains guide-content coverage of owner-go conditions. |
 | 101-spec-decision-2-fable-7 | minor | retained | BR-454 adds AC-07, BR-455 adds AC-05 and BR-457 drops AC-07, aligning both directions. |
 | 101-spec-decision-2-fable-8 | minor | retained | Stress-test records both review-3 findings and all eight decision-2 findings; total corrected to 26. |
+| 101-spec-review-4-opus-1 | minor | retained | Forge protocol create sequence reads Latest only when the post-attempt by-tag GET finds the Release; absence is unconfirmed, as on the reconcile path. |
