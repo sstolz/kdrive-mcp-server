@@ -49,6 +49,16 @@ for measurement here before its separate idempotent-read retry change. A retry
 implementation belongs to #77, not F-057. No claim of a non-flaky real run is
 possible from the workstation measurements alone.
 
+Public-provider fact (2026-11-29, supplied by the orchestrator): the Infomaniak
+developer portal's "Getting started" page (`developer.infomaniak.com`) and
+the help-center article "Discover the Infomaniak API" state a general limit
+of 60 requests per minute, which cannot be raised; some URIs have an additional
+custom limit. This is a documented limit, not measured repository throughput.
+[API observations](../docs/observations/kdrive-api.md) report no 429 in the
+repository's own bounded sessions and explicitly sought no rate ceiling.
+D4 therefore uses a conservative combined-account pace and qualifies latency
+before baseline implementation; it never seeks the ceiling.
+
 ## Scope
 
 The following table accounts for every ticket item. Rule statements and ACs
@@ -130,7 +140,9 @@ changed here. The implementation updates its History and tests with this version
   allowed. B is absent from product environments, mounts and dependencies.
   No other secret is added to that two-file directory. Verified by: AC-02, AC-04, AC-16.
 - **BR-215 v3** (from v2) — Navigation acceptance runs noninteractively, preserving
-  F-014 AC-23–AC-26 assertions, 400 GET attempts, 900,000 ms and timeout failure.
+  F-014 AC-23–AC-26 assertions and 400 GET attempts; its outer stage bound
+  becomes 960,000 ms under D4 pacing, retaining timeout failure and unchanged
+  individual product invocation deadlines.
   BR-466/467 replace the two prompts through a separately bounded operator;
   operator mutations never pass through the GET-only adapter. BR-468 replaces
   the local compiled-CLI-only smoke with an explicitly identified client matrix.
@@ -139,13 +151,17 @@ changed here. The implementation updates its History and tests with this version
   before secret admission; no branch input can bypass it. Rehearsal alone uses
   synthetic Git state. Verified by: AC-01, AC-07–AC-09, AC-11, AC-17.
 - **BR-276 v2** (from v1) — The two F-017 acceptance phases, single disposable
-  write root, audit assertions, 200 attempts and 600,000 ms remain; the root is
+  write root, audit assertions and 200 product attempts remain; the outer stage
+  bound becomes 5,280,000 ms including paced journal traffic (D4), with unchanged
+  individual product invocation deadlines. The root is
   selected from the verified bootstrap manifest without an owner prompt, and
   BR-465 automatically cleans it and its trash after success or failure.
   Actual-main and secret controls follow BR-215 v3/BR-212 v2.
   Verified by: AC-06, AC-09, AC-13, AC-16.
 - **BR-287 v3** (from v2) — The current F-018 sequence, including v2's NFC/NFD
-  steps, retains 100 attempts, 300,000 ms and 1,048,576 uploaded bytes; it uses
+  steps, retains 100 product attempts and 1,048,576 uploaded bytes; the outer
+  stage bound becomes 2,640,000 ms including paced journal traffic (D4), with
+  unchanged individual product invocation deadlines. It uses
   the automated root and cleanup of BR-276 v2. No observed step is silently
   promoted into a provider guarantee. Verified by: AC-06, AC-09, AC-13, AC-16.
 - **BR-171 v4** (from v3) — Add an explicit bounded automated HTTP acceptance
@@ -163,14 +179,20 @@ changed here. The implementation updates its History and tests with this version
   errors; state is private and temporary. Verified by: AC-02, AC-10, AC-17.
 - **BR-015 v8** (from v7) — Normal CI retains its job set, existing secret
   exceptions and mandatory gates; `make test` includes the entire secret-free
-  BR-476 rehearsal. Policy tests additionally inspect every workflow for new
+  BR-476 rehearsal. Policy tests additionally inspect every workflow for
   acceptance-secret references, admitting them only in BR-460's protected jobs.
+  In every workflow reject `environment: real-acceptance` (including the object
+  form's name) outside those allowed jobs; reject `toJSON(secrets)`, dynamic
+  `secrets[...]` access and `secrets: inherit` everywhere, including reusable
+  workflow calls. Validation parses expressions and environment forms rather
+  than matching only named acceptance-secret references.
   No real acceptance job or environment is reachable from normal PR CI.
   Verified by: AC-01, AC-17.
 - **BR-354 v5** (from v4) — The publishing guide adds the automatic pre-release
   acceptance gate, its disabled default and owner activation requirement,
-  exact-SHA evidence, safe failure/rerun instructions and the
-  published-versus-candidate distinction of D3. Existing version/SHA go and
+  exact-SHA evidence, safe failure/rerun instructions, BR-475's schedule
+  inactivity/attestation-expiry hypothesis and manual measurement recovery,
+  and the published-versus-candidate distinction of D3. Existing version/SHA go and
   publication reconciliation remain. Verified by: AC-14, AC-16.
 - **BR-355 v3** (from v2) — The dispatch-only release workflow adds exactly two
   jobs, `real-acceptance` and `acceptance-evidence`, to its closed job set;
@@ -180,7 +202,7 @@ changed here. The implementation updates its History and tests with this version
 - **BR-356 v4** (from v3) — With BR-478's gating switch enabled,
   `real-acceptance` needs successful `verify`, runs only for the canonical
   repository's main dispatch with `dry_run == false`, uses the protected
-  acceptance environment and hosted `ubuntu-24.04`, timeout 120 minutes,
+  acceptance environment and hosted `ubuntu-24.04`, timeout 315 minutes,
   permissions exactly `{contents: read, actions: read}`. `acceptance-evidence`
   needs `real-acceptance`, runs with `always()` under that same guard, has no
   environment, uses hosted `ubuntu-24.04`, timeout 5 minutes and permissions
@@ -267,7 +289,8 @@ changed here. The implementation updates its History and tests with this version
 
 - **BR-460 v1** — Real credential admission is restricted to the canonical
   repository's clean, current-main checkout on a dedicated `workflow_dispatch`,
-  a weekly schedule (`0 3 * * 1`, UTC), or the guarded pre-release dispatch job.
+  a weekly schedule (`0 3 * * 1`, UTC, introduced only in phase 5 after baseline
+  evidence), or the guarded pre-release dispatch job.
   All real paths use the protected `real-acceptance` GitHub environment with
   main-only deployment policy and no per-run approval. PR, PR-target, forks,
   tags, other refs/events and unverified environment policy admit no credential
@@ -276,7 +299,8 @@ changed here. The implementation updates its History and tests with this version
   drive) and B (shares from its separate test drive to A), their API
   tokens with the provider's product-wide `drive` scope (not one-drive scope),
   the existing HTTP mode's bearer credential, account/drive selectors,
-  identity allowlist, a pre-provisioned private journal anchor/reference and
+  identity and per-token test-drive allowlists, a pre-provisioned private
+  journal anchor/reference and
   protected metadata provenance solely as environment secrets. Test content is
   synthetic. Secret identifiers are fixed configuration keys; values are never
   workflow inputs, repository variables or artifacts. Environment protection,
@@ -292,12 +316,25 @@ changed here. The implementation updates its History and tests with this version
   A/setup secrets still refuse admission. A pending B item prevents overall
   acceptance, verified cold baseline completion and closure of #87 and #75. No real browser-login or OAuth
   callback secret is required. Dedicated accounts and selected-drive/ownership
-  checks bound access; token scope alone does not. Protected setup records token
+  checks bound access; token scope alone does not. At admission, enumerate the
+  complete reachable-drive inventory for each present token, including every
+  page, and require exact set equality with that token's protected allowlist of
+  test drives (including intentionally received test drives). Extra, missing,
+  ambiguous or incomplete inventory fails closed before fixture access/mutation.
+  Phase 1 must qualify the enumeration route and completeness predicate;
+  unavailable qualification produces `not qualified`, never a setup assertion
+  substituting for enumeration. Only the bounded phase-1 enumeration probe can
+  run before this route is qualified; dependent operations remain blocked. Protected setup records token
   expiry privately and provisions a lifetime covering scheduled operation or
   documents rotation before expiry; CI never refreshes/rotates tokens. The first
-  401 stops without retry and emits only the fixed diagnostic
-  `ACCEPTANCE_TOKEN_INVALID: replace the affected account token in the protected
+  401 on admission/identity routes or any route where access is expected stops
+  without retry and emits only the fixed diagnostic
+  `ACCEPTANCE_TOKEN_INVALID_OR_ACCESS_LOST: token invalid or access lost; verify
+  test-drive access or replace the affected account token in the protected
   real-acceptance environment and update its expiry setup record`.
+  Asserted denials (including inaccessible controls and revoked shares) are
+  exempt: an expected 401 `not_authorized` is checked as a denial assertion,
+  never misreported as an invalid token.
   No provider error or credential value is emitted.
   Verified by: AC-02–AC-03, AC-12, AC-16, AC-18.
 - **BR-462 v1** — No credential, account identifier, fixture ID/name/path,
@@ -322,7 +359,10 @@ changed here. The implementation updates its History and tests with this version
   withhold the complete consumer manifest, never fabricate received IDs or
   mark a B-dependent consumer successful. Conflicting, foreign,
   ambiguous or extra data fails closed without destructive repair.
-  Verified by: AC-04–AC-05.
+  D4's bounded multi-execution bootstrap is the normal cold path: checkpoint
+  completed batches and yield at the slice boundary, then resume from verified
+  intents/ACKs in the next measurement execution. Persistent fixtures survive
+  intermediate cleanup. Verified by: AC-04–AC-05.
 - **BR-464 v1** — Before each fixture mutation or bounded batch (at most 50
   target writes), durably record one intent covering all members: owner account,
   fixed owned prefix/parent, expected count and deterministic member names,
@@ -390,12 +430,19 @@ changed here. The implementation updates its History and tests with this version
   share removal/recreation, scoped permanent trash cleanup, provider-side private
   journal intent/ACK durability and read-back (including journal-write uncertainty),
   version retention/compaction, and BR-474's timestamp setter/read-back.
-  Its complete success, failure and
+  It also qualifies complete reachable-drive enumeration for BR-461, before
+  dependent fixture operations. Its complete success, failure and
   restart procedure is rehearsed against a test double in normal PR CI before
   real qualification. The probe records qualified route templates, ownership
   predicates and reconciliation outcomes privately, publishing only fixed route
   aliases and sanitized qualification results. It uses D4's explicit probe
-  sub-budget and no broad fixture preparation. An unqualified operation disables
+  sub-budget and no broad fixture preparation. Every attempt uses D4's combined
+  50-per-rolling-60-second pacing; report arithmetic mean terminal-attempt
+  latency as well as BR-472 distributions, with pacing waits reported separately.
+  Any 429 or mean attempt latency above D4's 1,000 ms allowance is a contract
+  contradiction requiring a new spec version, review and freeze before phase 2;
+  it is never a reason to seek the ceiling or silently increase budgets.
+  An unqualified operation disables
   only dependent items, each with an explicit sanitized `not qualified` result;
   independent checks continue within their bounds. An unavailable setter alone
   selects BR-474's specified fallback and is not a contract contradiction.
@@ -410,22 +457,28 @@ changed here. The implementation updates its History and tests with this version
   `cancel-in-progress: false`; report it as cancelled/blocked, never accepted
   or measured. Replacement of pending release acceptance by any other run
   (including dedicated dispatch or schedule), or the reverse, blocks that release. D6 specifies phase inputs/evidence. The dedicated
-  workflow has only dispatch/schedule
-  triggers, top-level `permissions: {}`, one hosted protected runtime job with
-  `{contents: read, actions: read}` and timeout 120 minutes, followed by a
+  workflow has only dispatch/schedule triggers (dispatch only until phase 5), top-level `permissions: {}`, one hosted protected runtime job with
+  `{contents: read, actions: read}` and timeout 315 minutes, followed by a
   secret-free evidence job with only
   `{contents: read, actions: read, issues: write}`. No acceptance job has
   package-write, contents-write or id-token-write permission. Release evidence
   uses the same isolated publisher contract. Verified by: AC-01, AC-14–AC-15, AC-19.
 - **BR-471 v1** — Every request attempt, redirect hop,
   polling read and cleanup request reserves budget before dispatch; phase and
-  global limits in D4 abort further business requests when exhausted. Teardown
+  global limits in D4 abort further business requests when exhausted. The
+  operator enforces at most 50 attempts per rolling 60-second window across
+  both accounts combined, including all redirects/storage hops, journal,
+  admission, reconciliation and cleanup traffic, before every attempt. D4's
+  conservative spacing also applies; pacing waits spend stage/operator time.
+  Teardown
   has a separate reserved budget. kDrive retains 5,000 ms per-request and
   existing invocation deadlines. Provider 429 or unexpected 5xx stops the phase;
   no automatic write or whole-run retry occurs. Verified by: AC-11, AC-13.
 - **BR-472 v1** — For every attempted kDrive route, including operator routes
   and storage hops under fixed aliases, collect monotonic per-attempt duration
-  from admission through terminal response/error/body completion. Report phase,
+  from paced dispatch admission through terminal response/error/body completion.
+  Report pacing-wait duration separately, excluding it from attempt latency
+  and its arithmetic mean. Report phase,
   method, fixed route template, sample count, success/timeout/error counts,
   min/p50/p95/p99/max milliseconds and histogram buckets `[0,100)`, `[100,500)`,
   `[500,1000)`, `[1000,2500)`, `[2500,5000)`, `[5000,+inf)`; nearest-rank
@@ -471,6 +524,15 @@ changed here. The implementation updates its History and tests with this version
   and protected provenance fields, the single setup's A-then-B steps and
   `pending setup` handling, and failure/reconciliation instructions; former
   owner-run fixture/prompt/cleanup instructions link to their replacement.
+  Add the weekly schedule trigger only in phase 5, after a validated baseline
+  summary is recorded in phase 4; before then dispatch measurement is the
+  designed bootstrap path and no weekly baseline-refusal run is scheduled.
+  Document as a hypothesis, not repository-qualified behavior: public-repository
+  scheduled workflows may be disabled after 60 days without activity. Then no
+  weekly renewal occurs; the 30-day attestation can expire and an enabled
+  release gate refuses with zero provider calls until a manual measurement
+  reconciles the baseline and publishes new evidence. Document schedule
+  re-enablement separately; it does not itself restore an expired attestation.
   Post applicable evidence to #87, #75 and #77 only while each is open;
   after each closes use workflow summary only, with no comment. Failure to read
   ticket state fails evidence completion. Evidence includes date, command,
@@ -509,8 +571,18 @@ changed here. The implementation updates its History and tests with this version
   the isolated publisher, selected as the latest validated canonical protected
   summary of any mode (measurement, full or schedule) reconciling the same
   baseline-generation marker, downloaded via pinned action and validated, never
-  a caller flag. Later full/schedule summaries renew the attestation within
-  retention. If all qualifying summaries expire, admission fails closed with
+  a caller flag. Artifact name/content alone cannot establish provenance.
+  Independently query the Actions API and select only runs of the fixed
+  `.github/workflows/real-acceptance.yml` or `.github/workflows/release.yml`
+  workflow paths in the canonical repository, on main, triggered by the
+  dedicated dispatch/schedule or guarded release dispatch, with a successful
+  `acceptance-evidence` job for the bound run attempt and a head SHA proven
+  reachable from current canonical main. A release run's event is
+  `workflow_dispatch`, not a GitHub `release` event. Require matching artifact
+  run/attempt/head-SHA bindings and validated schema. API/provenance failure
+  refuses admission; select the newest qualifying summary by run creation time
+  then run ID/attempt, never the newest artifact with a self-attesting name.
+  Later full/schedule summaries renew the attestation within retention. If all qualifying summaries expire, admission fails closed with
   zero provider calls, including journal reads; no automatic recovery exists.
   A newly dispatched measurement must reconcile the journal's verified baseline
   and publish a validated summary to restore admission.
@@ -519,6 +591,11 @@ changed here. The implementation updates its History and tests with this version
   any mutation;
   stale/mismatched state refuses further work. Only `measurement` can create or
   resume the large cold baseline; qualification remains limited to probe targets.
+  D4 deliberately partitions cold bootstrap into three nominal bounded
+  executions with durable batch checkpoints; the first two end normally as
+  `cold-incomplete`, not bootstrap failures or measured executions. Uncertainty,
+  latency or missing B may require additional separately reported incomplete
+  executions, never unbounded work in one execution.
   A measurement ending before the journal records the complete verified baseline
   is `cold-incomplete`, including a run with B pending. Record its attempt ID,
   status, partial distributions and error/timeout counts separately; increment
@@ -579,7 +656,7 @@ All named tests below are planned and run through Docker/Make `make check` in
 the implementation PR. **Double** means rehearsal in normal PR CI with no real
 secret. **Real** means the guarded `make real-acceptance` workflow on actual
 main after successful rehearsal, except D6's bounded qualification mode.
-AC-07–AC-12 Real run only in phase 3. Neither mode's results are claimed here.
+AC-07–AC-12 Real run only in phase 4. Neither mode's results are claimed here.
 
 - **AC-01 (BR-460, BR-470, BR-015 v8, BR-215 v3, BR-358 v4)** — Given parsed
   workflows and synthetic admission contexts for every allowed/forbidden event,
@@ -588,6 +665,9 @@ AC-07–AC-12 Real run only in phase 3. Neither mode's results are claimed here.
   reach credential materialization; forbidden cases make zero provider calls.
   Mutations adding PR-target, secret inheritance, arbitrary ref checkout,
   excessive permissions or acceptance secrets in normal CI are rejected.
+  Mutations cover every workflow: environment shorthand/object outside allowed
+  jobs, secret-object serialization, dynamic indexing and inherited secrets
+  (including reusable calls) are rejected regardless of named references.
   Verified by **Double** `TestBR460_admission_matrix` and
   `TestBR015_v8_acceptance_secret_policy` in `tests/real-acceptance/policy.test.ts`.
 - **AC-02 (BR-461–BR-462, BR-212 v2, BR-171 v4, BR-358 v4)** — Given valid and invalid
@@ -613,7 +693,13 @@ AC-07–AC-12 Real run only in phase 3. Neither mode's results are claimed here.
   B-dependent items without resetting A. Missing required A/setup secrets, unreadable policy,
   wildcard/branch-wide admission, absent environment or approval-required policy
   fails before provider access. Expired/revoked token cases stop at the first
-  401 with BR-461's fixed setup diagnostic and no retry or raw error.
+  401 on admission/identity or expected-access routes with BR-461's fixed
+  token-invalid-or-access-lost diagnostic and no retry or raw error; expected
+  denials for inaccessible controls/revoked shares remain valid assertions.
+  Complete reachable-drive inventories exactly match each token's allowlist;
+  extra/missing drives, pagination truncation, ambiguous membership or an
+  unqualified enumeration route fail closed. Double covers each case and Real
+  phase 1 qualifies the route/completeness predicate before dependent access.
   Verified by **Double**
   `TestBR460_environment_protection` in `tests/real-acceptance/policy.test.ts`;
   **Real** workflow's environment-check and automatic start after the single
@@ -621,14 +707,17 @@ AC-07–AC-12 Real run only in phase 3. Neither mode's results are claimed here.
   fails closed if unavailable; no broader credential is added as a fallback.
 - **AC-04 (BR-463, BR-212 v2)** — Given dedicated drives empty except for
   protected one-time setup data and bounded phase-1 probe targets, When bootstrap
-  runs twice through the launcher, Then every inventory invariant and private
-  manifest field is verified, first-run creations are bounded, and the second
-  run has zero persistent-fixture creations and stable verified IDs/counts
+  runs cold across D4's three bounded slices and then warm through the launcher,
+  Then slice boundaries durably checkpoint/yield without duplication, every
+  inventory invariant and private
+  manifest field is verified on cold completion, each execution's creations
+  are bounded, and the warm run has zero persistent-fixture creations and stable verified IDs/counts
   except BR-463's revocable share/received IDs and version ETag. Changed values
   are re-verified and regenerated, never asserted as persistent manifest IDs.
   Verified by **Double** `TestBR463_cold_then_warm_bootstrap` in
-  `tests/real-acceptance/fixtures.test.ts`; **Real** initial automated cold run
-  and two subsequent warm measurement runs, summarized only as counts and booleans.
+  `tests/real-acceptance/fixtures.test.ts`; **Real** bounded resumable cold setup
+  executions, the completing cold measurement and two warm measurements,
+  summarized only as counts and booleans.
 - **AC-05 (BR-463–BR-464, BR-469)** — Given wrong ownership, duplicates, invalid
   ancestry/content/counts, partial bootstrap, checkpoint/version retention at
   its bounds, or crash before/after each intent, target, ACK or housekeeping
@@ -670,7 +759,7 @@ AC-07–AC-12 Real run only in phase 3. Neither mode's results are claimed here.
   are distinguished, and deny/resource byte checks succeed for each matrix
   transport. Verified by **Double** `TestBR468_complete_sdk_matrix` in
   `tests/real-acceptance/clients.test.ts`; **Real** stdio npx/image and source
-  acceptance stages in phase 3 only. Double uses BR-476's in-process source
+  acceptance stages in phase 4 only. Double uses BR-476's in-process source
   provider doubles and synthetic published package/image stubs; published cells
   rehearse mechanics only, with product/provider assertions first in Real.
   A missing public artifact is failure, not a local fallback.
@@ -683,7 +772,7 @@ AC-07–AC-12 Real run only in phase 3. Neither mode's results are claimed here.
   No browser or real OAuth callback is exercised. Verified by **Double**
   `TestBR468_http_bearer_and_existing_proxy_checks` in
   `tests/real-acceptance/http.test.ts`; **Real** authenticated HTTP SDK stage
-  against the real drive in phase 3 only; Double replaces only the source
+  against the real drive in phase 4 only; Double replaces only the source
   provider transport while retaining HTTP/bearer entry. Synthetic proxy results do not qualify provider login.
 - **AC-11 (BR-471–BR-473, BR-211 v4, BR-215 v3)** — Given scripted durations,
   pre-send failures, redirects, timeout/cancel and no-sample routes, When timing
@@ -691,14 +780,17 @@ AC-07–AC-12 Real run only in phase 3. Neither mode's results are claimed here.
   nearest-rank quantiles/buckets/counts match the scripted values, censored
   samples are labelled, attempt N+1 sends nothing and a deadline fails the
   check without retry. The cold counter rehearsal asserts D4's two-hop
-  journal pricing, each stage bound/margin, phase-1 inclusion without double
-  counting, cleanup reserve and the 11,000-attempt global ceiling; it also
+  journal pricing, three-slice allocation, each stage bound/margin, standalone
+  phase-1 accounting, per-execution cleanup reserve and 7,800-attempt global
+  ceiling. Virtual-time tests assert the rolling-window limit across A/B and
+  all hops, spacing, stage-charged pacing waits and refusal before a batch that
+  cannot fit the remaining slice; it also
   covers qualified single-hop optimization with unchanged fallback caps.
   Verified by **Double** `TestBR471_cold_stage_and_global_budget_arithmetic`,
   `TestBR473_required_item_failure_and_pending_setup` and
   `TestBR472_distribution_and_bounds`
   in `tests/real-acceptance/metrics.test.ts`; **Real** per-route sanitized
-  distribution collected on success and failure in phase 3 only, within
+  distribution collected on success and failure in phase 4 only, within
   unchanged deadlines. Phase-1 probe metrics do not satisfy AC-11 Real.
 - **AC-12 (BR-461, BR-469, BR-474, BR-473; BR-436 v1, BR-437 v1)** — Given independently known
   metadata for all three designated classes, When the real info launcher or
@@ -761,6 +853,9 @@ AC-07–AC-12 Real run only in phase 3. Neither mode's results are claimed here.
   package-tree integrity digest and image digest, and rejects earlier-attempt
   artifacts. AC-02's dependency canary covers resolution with ignore-scripts and
   proves no runtime installation/pull/re-resolution occurs after secret admission.
+  Transitive-release-age Double cases accept the exact seven-day boundary,
+  reject younger/missing/invalid/future timestamps and prove there is no
+  downgrade, alternate-tree or runtime resolution fallback (D5).
   Given a successful actual-main run, When durable knowledge is curated, Then
   `docs/observations/kdrive-api.md` records dated metadata qualification and
   route distributions linked to evidence, enabling #75's acceptance closure.
@@ -782,7 +877,8 @@ AC-07–AC-12 Real run only in phase 3. Neither mode's results are claimed here.
   normal secret-free PR checkout, When the real launcher path drives cold and
   warm fixtures, private manifests/journal, A/B API actions, all legacy
   acceptance sequences, SDK artifact startup with BR-476's published stubs and
-  source provider doubles, bearer HTTP and existing synthetic proxy checks, provider-operation and timestamp qualification,
+  source provider doubles, bearer HTTP and existing synthetic proxy checks,
+  provider-operation and timestamp qualification,
   schedule/dispatch/release selection, sanitized evidence and teardown against
   doubles, Then the full successful path and failure/restart paths complete
   within synthetic budgets, with zero external provider requests and no prompt.
@@ -794,7 +890,8 @@ AC-07–AC-12 Real run only in phase 3. Neither mode's results are claimed here.
   Record successful combined PR rehearsal before any full real acceptance run;
   phase-1 real qualification requires its own AC-18 rehearsal first.
 - **AC-18 (BR-461, BR-469, BR-464–BR-465, BR-474, BR-476)** — Given the protected journal
-  anchor, synthetic owned probe targets and qualified/unqualified operation
+  anchor, synthetic owned probe targets and qualified/unqualified drive
+  enumeration, journal, share, cleanup and timestamp operation
   variants, When phase 1 runs its bounded probe and reconciliation, Then B's
   share remove/re-create, scoped trash removal and journal intent/ACK/read-back,
   version retention and compaction are classified independently. Journal-write uncertainty never replays a write
@@ -805,6 +902,11 @@ AC-07–AC-12 Real run only in phase 3. Neither mode's results are claimed here.
   Unsupported operations
   yield sanitized `not qualified` only for dependent items, leaving independent
   checks runnable; any required unqualified item prevents overall acceptance.
+  The probe enforces D4's combined-account pace, records mean terminal-attempt
+  latency and distributions separately from pacing waits, and makes no
+  ceiling-seeking requests. Double covers rolling-window boundaries, 429, an
+  accepted mean exactly at 1,000 ms and a refused greater mean; any 429 or mean
+  above 1,000 ms is a contradiction.
   A contradictory real result blocks phase 2 until a new version/review/freeze.
   Verified by **Double** `TestBR469_qualification_probe_and_fail_closed` and
   `TestBR474_timestamp_oracle_selection` in
@@ -820,7 +922,9 @@ AC-07–AC-12 Real run only in phase 3. Neither mode's results are claimed here.
   No failed check is ignored, no 5,000 ms deadline is enlarged, and blocked warm
   runs cannot count as completed measurements. Double covers full, schedule
   and release before baseline (zero provider calls, including journal reads),
-  failure/loss at every cold-bootstrap boundary, repeated `cold-incomplete`
+  the planned three-slice cold path (two normal incomplete executions and the
+  completing cold measurement), failure/loss at every bootstrap boundary and
+  repeated `cold-incomplete`
   attempts, journal-resumed completion as the sole cold measured execution,
   separate incomplete counts and partial reports, then exactly two warm measured
   executions. B-pending attempts remain cold-incomplete; independent checks
@@ -829,7 +933,12 @@ AC-07–AC-12 Real run only in phase 3. Neither mode's results are claimed here.
   Double covers dispatch, schedule and release in both directions. Double also
   covers admission using the latest validated canonical protected measurement,
   full or schedule summary reconciling the same baseline-generation marker,
-  and all qualifying summaries older than retention: full/schedule/release
+  and forged same-name artifacts from PR/fork/wrong-workflow/non-main runs,
+  wrong event, unsuccessful/missing evidence job, mismatched run attempt/SHA,
+  head unreachable from main and unavailable Actions/ancestry APIs. Such
+  artifacts never authorize admission or displace a valid qualifying summary;
+  if none qualifies, zero provider calls occur. Double also covers
+  all qualifying summaries older than retention: full/schedule/release
   refuse with zero provider calls, including journal reads. No automatic
   recovery exists after expiry; a newly dispatched measurement reconciling the
   verified baseline and publishing a validated summary restores admission.
@@ -881,76 +990,125 @@ AC-07–AC-12 Real run only in phase 3. Neither mode's results are claimed here.
   npx/registry; previous-release checks cannot prove its public distribution.
   F-056's post-publication read-back remains required. No staging publication is
   introduced to solve this ordering constraint.
-- **D4 — Serial, hard-bounded run with journal arithmetic.** Remote operations
-  and stages are serial. Global operator ceiling: 11,000 attempts / 5,400,000 ms
-  (90 minutes), including a reserved final 300,000 ms / 1,664 attempts for cleanup.
-  Caps count all hops, journal traffic, retention and reconciliation. A journal
-  batch costs at most ten attempts: two checkpoint writes + two exact content
-  read-backs × two hops (API 302 plus storage hop, per the API observations) +
-  four version-retention delete/absence reads = 2 + 4 + 4 = 10. Every journal
-  content read-back is priced at two hops, including admission/compaction and
-  reconciliation. A single-hop route may be used only if phase 1 proves it;
-  fallback pricing and caps remain two-hop, never assume that optimization.
-  Target attempts are additional.
-  Existing product invocation caps stay unchanged; journal traffic is separate
-  operator traffic, charged within the same stage/global ceilings.
+- **D4 — Serial paced executions with resumable bootstrap.** Remote operations
+  and stages are serial. Pace is at most 50 requests in any rolling 60 seconds,
+  both accounts combined, all hops and journal/admission/cleanup included.
+  Before every attempt the operator reserves its counter and rolling-window
+  slot and waits at least 1,200 ms after the previous attempt terminates
+  (including across stage boundaries). Every execution starts its operator with
+  a full 60-second quiet window, charged to bootstrap/admission; subprocess
+  restarts retain the same operator ledger. Loss/restart of the operator ends
+  that execution; the next execution starts with the quiet window again. This is
+  deliberately more conservative than the window limit, which is also checked.
+  Pacing cannot extend a product invocation deadline; exhaustion fails that
+  invocation. Product request deadlines remain 5,000 ms and product attempt
+  caps stay unchanged. Outer stage durations below replace the former write/
+  upload stage durations to include operator journal traffic and pacing; they
+  do not lengthen individual product invocation deadlines.
+  Qualification's arithmetic mean terminal-attempt latency allowance is
+  1,000 ms (pacing waits excluded), so charge 2,200 ms per stage-cap attempt
+  (1,200 pacing + 1,000 service). This is a qualification premise, not measured
+  throughput or a per-request timeout. Any 429 or a larger probe mean requires
+  version/review/freeze before phase 2. Runtime deadlines/counters still stop
+  slow later executions; no automatic retry or rate-ceiling search occurs.
 
-  | Runtime stage | Cold-run attempt arithmetic (upper bound) | Attempt cap / margin | Duration ms |
+  A journal batch costs at most ten attempts: two checkpoint writes + two exact
+  read-backs × two hops (API 302 plus storage) + four version-retention
+  delete/absence reads = 10. Every journal content read is priced at two hops;
+  only a phase-1-qualified single-hop route may optimize actual traffic, never
+  the fallback caps. Target attempts are additional.
+
+  | Runtime stage | Cold setup/suite attempt arithmetic (upper bound) | Attempt cap / margin | Duration ms per execution |
   | --- | --- | --- | --- |
-  | Bootstrap/verify, controls and version overwrite | 1,300 creations × 2 target hops + 40 batches × 10 journal + 64 controls × (2 target + 10 journal) + 400 verification/reconciliation hops + 144 probe + 128 checkpoint admission/compaction hops = 4,440 | 4,800 / 360 | 1,800,000 |
-  | Phase-1 qualification (inside bootstrap) | ≤8 probe actions × (2 target + 10 journal) + 32 read hops + 16 finalization hops = 144 | 176 / 32 | 150,000 (inside bootstrap) |
-  | F-014 navigation | ≤400 product GET attempts; mutations charged to bootstrap controls | 400 / legacy cap unchanged | 900,000 |
-  | F-050 info | ≤32 product GET attempts | 32 / legacy cap unchanged | 120,000 |
-  | F-017 write | ≤200 product attempts + ≤200 single-member batches × 10 journal = 2,200 | 2,400 / 200; product cap 200 | 600,000 |
-  | F-018 upload | ≤100 product attempts + ≤100 single-member batches × 10 journal = 1,100 | 1,200 / 100; product cap 100 | 300,000 |
-  | SDK npx/image and bearer HTTP | ≤96 provider attempts + spare capacity | 128 / 32 | 300,000 |
-  | Reserved cleanup/reconciliation | ≤96 actions × (2 target + 10 journal) + 256 read/compaction hops = 1,408 | 1,664 / 256 | 300,000 |
+  | Bootstrap/verify, controls and version overwrite, across three slices | 1,300 creations × 2 target hops + 40 batches × 10 journal + 64 controls × (2 target + 10 journal) + 400 verification/reconciliation hops + 144 admission/drive-inventory hops + 128 checkpoint admission/compaction hops = 4,440 | 4,800 / 360 aggregate; at most 1,600 per slice | 3,600,000 per slice (60 min); 10,800,000 aggregate |
+  | Standalone phase-1 qualification, never baseline bootstrap | ≤8 probe actions × (2 target + 10 journal) + 32 reads (including drive enumeration) + 16 finalization hops = 144 | 176 / 32, includes probe cleanup | 480,000 (8 min) |
+  | F-014 navigation | ≤400 product GET attempts; mutations charged to bootstrap controls | 400 / unchanged product cap | 960,000 (16 min) |
+  | F-050 info | ≤32 product GET attempts | 32 / unchanged product cap | 120,000 (2 min) |
+  | F-017 write | ≤200 product attempts + ≤200 single-member batches × 10 journal = 2,200 | 2,400 / 200; product cap 200 | 5,280,000 (88 min) |
+  | F-018 upload | ≤100 product attempts + ≤100 single-member batches × 10 journal = 1,100 | 1,200 / 100; product cap 100 | 2,640,000 (44 min) |
+  | SDK npx/image and bearer HTTP | ≤96 provider attempts | 128 / 32 | 300,000 (5 min) |
+  | Reserved cleanup/reconciliation, every measurement/full execution | ≤96 actions × (2 target + 10 journal) + 256 read/compaction hops = 1,408 | 1,664 / 256 | 3,720,000 (62 min) |
 
-  Cold inventory: 1,001 A children + exactly 257 B children + at most 42 other
-  structural/control fixtures = 1,300 creations. Larger received inventories
-  fail closed for this bounded procedure. Use at most 40 batches of at most 50:
-  21 for A's 1,001 children, 6 for B's 257 children and at most 13 for the 42
-  structural/control fixtures. Each batch belongs to one owner and fixed prefix;
-  all member parents exist and are verified before its intent. Parents and their
-  descendants cannot share a batch. Bulk list pages verify synthetic members;
-  individual content reads apply only to designated content/oracle fixtures.
-  Bootstrap controls include share actions,
-  timestamp setting and overwrite. The implementation supplies the concrete
-  fixture/batch allocation and counter-based cold rehearsal with all journal
-  traffic; no silent bound expansion. Bootstrap uploads total ≤16 MiB; upload
-  acceptance keeps ≤1,048,576 bytes. Warm runs omit persistent creation batches.
-  Read/reconciliation/compaction allowances above are hop totals, not logical
-  content-download counts: e.g. 400 hops permit at most 200 two-hop content
-  reads, 128 at most 64, 32 at most 16, 16 at most 8, and 256 at most 128.
-  The concrete allocation must fit these allowances with two-hop journal reads.
-  Stage caps sum to 4,800 + 400 + 32 + 2,400 + 1,200 + 128 + 1,664 = 10,624,
-  leaving 376 global attempts beyond stage margins. Calculated stage upper
-  bounds sum to 4,440 + 400 + 32 + 2,200 + 1,100 + 96 + 1,408 = 9,676;
-  explicit stage margins total 948, plus 376 global spare = 1,324. Legacy
-  navigation/info caps have zero added margin and remain unchanged. The
-  qualification row is included in bootstrap, never added again. The cold
-  counter-based rehearsal asserts these equations and every actual request hop,
-  including failure/reconciliation and journal read-backs, against its stage
-  cap and global reserve before dispatch; counter N+1 is refused.
-  Durations sum to 4,320,000 ms, leaving 1,080,000 ms inside the operator ceiling.
-  The phase-1 standalone procedure has 176 attempts / 150,000 ms including its
-  cleanup (144 calculated plus 32 spare); in full runs its unused 32-attempt
-  probe margin comes from bootstrap's 360 spare. Its targets never warm the
-  large baseline. Uncertainty may fail a run within bounds; capacity does not
-  guarantee provider latency. Navigation's 60-second wait counts; optional
-  recording remains separate. Each measurement run has independent ceilings.
-  Before operator start, bound secret-free policy/dependency/artifact preparation
-  to 10 minutes / 100 registry-policy requests, candidate Docker build to 10
-  minutes, and image pulls to 5 minutes / 100 registry requests. Never pull again
-  with secrets. Runtime job timeout: 120 minutes = 25 preparation + 90 operator
-  + 5 finalization margin. Evidence has a separate 5-minute job. Contradictory
-  qualification requires version/review/freeze before phase 2, never larger caps.
+  Cold inventory is 1,001 A children + exactly 257 B children + at most 42
+  structural/control fixtures = 1,300 creations. Larger inventories fail closed.
+  Use at most 40 creation batches of at most 50: 21 A, 6 B and at most 13
+  structural/control batches. Each batch has one owner/fixed prefix; parents
+  exist and are verified before intent, and ancestors/descendants cannot share
+  a batch. Bulk pages verify synthetic members; only designated content/oracle
+  fixtures get individual content reads. Upload bytes are ≤16 MiB in bootstrap
+  and ≤1,048,576 in upload acceptance. All read allowances above are hop totals,
+  including two-hop content reads; no hidden journal, enumeration or restart
+  traffic is exempt. The 144 admission hops and 128 checkpoint hops cover all
+  three nominal slices; larger reachable inventories cannot be qualified here.
+
+  Implement a concrete three-slice allocation that fits each 1,600-attempt cap,
+  including its admission, reconciliation and checkpoint traffic, and test it
+  by counters before real use. Reserve an entire batch's worst-case attempts
+  and duration plus checkpoint/cleanup before its intent. Never start a batch
+  that cannot fit. Yield with verified journal progress at the slice boundary;
+  resume only from verified intents/ACKs. Intermediate cleanup preserves all
+  persistent fixtures. The first two nominal executions run bootstrap and
+  cleanup only and report normal `cold-incomplete`, never acceptance success.
+  The third completes bootstrap and the full suite; only its verified-baseline
+  completion is the cold measurement under BR-477. An uncertain or slow slice
+  may need further bounded incomplete executions, each explicitly reported;
+  never silently expand a slice or replay an uncertain write. Warm executions
+  use the same 1,600 cap for verification/controls, omitting creation batches.
+  Probe targets never warm the baseline; the standalone probe is not charged
+  again to cold bootstrap. Optional recording remains separate: its unchanged
+  200 attempts × 2,200 ms = 440,000 ms fit its 600,000 ms bound.
+
+  The 4,800 aggregate bootstrap cap applies to the three nominal slices; extra
+  cold-incomplete executions have independent slice/global/cleanup bounds and
+  are reported as additional setup cost, never folded into these nominal sums.
+  Per complete-suite execution stage caps sum to 1,600 + 400 + 32 + 2,400 +
+  1,200 + 128 + 1,664 = 7,424, leaving 376 spare under the global 7,800-attempt
+  ceiling (spare never raises stage caps). The cold bootstrap aggregate cap is
+  4,800 / calculated 4,440; the remaining suite calculated bound is 400 + 32 +
+  2,200 + 1,100 + 96 + 1,408 = 5,236. Across three nominal executions the caps
+  sum to 4,800 + 5,824 + 2 × 1,664 = 13,952, including intermediate cleanup
+  reserves; the standalone qualification's 176 is separate. Each execution
+  independently reserves its final 1,664 cleanup attempts and 62 minutes.
+
+  Every stage duration covers cap × 2,200 ms; navigation additionally includes
+  the 60-second revocation wait (400 × 2,200 + 60,000 = 940,000 ms ≤960,000).
+  Bootstrap covers 1,600 × 2,200 + 60,000 quiet start = 3,580,000 ms ≤3,600,000;
+  probe covers 176 × 2,200 + 60,000 = 447,200 ms ≤480,000. Info/SDK retain
+  additional margin. Stage durations total 16,620,000 ms (277 min) for the
+  cold-completing or warm execution; global operator ceiling 17,100,000 ms
+  (285 min) leaves 8 minutes for local overhead. Bootstrap-only executions have
+  7,320,000 ms (122 min) of stages, operator ceiling 7,500,000 ms (125 min).
+  Three nominal cold executions therefore total at most 521 stage minutes /
+  535 operator minutes (8 h 55); these are aggregate setup costs, not one
+  fabricated cold measurement duration. The cold measurement reports only its
+  completing execution, at most 285 operator minutes. Qualification has an
+  independent 10-minute operator ceiling, including its own probe cleanup.
+
+  Secret-free policy/dependency/artifact preparation is bounded to 10 minutes /
+  100 registry-policy requests (including transitive publication-age metadata),
+  candidate build to 10 minutes, pulls to 5 minutes /
+  100 registry requests; never pull again with secrets. Full runtime job timeout
+  is 315 minutes = 25 preparation + 285 operator + 5 finalization; a bootstrap-only
+  execution terminates within 155 minutes = 25 + 125 + 5, without needing a
+  different workflow input/timeout. Qualification terminates within 40 minutes
+  = 25 + 10 + 5. Three nominal cold jobs total at most 625 minutes (10 h 25).
+  Evidence is a separate 5-minute job per execution. The cold counter/virtual-time
+  rehearsal asserts these equations, slice allocations, rolling windows and
+  refusal before N+1, including every hop and failure/reconciliation allowance.
 - **D5 — Isolate credentials from PR/dependency code.** Use disposable hosted
   runners; no shared self-hosted runner or cross-run runtime cache. Pin
   Actions/container/SDK dependencies, install with lifecycle
   scripts disabled, and build before secret materialization. Resolve/install
   the published npx package and transitive tree with `--ignore-scripts` during
-  secret-free preparation; resolve/pull the image by digest there too. Runtime
+  secret-free preparation, resolving metadata first. For transitive resolution
+  only, require each exact
+  selected version's public registry publication timestamp to be at least seven
+  days old at preparation start (timestamp ≤ start minus 604,800 seconds).
+  Validate registry metadata before extraction/execution; missing, invalid,
+  future or younger timestamps refuse preparation, with no downgrade or
+  alternate-tree fallback. This cooldown does not apply to the explicitly pinned
+  top-level published package and does not certify safety. Resolve/pull the
+  image by digest there too. Runtime
   uses that prepared tree/offline npx cache and local image, with no install,
   pull or re-resolution. Sanitized summary records public version/image digest
   and canonical resolved-tree integrity digest (versions and tarball integrity
@@ -964,66 +1122,74 @@ AC-07–AC-12 Real run only in phase 3. Neither mode's results are claimed here.
   `npm-shrinkwrap.json`, transitive dependencies may change between preparations
   and that code later executes with A's token. Integrity evidence identifies the
   executed tree; it does not establish that the code is reviewed or safe.
-  No unrelated production account
-  credential is admitted.
+  The orchestrator explicitly names this accepted floating-transitive-code risk
+  to the owner in the freeze notification; this supersedes any implication that
+  the author's acceptance alone disposes of it. Reachable-drive equality at
+  admission (BR-461), not identity alone, verifies the dedicated-account boundary.
+  No unrelated production account credential is admitted.
 - **D6 — Ordered phases within this one spec.** Deliver one PR at a time
-  under #87: (1) credential/policy boundary, minimal dedicated workflow and
-  isolated evidence publisher, bounded qualification probe,
-  provider-side journal, fixtures, cleanup and timing (AC-01–AC-06, AC-11,
-  AC-13, AC-18); (2) noninteractive navigation, SDK stdio/bearer HTTP and
-  independently qualified metadata (AC-07–AC-12); (3) workflow/release switch
-  integration (shipped disabled), evidence/docs and full rehearsal (AC-14–AC-17),
-  followed by three bounded real measured executions (AC-19), with incomplete
-  cold attempts separately reported; (4) owner decision, reviewed activation
-  and actual-main enabled-contract verification (AC-14, AC-19). Phase 1's probe
-  procedure, including restart/failure paths, runs end to end against a double
-  in normal PR CI before real qualification. Its real results select qualified
-  routes/oracle before phase 2; any contradiction requires a new spec version,
-  review and freeze before phase 2. Each phase rehearses its own complete
-  procedure before a real phase run. Phases 1 and 2 implement and rehearse
-  bootstrap/fixture consumers against doubles; phase 1's Real qualification
-  uses only bounded probe targets and one-time oracle data. Phase 2 has no Real
-  consumer run; AC-07–AC-12 Real all wait for phase 3. Creation of the large
-  persistent acceptance baseline waits for phase 3's cold measurement run;
-  phase-1 probes never warm that baseline; phase 2 runs only doubles. Full real
-  acceptance/measurement runs wait for phase 3's complete PR-CI rehearsal.
-  A later owner decision on all three
-  measurements and reviewed activation precede final actual-main acceptance;
-  this is a future activation condition, not an unresolved choice in this draft.
+  under #87, with the following strict sequence:
+
+  1. Credential/policy boundary, minimal workflow, isolated sanitizer/publisher
+     and bounded qualification probe (AC-01–AC-03, AC-18, probe timing only).
+     Rehearse the complete probe success/failure/restart path in PR CI, merge,
+     then really qualify drive enumeration, journal durability/retention,
+     share/purge routes and timestamp oracle. Only minimal probe protocol code
+     exists here; no general bootstrap/fixture/cleanup implementation precedes
+     these real results. Contradiction requires version/review/freeze before
+     phase 2; an unqualified route blocks its dependents explicitly.
+  2. Implement and rehearse resumable bootstrap, full journal, fixtures, cleanup
+     and budgets using phase-1-qualified contracts (AC-04–AC-06, AC-11, AC-13).
+     Only doubles run; no large real baseline yet.
+  3. Implement/rehearse noninteractive navigation, SDK stdio/bearer HTTP and
+     independently qualified metadata consumers (AC-07–AC-12). Only doubles run;
+     all AC-07–AC-12 Real evidence waits for phase 4.
+  4. Workflow/release integration with gating disabled, provenance preflight,
+     evidence/docs and complete combined rehearsal (AC-14–AC-17), then bounded
+     dispatch measurements (AC-19): three nominal bootstrap executions ending
+     with the one cold measurement, followed by two warm measurements. Additional
+     cold-incomplete attempts are separately counted. No schedule trigger yet.
+  5. After the baseline summary is recorded, add the weekly schedule in a
+     reviewed follow-up PR. After all three measurements, obtain the explicit
+     owner activation decision, review consistent gate-literal activation, and
+     verify the enabled contract on actual main (AC-14, AC-19). These can be one
+     PR if both conditions already hold; schedule addition alone cannot activate
+     release gating or close #87.
 
   | Delivery phase | Workflow file | Triggers and closed inputs | Make target | Sanitized evidence path |
   | --- | --- | --- | --- | --- |
-  | 1: bounded qualification after PR rehearsal/merge | `.github/workflows/real-acceptance.yml` | Main dispatch; sole required choice `mode: qualification` (one enum member); no schedule yet | `make real-acceptance MODE=qualification`, then `make real-acceptance-evidence` | Attempt-bound summary artifact → isolated evidence job → workflow summary and open #87 |
-  | 2: consumers/rehearsal | Existing `.github/workflows/ci.yml`; qualification workflow unchanged | Existing CI triggers/closed inputs unchanged; no Real consumer mode | `make check` with phase-2 complete double launcher rehearsal | Normal CI report; qualification evidence remains phase 1 only |
-  | 3: measurements/full acceptance | `.github/workflows/real-acceptance.yml` | Main dispatch; sole required choice `mode` in `{qualification, measurement, full}`; weekly `0 3 * * 1` selects `full`, no inputs | `make real-acceptance MODE=<closed mode>`, then evidence target | Attempt-bound summary artifact → isolated evidence job → summary and applicable open #87/#75/#77 |
-  | 3: release integration | `.github/workflows/release.yml` | Existing closed release dispatch inputs unchanged; guarded job fixes `full`, initially disabled | `make real-acceptance MODE=full`, then evidence target | Same attempt-bound artifact and isolated evidence path |
-  | 4: activation after three measurements | `.github/workflows/release.yml` | Explicit owner decision on measurements, then reviewed consistent literal change `false` → `true`; existing dispatch inputs unchanged | Actual-main enabled workflow-contract verification (AC-14/AC-19); no live release required | Owner decision and reviewed activation linked in #87, then exact-main-SHA enabled-contract evidence |
+  | 1: probe rehearsal/merge, then real qualification | `.github/workflows/real-acceptance.yml` | Main dispatch; sole required choice `mode: qualification`; no schedule | `make real-acceptance MODE=qualification`, then `make real-acceptance-evidence` | Attempt-bound artifact → isolated publisher → summary and open #87 |
+  | 2: bootstrap/journal/cleanup rehearsal | Existing `.github/workflows/ci.yml`; qualification workflow unchanged | Existing CI triggers/inputs; no Real bootstrap mode | `make check` with phase-2 complete double rehearsal | Normal CI report; Real evidence remains phase 1 only |
+  | 3: consumer rehearsal | Existing `.github/workflows/ci.yml`; qualification workflow unchanged | Existing CI triggers/inputs; no Real consumer mode | `make check` with phase-3 complete double rehearsal | Normal CI report |
+  | 4: measurements/full acceptance | `.github/workflows/real-acceptance.yml` | Main dispatch; sole required choice `mode` in `{qualification, measurement, full}`; no schedule | `make real-acceptance MODE=<closed mode>`, then evidence target | Attempt-bound artifact → isolated publisher → summary and applicable open #87/#75/#77 |
+  | 4: disabled release integration | `.github/workflows/release.yml` | Existing release dispatch inputs; guarded job fixes `full`, disabled | `make real-acceptance MODE=full`, then evidence target | Same isolated evidence path |
+  | 5: schedule after recorded baseline | `.github/workflows/real-acceptance.yml` | Add weekly `0 3 * * 1` selecting `full`, no inputs; dispatch unchanged | Full/evidence targets | Same isolated evidence path; BR-477 provenance preflight |
+  | 5: activation after three measurements | `.github/workflows/release.yml` | Owner decision, reviewed consistent literal `false` → `true`; dispatch unchanged | Actual-main enabled-contract verification; no live release required | Owner decision/activation linked in #87, then exact-main-SHA evidence |
 
-  Full dispatch, weekly schedule and release admission require BR-477's
-  verified-baseline evidence; until then they refuse with zero provider calls.
-  Measurement resumes cold-incomplete bootstrap from the journal. Missing B
-  never blocks independent A-only qualification/measurement items; it prevents
-  baseline completion, overall acceptance and closure of #87/#75.
+  Full dispatch and release admission require BR-477's verified-baseline evidence
+  with zero provider calls on refusal; schedule is introduced only after that
+  evidence exists and obeys the same admission contract. Measurement resumes
+  bounded bootstrap slices from the journal; missing B prevents baseline
+  completion and #87/#75 closure without blocking independent A-only items.
+  There is no arbitrary target/ref/endpoint/parameter input or reset input.
+  Qualification runs only the probe; measurement selects bootstrap-only or
+  completing/warm stages from verified journal progress, not a caller selector.
+  B-pending runs never supply a complete manifest or baseline marker.
 
-  No arbitrary target, ref, endpoint or parameter input exists. Qualification
-  runs only AC-18's bounded probe. Measurement/full run the complete suite;
-  measurement sequence position is journalled internally, with no reset input.
-  A B-pending run executes only independent items and emits incomplete results;
-  it cannot supply a complete manifest or baseline marker.
-  Phase 1 ships policy checks, concurrency, sanitizer and publisher before its
-  first Real evidence; phase 3 extends these mechanisms, including the fixed
-  prior-baseline artifact download/validation during secret-free preparation. The artifact location
-  for every Real mode is the fixed private-to-sanitized handoff
-  `real-acceptance-summary-<run_id>-<run_attempt>-<SHA>/summary.json`, downloaded
-  by the isolated evidence job; baseline preflight may also download a prior
-  canonical summary of any mode (measurement, full or schedule) via a pinned
-  action under BR-477. Both readers
-  validate the fixed schema/provenance before use. Its baseline fields are only
-  a verified boolean, nonsecret baseline-generation counter and run/attempt/SHA
-  binding; incomplete-attempt count/status and resumed-setup boolean are also
-  allowlisted. No private anchor, fixture ID or raw manifest/journal accompanies it.
-  No PRs are stacked, no intermediate phase closes #87, and disabled release
-  gating prevents closure. The reduced scope excludes #152's login phase.
+  Phase 1 ships policy, concurrency, sanitizer and publisher before first Real
+  evidence; phase 4 extends them with BR-477's secret-free prior-summary
+  download and independent Actions-API provenance checks. Every real mode uses
+  the fixed artifact `real-acceptance-summary-<run_id>-<run_attempt>-<SHA>/summary.json`.
+  The isolated publisher validates its fixed schema/current-attempt provenance;
+  prior-baseline readers additionally require BR-477's successful evidence-job
+  and trusted workflow/main ancestry provenance. Baseline fields contain only
+  a verified boolean, nonsecret generation and run/attempt/SHA binding;
+  incomplete count/status and resumed-setup boolean are allowlisted. No private
+  anchor, fixture ID, manifest or journal crosses this boundary. Each phase's
+  full procedure is rehearsed before its real run; full combined acceptance
+  waits for phase 4's PR-CI rehearsal. No PR is stacked or intermediate phase
+  closes #87. Disabled release gating prevents closure; later owner activation
+  is a defined condition, not an open question. #152's login phase stays excluded.
 - **D7 — Evidence without a privileged runtime publisher.** Runtime produces
   only a validated sanitized summary artifact with 30-day retention, so at
   least three later weekly runs can renew the BR-477 attestation before it
@@ -1102,3 +1268,12 @@ AC-07–AC-12 Real run only in phase 3. Neither mode's results are claimed here.
 - 87-spec-review-3-opus N1 (major) — retained — Admission uses the latest validated canonical protected measurement/full/schedule summary reconciling the same baseline-generation marker; AC-19 covers retention expiry with zero-call refusal and explicit measurement recovery, with no automatic recovery after expiry.
 - 87-spec-review-3-opus N2 (minor) — retained — BR-470 and AC-19 now link to each other for pending-run replacement coverage.
 - 87-orchestrator-1 — retained — With N1, a seven-day summary retention equal to the weekly schedule interval would let one missed or failed schedule expire the attestation; D7 retention raised to 30 days.
+
+- 87-spec-decision-1-fable F1 (major) — retained — Provider limit fact, combined 50/60s pacing, 1,000 ms probe mean allowance and contradiction gate; D4 replaces prior 90/120-minute and 11,000-attempt arithmetic with bounded three-execution bootstrap (315-minute completing job), superseding earlier timing/probe-in-bootstrap decisions.
+- 87-spec-decision-1-fable F2 (minor) — retained — Actions-API workflow/event/main/ancestry and successful evidence-job provenance qualify prior summaries; AC-19 rejects forged artifacts.
+- 87-spec-decision-1-fable F3 (minor) — retained — First-401 stop applies to admission/identity and expected access; asserted denials are exempt and diagnostic says token invalid or access lost, superseding review-1 F12's broader first-401 wording.
+- 87-spec-decision-1-fable F4 (minor) — retained — Admission enumerates complete reachable drives and requires exact test-drive allowlist equality; phase 1 qualifies enumeration or dependents report not qualified.
+- 87-spec-decision-1-fable F5 (minor) — retained — Floating transitive-code residual risk remains accepted with testable seven-day transitive publication-age refusal; orchestrator explicitly names the risk to the owner at freeze.
+- 87-spec-decision-1-fable F6 (minor) — retained — Every workflow rejects real-acceptance environment outside allowed jobs, secret-object serialization, dynamic secret indexing and inherited secrets; mutation coverage includes reusable calls.
+- 87-spec-decision-1-fable F7 (minor) — retained — Weekly trigger waits for phase 5 after phase-4 baseline evidence; BR-475/BR-354 v5 document 60-day inactivity disablement as hypothesis and expiry/manual-measurement effect, superseding earlier phase-3 schedule timing.
+- 87-spec-decision-1-fable F8 (minor) — retained — Five ordered phases qualify boundary/workflow/publisher/probe on real provider before full bootstrap/journal/cleanup implementation; former consumer/measurement/activation phases become 3/4/5, superseding earlier D6 phase mapping.
