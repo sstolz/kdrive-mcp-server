@@ -1025,7 +1025,9 @@ AC-07–AC-12 Real run only in phase 3. Neither mode's results are claimed here.
   No PRs are stacked, no intermediate phase closes #87, and disabled release
   gating prevents closure. The reduced scope excludes #152's login phase.
 - **D7 — Evidence without a privileged runtime publisher.** Runtime produces
-  only a validated sanitized summary artifact with seven-day retention. A
+  only a validated sanitized summary artifact with 30-day retention, so at
+  least three later weekly runs can renew the BR-477 attestation before it
+  expires. A
   separate job with no account secrets posts only a schema-validated rendering
   to applicable fixed ticket destinations while each is open, with a unique
   evidence identifier; after closure use workflow summary only. Read destination
@@ -1099,3 +1101,4 @@ AC-07–AC-12 Real run only in phase 3. Neither mode's results are claimed here.
 
 - 87-spec-review-3-opus N1 (major) — retained — Admission uses the latest validated canonical protected measurement/full/schedule summary reconciling the same baseline-generation marker; AC-19 covers retention expiry with zero-call refusal and explicit measurement recovery, with no automatic recovery after expiry.
 - 87-spec-review-3-opus N2 (minor) — retained — BR-470 and AC-19 now link to each other for pending-run replacement coverage.
+- 87-orchestrator-1 — retained — With N1, a seven-day summary retention equal to the weekly schedule interval would let one missed or failed schedule expire the attestation; D7 retention raised to 30 days.
