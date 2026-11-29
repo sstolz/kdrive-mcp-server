@@ -754,10 +754,12 @@ tarball and platform checks. If later releases changed defaults such that
 it refuses, stop for owner diagnosis; add no historical-read-back bypass.
 No Release write follows failed verification. The same script performs
 Release comparison/create; this procedure adds no workflow dispatch input
-or automated approval flag. Agents do not perform these live operations. 5. If a Release already exists with different notes/flags, stop without a
-change. The owner diagnoses it and separately authorizes any manual repair;
-this feature never edits it automatically. Do not delete or republish npm,
-replace image tags or move the Git tag to fix a Release discrepancy.
+or automated approval flag. Agents do not perform these live operations.
+
+5. If a Release already exists with different notes/flags, stop without a
+   change. The owner diagnoses it and separately authorizes any manual repair;
+   this feature never edits it automatically. Do not delete or republish npm,
+   replace image tags or move the Git tag to fix a Release discrepancy.
 
 The guide labels missing/uncertain recovery prerequisites exactly
 as `release-github recovery blocked: publication evidence incomplete` and a

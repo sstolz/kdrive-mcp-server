@@ -129,10 +129,9 @@ function notes(version: string): string {
   return changelog.finish();
 }
 
-function git(ref: string): string {
-  // The ref is either HEAD or a validated version suffixed with ^{commit}.
+function git(argv: string[]): string {
   // eslint-disable-next-line sonarjs/no-os-command-from-path -- Git is supplied by the repository's Docker toolchain, as for release.ts.
-  const result = spawnSync("git", ["rev-parse", ref], {
+  const result = spawnSync("git", argv, {
     encoding: "utf8",
     timeout: TIMEOUT_MS,
     stdio: ["ignore", "pipe", "pipe"],
@@ -340,12 +339,15 @@ async function publish(input: Inputs): Promise<string> {
   const token = process.env.GITHUB_TOKEN;
   if (!token) fail("GITHUB_TOKEN is required");
   if (
-    git("HEAD") !== sha ||
+    git(["rev-parse", "HEAD"]) !== sha ||
     (process.env.GITHUB_ACTIONS === "true" && process.env.GITHUB_SHA !== sha)
   )
     fail("checkout does not match release SHA");
   const tag = `v${version}`;
-  if (git(`${tag}^{commit}`) !== sha)
+  if (
+    git(["rev-parse", "--verify", "--quiet", `refs/tags/${tag}^{commit}`]) !==
+    sha
+  )
     fail("local release tag missing or on another commit");
   const body = notes(version);
   const forge = new Forge(token);

@@ -209,7 +209,7 @@ async function forge() {
     throw new Error("double unavailable");
   return { state, url: `http://127.0.0.1:${address.port}` };
 }
-function checkout(version = "1.1.1") {
+function checkout(version = "1.1.1", mainHead = SHA) {
   const root = temporary("release-github-");
   const log = join(root, "git.log");
   const bin = join(root, "bin");
@@ -219,7 +219,8 @@ function checkout(version = "1.1.1") {
 printf '%s\\n' "$*" >> '${log}'
 case "$*" in
   'rev-parse HEAD') printf '%s\\n' "\${SYNTHETIC_HEAD:-${SHA}}" ;;
-  'rev-parse v${version}^{commit}') printf '%s\\n' "\${SYNTHETIC_LOCAL_TAG:-${SHA}}" ;;
+  'rev-parse refs/heads/main') printf '%s\\n' '${mainHead}' ;;
+  'rev-parse --verify --quiet refs/tags/v${version}^{commit}') printf '%s\\n' "\${SYNTHETIC_LOCAL_TAG:-${SHA}}" ;;
   *) exit 1 ;;
 esac
 `,
@@ -311,6 +312,14 @@ it("TestBR453_v1_exact_changelog_notes", async () => {
 });
 
 it("TestBR453_v1_invalid_notes_fail_closed", async () => {
+  failure(
+    await run(process.execPath, [SCRIPT, "notes"], {
+      cwd: temporary("release-invalid-version-no-changelog-"),
+      env: { ...gitEnv(), RELEASE_VERSION: "01.1.1" },
+    }),
+    "unsupported release version",
+    2,
+  );
   const repo = checkout();
   const cases: [string | Buffer, string][] = [
     ["", "missing"],
@@ -845,10 +854,9 @@ it("TestBR459_v1_endpoint_and_token_isolation", async () => {
 });
 
 it("TestBR458_v1_recovery_guide_content", () => {
-  const guide = readFileSync("docs/publishing.md", "utf8").replace(
-    /\s+/gu,
-    " ",
-  );
+  const source = readFileSync("docs/publishing.md", "utf8");
+  expect(source).toMatch(/^5\. If a Release/gmu);
+  const guide = source.replace(/\s+/gu, " ");
   for (const phrase of [
     "release-github recovery blocked: publication evidence incomplete",
     "release-github recovery blocked: owner go required",
@@ -937,7 +945,10 @@ async function expectLifecycleOutcome(
       });
       expect(rerun.status, rerun.stdout + rerun.stderr).toBe(0);
     }
-    expect(state.posts.length).toBeLessThanOrEqual(1);
+    if (scenario === "retry unavailable") {
+      expect(state.posts).toHaveLength(2);
+      expect(state.release?.tag_name).toBe(`v${repo.version}`);
+    } else expect(state.posts.length).toBeLessThanOrEqual(1);
   }
 }
 
@@ -968,10 +979,11 @@ it.each(
       .map((m) => m[1]!)
       .find((b) => b.includes('GITHUB_TOKEN="$RELEASE_READ_TOKEN"'))!;
     expect(block).toBeDefined();
-    const repo = checkout(version);
+    const repo = checkout(version, scenario === "main advanced" ? OTHER : SHA);
     const { state, url } = await forge();
     const journal = join(repo.root, "journal");
     const transport = join(repo.root, "transport.mjs");
+    const npmDocument = join(repo.root, "npm-document.json");
     configureLifecycle(state, version, scenario);
     const tarball = Buffer.from("SYNTHETIC-VERIFIED-TARBALL");
     const index = JSON.stringify({
@@ -1009,17 +1021,38 @@ it.each(
       },
     };
     if (scenario === "changed defaults") doc["dist-tags"].latest = "9.0.0";
+    if (scenario === "npm accepted despite failure") {
+      // The bounded publisher commits registry state before reporting failure.
+      const npm = await run(
+        process.execPath,
+        [
+          "-e",
+          'require("node:fs").writeFileSync(process.argv[1], process.argv[2]); process.exit(1);',
+          npmDocument,
+          JSON.stringify(doc),
+        ],
+        { cwd: repo.root, env: gitEnv() },
+      );
+      expect(npm.status).toBe(1);
+      expect(
+        (
+          JSON.parse(readFileSync(npmDocument, "utf8")) as {
+            versions: Record<string, unknown>;
+          }
+        ).versions[version],
+      ).toEqual(doc.versions[version]);
+    } else writeFileSync(npmDocument, JSON.stringify(doc));
     // Harness-only default-origin routing: no product variable or Make forwarding.
     writeFileSync(
       transport,
       `
-import { appendFileSync } from "node:fs";
+import { appendFileSync, readFileSync } from "node:fs";
 import timers from "node:timers/promises";
 import { syncBuiltinESMExports } from "node:module";
 timers.setTimeout = async () => {};
 syncBuiltinESMExports();
 const realFetch = globalThis.fetch;
-const doc = ${JSON.stringify(doc)};
+const doc = JSON.parse(readFileSync(${JSON.stringify(npmDocument)}, "utf8"));
 globalThis.fetch = async (input, options = {}) => {
   const value = String(input);
   const token = options.headers?.authorization;
@@ -1098,6 +1131,30 @@ process.exit(result.status ?? 1);
       RELEASE_NPM_REGISTRY_URL: "SYNTHETIC-STALE-NPM",
       RELEASE_GHCR_URL: "SYNTHETIC-STALE-GHCR",
     };
+    if (scenario === "main advanced") {
+      const main = await run(
+        join(repo.bin, "git"),
+        ["rev-parse", "refs/heads/main"],
+        { cwd: repo.root, env },
+      );
+      expect(main.status).toBe(0);
+      expect(main.stdout.trim()).toBe(OTHER);
+      expect(env.RELEASE_SHA).toBe(SHA);
+      expect(env.RELEASE_SHA).not.toBe(main.stdout.trim());
+    }
+    if (scenario === "retry unavailable") {
+      state.postStatus = 500;
+      state.commit = false;
+      failure(
+        await invoke("publish", repo, { RELEASE_GITHUB_API_URL: url }),
+        "GitHub Release creation unconfirmed",
+      );
+      expect(state.posts).toHaveLength(1);
+      expect(state.release).toBeUndefined();
+      state.postStatus = 201;
+      state.commit = true;
+      // No job rerun: proceed directly to the guide's Release-only recovery.
+    }
     // Publication outcomes are already established, so the guide block must
     // never schedule setup, pack, npm, image or absence preflight.
     const result = await run("/bin/sh", ["-c", block], { cwd: repo.root, env });
@@ -1111,6 +1168,16 @@ process.exit(result.status ?? 1);
       repo,
       env,
     );
+    if (scenario === "main advanced") {
+      expect(state.release?.tag_name).toBe(`v${version}`);
+      expect(state.remote).toBe(SHA);
+      expect(state.posts).toHaveLength(1);
+      const calls = readFileSync(repo.log, "utf8").split("\n");
+      expect(calls).toContain("rev-parse HEAD");
+      expect(calls).toContain(
+        `rev-parse --verify --quiet refs/tags/v${version}^{commit}`,
+      );
+    }
     expect(trace.filter((line) => !line.endsWith(" request"))).toEqual(
       trace.includes("publish") ? ["verify", "publish"] : ["verify"],
     );
