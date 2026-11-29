@@ -57,7 +57,13 @@ function inputs(workflow: Workflow): Record<string, Json> {
   return (workflow.on.workflow_dispatch as { inputs: Record<string, Json> })
     .inputs;
 }
-const JOBS = ["verify", "publish-image", "publish-npm", "read-back"];
+const JOBS = [
+  "verify",
+  "publish-image",
+  "publish-npm",
+  "read-back",
+  "publish-release",
+];
 const PUBLISHING = ["verify", "publish-image", "publish-npm"];
 const PIN = "11bd71901bbe5b1630ceea73d27597364c9af683";
 
@@ -147,7 +153,7 @@ describe("F-024 AC-03 AC-04 release workflow policy", () => {
       };
     },
     ...Object.fromEntries(
-      JOBS.map((name) => [
+      JOBS.filter((name) => name !== "publish-release").map((name) => [
         `contents write on ${name}`,
         (w: Workflow) => {
           job(w, name).permissions.contents = "write";
@@ -857,4 +863,152 @@ it("BR-354 v3 lifecycle guide (AC-37 AC-48)", () => {
     (m) => m[1],
   );
   expect(preconditions).toEqual(["P-0", "P-1", "P-4", "P-2", "P-5", "P-3"]);
+});
+
+// F-056 v1: retain F-024 controls and version only the five frozen deltas.
+it("TestBR452_v1_workflow_order_and_permissions", () => {
+  const w = real();
+  expect(Object.keys(w.jobs)).toEqual([
+    "verify",
+    "publish-image",
+    "publish-npm",
+    "read-back",
+    "publish-release",
+  ]);
+  const final = job(w, "publish-release");
+  expect(final.needs).toEqual([
+    "verify",
+    "publish-image",
+    "publish-npm",
+    "read-back",
+  ]);
+  expect(final.if).toBe(job(w, "publish-npm").if);
+  expect(String(final.if)).not.toMatch(
+    /always\(|success\(|failure\(|cancelled\(/u,
+  );
+  expect(final.permissions).toEqual({ contents: "write" });
+  expect(final.environment).toBeUndefined();
+  expect(final.outputs).toBeUndefined();
+  expect(job(w, "verify").steps[2]).toEqual({
+    run: "make release-notes",
+    env: { RELEASE_VERSION: "${{ inputs.version }}" },
+  });
+});
+
+it("TestBR355_v2_BR356_v3_BR357_v3_BR358_v3_closed_workflow", () => {
+  validateReleaseWorkflow(readFileSync(PATH, "utf8"));
+  const mutations: ((w: Workflow) => void)[] = [
+    (w) => {
+      job(w, "publish-release").needs = [
+        "verify",
+        "publish-image",
+        "publish-npm",
+      ];
+    },
+    (w) => {
+      job(w, "publish-release").if = "always()";
+    },
+    (w) => {
+      job(w, "publish-release")["continue-on-error"] = true;
+    },
+    (w) => {
+      job(w, "publish-release").permissions.packages = "write";
+    },
+    (w) => {
+      job(w, "publish-release").permissions["id-token"] = "write";
+    },
+    (w) => {
+      job(w, "verify").permissions.contents = "write";
+    },
+    (w) => {
+      job(w, "verify").steps.splice(2, 1);
+    },
+    (w) => {
+      step(w, "verify", "make release-notes").env!.GITHUB_TOKEN =
+        "${{ github.token }}";
+    },
+    (w) => {
+      checkoutOf(w, "publish-release").with!.ref = "${{ inputs.sha }}";
+    },
+    (w) => {
+      checkoutOf(w, "publish-release").with!["persist-credentials"] = true;
+    },
+    (w) => {
+      step(w, "publish-release", "make release-github").env!.GITHUB_TOKEN =
+        "${{ secrets.PAT }}";
+    },
+    (w) => {
+      delete step(w, "publish-release", "make release-github").env!.RELEASE_SHA;
+    },
+  ];
+  for (const mutate of mutations) {
+    const w = real();
+    mutate(w);
+    expect(() => {
+      validateReleaseWorkflow(JSON.stringify(w));
+    }).toThrow();
+  }
+  for (const dependency of [
+    "verify",
+    "publish-image",
+    "publish-npm",
+    "read-back",
+  ]) {
+    const w = real();
+    job(w, "publish-release").needs = job(w, "publish-release").needs!.filter(
+      (n) => n !== dependency,
+    );
+    expect(() => {
+      validateReleaseWorkflow(JSON.stringify(w));
+    }).toThrow();
+  }
+});
+
+it("TestBR459_v1_make_targets_and_closed_forwarding", () => {
+  const make = readFileSync("Makefile", "utf8");
+  for (const [target, mode, names] of [
+    ["release-notes", "notes", ["RELEASE_VERSION"]],
+    [
+      "release-github",
+      "publish",
+      [
+        "GITHUB_ACTIONS",
+        "GITHUB_SHA",
+        "GITHUB_TOKEN",
+        "RELEASE_VERSION",
+        "RELEASE_SHA",
+        "RELEASE_DRY_RUN",
+        "RELEASE_GITHUB_API_URL",
+      ],
+    ],
+  ] as const) {
+    const rule = rules(make).find((r) => r.target === target)!;
+    const forwarded = names.map((n) => ` -e ${n}`).join("");
+    expect(rule.recipe).toEqual([
+      `$(COMPOSE) run --rm -T${forwarded} dev node scripts/release-github.ts ${mode}`,
+    ]);
+    expect(make).toContain(`${target}: _require-container-config`);
+    expect(make).toContain(`make ${target}`);
+  }
+  expect(make).not.toMatch(/-e NODE_OPTIONS|-e SYNTHETIC_/u);
+});
+
+it("TestBR354_v4_automatic_release_guide", () => {
+  const raw = readFileSync("docs/publishing.md", "utf8");
+  const text = prose(raw);
+  for (const phrase of [
+    "publish-release",
+    "make release-notes",
+    "make release-github",
+    "contents: write",
+    "read-back",
+    "125,000",
+    "tag protection",
+    "original run",
+    "Latest",
+    "Pre-release",
+  ])
+    expect(text).toContain(phrase);
+  expect(raw).not.toContain("gh release create");
+  expect(text).not.toContain("it creates no GitHub Release");
 });

@@ -9,7 +9,7 @@ COMPOSE = "$(DOCKER)" compose
 	kdrive-write-acceptance kdrive-upload-acceptance \
 	image-binfmt image image-smoke \
 	audit install-check ci-changes privacy-scan runner-probe runner-reset-mark runner-reset-check \
-	release-check release-setup release-npm release-image release-verify \
+	release-check release-setup release-npm release-image release-verify release-notes release-github \
 	_require-container-config _require-config _require-setup
 
 help:
@@ -47,6 +47,8 @@ help:
 		'  make release-setup   Build dev and install locked dependencies without install scripts' \
 		'  make release-npm     Check the packed tarball, then the npm release step (release.yml)' \
 		'  make release-image   Build both release image platforms; real runs only in release.yml' \
+		'  make release-notes   Validate and extract the release CHANGELOG notes' \
+		'  make release-github  Create or reconcile the final GitHub Release' \
 		'  make release-verify  Read back the released npm version and image (release.yml)' \
 		'  make help          Show this help without Docker or network access'; }
 
@@ -283,3 +285,10 @@ release-image:
 
 release-verify: _require-container-config
 	$(COMPOSE) run --rm -T -e GITHUB_ACTIONS -e GITHUB_TOKEN -e RELEASE_VERSION -e RELEASE_SHA -e RELEASE_DRY_RUN -e RELEASE_TARBALL_SHA256 -e RELEASE_IMAGE_DIGEST -e RELEASE_GITHUB_API_URL -e RELEASE_NPM_REGISTRY_URL -e RELEASE_GHCR_URL dev node scripts/release.ts verify
+
+# F-056 BR-459: independent, built-ins-only final Release entry points.
+release-notes: _require-container-config
+	$(COMPOSE) run --rm -T -e RELEASE_VERSION dev node scripts/release-github.ts notes
+
+release-github: _require-container-config
+	$(COMPOSE) run --rm -T -e GITHUB_ACTIONS -e GITHUB_SHA -e GITHUB_TOKEN -e RELEASE_VERSION -e RELEASE_SHA -e RELEASE_DRY_RUN -e RELEASE_GITHUB_API_URL dev node scripts/release-github.ts publish

@@ -71,6 +71,7 @@ export const EXPECTED_RELEASE_WORKFLOW = {
       steps: [
         checkout,
         releaseCheck("verify"),
+        make("release-notes", { RELEASE_VERSION: VERSION }),
         make("release-setup"),
         make("pack"),
         {
@@ -166,6 +167,22 @@ export const EXPECTED_RELEASE_WORKFLOW = {
           GITHUB_TOKEN: TOKEN,
           RELEASE_TARBALL_SHA256: DIGEST,
           RELEASE_IMAGE_DIGEST: IMAGE_DIGEST,
+        }),
+      ],
+    },
+    "publish-release": {
+      "runs-on": "ubuntu-24.04",
+      "timeout-minutes": 60,
+      if: PUBLISH_GUARD,
+      needs: ["verify", "publish-image", "publish-npm", "read-back"],
+      permissions: { contents: "write" },
+      steps: [
+        checkout,
+        make("release-github", {
+          RELEASE_VERSION: VERSION,
+          RELEASE_SHA: SHA,
+          RELEASE_DRY_RUN: DRY_RUN,
+          GITHUB_TOKEN: TOKEN,
         }),
       ],
     },

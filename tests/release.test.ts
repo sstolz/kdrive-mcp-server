@@ -5318,6 +5318,7 @@ function lifecycleFiles(): Record<string, string> {
     "Dockerfile.dev",
     "scripts/release.ts",
     "scripts/release-image.sh",
+    "scripts/release-github.ts",
   ])
     files[path] = readFileSync(path, "utf8");
   return files;
@@ -5406,7 +5407,68 @@ it.each([
     const registry = new RecoveryRegistry();
     registry.put(PREVIOUS_INDEX, [prior, "latest"]);
     const route = releaseRoute(state);
-    const server = await double((r) => registry.route(r) ?? route(r));
+    // F-056 AC-12 continues the real publisher rehearsal through the final
+    // Release job. Detailed payload/reconciliation faults live in the named
+    // TestBR458_v1_release_lifecycle_rehearsal and forge protocol tests.
+    const finalRehearsal = [
+      "later stable",
+      "post-stable beta",
+      "uncertain npm acceptance",
+    ].includes(scenario);
+    const notesBody = "### Added\n\n- Synthetic lifecycle release.\n";
+    if (finalRehearsal)
+      writeFileSync(
+        join(repo.root, "CHANGELOG.md"),
+        `## [${candidate}] - 2026-11-29\n${notesBody}`,
+      );
+    let releaseCreated = false;
+    let releasePosts = 0;
+    const releaseObject = () => ({
+      id: 77,
+      tag_name: `v${candidate}`,
+      name: `v${candidate}`,
+      body: notesBody,
+      draft: false,
+      prerelease: beta,
+    });
+    const forgeRoute = (r: { method: string; url: string }) => {
+      const base = "/repos/sstolz/kdrive-mcp-server";
+      if (r.url === `${base}/git/ref/tags/v${candidate}`)
+        return {
+          status: 200,
+          body: { object: { type: "commit", sha: repo.sha } },
+        };
+      if (r.url.startsWith(`${base}/releases?`))
+        return { status: 200, body: [] };
+      if (r.url === `${base}/releases` && r.method === "POST") {
+        releasePosts++;
+        releaseCreated = true;
+        return { status: 201, body: releaseObject() };
+      }
+      if (r.url === `${base}/releases/tags/v${candidate}`)
+        return releaseCreated
+          ? { status: 200, body: releaseObject() }
+          : { status: 404 };
+      if (r.url === `${base}/releases/latest`)
+        return {
+          status: 200,
+          body:
+            releaseCreated && !beta
+              ? releaseObject()
+              : {
+                  id: 76,
+                  tag_name: `v${prior}`,
+                  name: null,
+                  body: null,
+                  draft: false,
+                  prerelease: false,
+                },
+        };
+      return undefined;
+    };
+    const server = await double(
+      (r) => forgeRoute(r) ?? registry.route(r) ?? route(r),
+    );
     doubles.push(server);
     const fake = fakeBin();
     const root = temporary("lifecycle-rehearsal-");
@@ -5509,6 +5571,10 @@ it.each([
         RELEASE_PHASE: "verify",
         RELEASE_DRY_RUN: String(dry),
       });
+      if (finalRehearsal) {
+        await ok("release-notes");
+        expect(releasePosts).toBe(0);
+      }
       await ok("release-setup");
       await ok("pack");
       await ok("release-npm", { RELEASE_DRY_RUN: "true" });
@@ -5771,6 +5837,23 @@ it.each([
         RELEASE_TARBALL_SHA256: tarballDigest,
       });
       expect(failed(verified.stdout, "release-verify")).toEqual([]);
+      if (finalRehearsal) {
+        journal.push("read-back succeeded");
+        expect(releasePosts).toBe(0);
+        const final = await ok("release-github");
+        expect(final.stdout).toContain("release-github: created\n");
+        journal.push("Release confirmed");
+        expect((await ok("release-github")).stdout).toContain(
+          "release-github: already matches\n",
+        );
+        expect(releasePosts).toBe(1);
+        expect(journal.indexOf("npm accepted")).toBeLessThan(
+          journal.indexOf("read-back succeeded"),
+        );
+        expect(journal.indexOf("read-back succeeded")).toBeLessThan(
+          journal.indexOf("Release confirmed"),
+        );
+      }
       expect(npmCalls(fake.npmLog)).toHaveLength(publishedCount);
       // AC-44 (F-024 v4 lines 690–694) requires one prior reconciliation copy.
       expect(

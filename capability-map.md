@@ -831,3 +831,21 @@ qualification or implemented access policy. Acceptance establishes only the
 local configuration and synthetic injected-preflight scope described above;
 no release is established. BR-016 supersedes the original diagnostic invocation
 [BR-001 v1](business-rules/BR-001.md), whose statement remains historical.
+
+## Automatic GitHub Release (provisional, pending acceptance)
+
+[F-056 v1](features/F-056-github-release.md) (#101): validate exact dated
+CHANGELOG notes before publication, then create or reconcile the public Release
+only after successful npm, GHCR and read-back jobs. Stable becomes Latest;
+beta preserves Latest. Existing conflicts and uncertain writes fail safely;
+owner-only Release recovery preserves completed registry publications.
+Pending actual-main acceptance evidence in #101; no live publication is claimed.
+
+Rules: [BR-452 v1](business-rules/BR-452.md),
+[BR-453 v1](business-rules/BR-453.md), [BR-454 v1](business-rules/BR-454.md),
+[BR-455 v1](business-rules/BR-455.md), [BR-456 v1](business-rules/BR-456.md),
+[BR-457 v1](business-rules/BR-457.md), [BR-458 v1](business-rules/BR-458.md),
+[BR-459 v1](business-rules/BR-459.md); pending deltas
+[BR-354 v4](business-rules/BR-354.md), [BR-355 v2](business-rules/BR-355.md),
+[BR-356 v3](business-rules/BR-356.md), [BR-357 v3](business-rules/BR-357.md),
+[BR-358 v3](business-rules/BR-358.md).
