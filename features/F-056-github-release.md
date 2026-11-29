@@ -2,7 +2,7 @@
 id: F-056
 title: Create the GitHub Release from the release workflow
 ticket: "#101"
-status: frozen
+status: done
 version: 1
 ---
 
@@ -713,3 +713,11 @@ decision-pass corrections do not freeze it or claim checks have run.
 | 101-spec-decision-2-fable-7 | minor | retained | BR-454 adds AC-07, BR-455 adds AC-05 and BR-457 drops AC-07, aligning both directions. |
 | 101-spec-decision-2-fable-8 | minor | retained | Stress-test records both review-3 findings and all eight decision-2 findings; total corrected to 26. |
 | 101-spec-review-4-opus-1 | minor | retained | Forge protocol create sequence reads Latest only when the post-attempt by-tag GET finds the Release; absence is unconfirmed, as on the reconcile path. |
+
+### Acceptance — 2026-11-29
+
+F-056 v1 is done. AC-01–AC-12 hold on actual main `66a8b26`;
+CI on main succeeded ([#101 acceptance](https://github.com/sstolz/kdrive-mcp-server/issues/101#issuecomment-7250224505)).
+BR-452–BR-459 v1, BR-354 v4, BR-355 v2 and BR-356/BR-357/BR-358 v3
+are active; previous accepted versions remain superseded history.
+Acceptance evidence remains in #101. No live publication is claimed.

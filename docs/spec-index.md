@@ -94,7 +94,7 @@ override the current Docker-only development contract.
 | F-053 | #73       | `features/F-053-http-lifecycle-hardening.md`            | Done v2 (v1 in history), accepted on main 4492616 (2026-11-25); BR-443–BR-446 v1, BR-164/166 v2 and BR-167/169 v4 active                                                                                                                                                                                                                                 |
 | F-054 | #139      | `features/F-054-process-stdio-lifecycle.md`             | Done v2 (v1 in history), accepted on main 23174da (2026-11-26); BR-447/448 v1, BR-069/254 v3 and BR-210/262 v2 active                                                                                                                                                                                                                                    |
 | F-055 | #74       | `features/F-055-content-bounds-hardening.md`            | Done v1, accepted on main 8161e4e (2026-11-28); BR-449–BR-451 v1 and BR-109/424 v2 active                                                                                                                                                                                                                                                                |
-| F-056 | #101      | `features/F-056-github-release.md`                      | Draft v1; BR-452–BR-459 v1 proposed; BR-354 v4, BR-355 v2 and BR-356/357/358 v3 proposed; no freeze or acceptance                                                                                                                                                                                                                                        |
+| F-056 | #101      | `features/F-056-github-release.md`                      | Done v1, accepted on main 66a8b26 (2026-11-29); BR-452–BR-459 v1, BR-354 v4, BR-355 v2 and BR-356/357/358 v3 active                                                                                                                                                                                                                                      |
 
 Version history: [v1 immutable snapshot](../features/history/F-001-v1.md),
 [v2 immutable snapshot](../features/history/F-001-v2.md),
@@ -358,8 +358,9 @@ Next free IDs after F-055 were **F-056, BR-452, ADR-013**.
 #101 allocates [F-056 v1](../features/F-056-github-release.md) and
 BR-452–BR-459 v1 for automatic GitHub Release publication after npm, GHCR
 and read-back, canonical CHANGELOG notes, stable/beta flags and safe recovery.
-It proposes BR-354 v4, BR-355 v2 and BR-356/357/358 v3 for the guide and
+It versions BR-354 to v4, BR-355 to v2 and BR-356/357/358 to v3 for the guide and
 closed workflow extension; existing job permissions and F-024 v4 registry
-behavior stay intact. F-056 v1 is draft, with no freeze or acceptance.
-No BR record or ADR is created in this authoring phase.
+behavior stay intact. F-056 v1 is done, accepted on main `66a8b26`
+on 2026-11-29 ([#101 acceptance](https://github.com/sstolz/kdrive-mcp-server/issues/101#issuecomment-7250224505)); all thirteen rule versions are active.
+Previous accepted versions remain superseded history. No ADR is allocated.
 Next free IDs: **F-057, BR-460, ADR-013** (recheck on main before freeze/PR).

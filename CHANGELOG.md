@@ -6,7 +6,7 @@ User-facing changes follow Keep a Changelog and Semantic Versioning.
 
 ### Added
 
-- #101 / F-056 v1 (pending acceptance): validate canonical CHANGELOG notes
+- #101 / F-056 v1 (accepted 2026-11-29 on main `66a8b26`; [#101 acceptance](https://github.com/sstolz/kdrive-mcp-server/issues/101#issuecomment-7250224505)): validate canonical CHANGELOG notes
   offline and automatically create or reconcile the GitHub Release after npm,
   GHCR and read-back succeed, with bounded uncertain-write reconciliation and
   owner-only Release recovery.
