@@ -12,3 +12,7 @@ docs/api-notes.md
 docs/spec-review.md
 AGENTS.md
 runs/
+
+# F-056 notes extraction fixtures pin literal Markdown and whitespace bytes.
+tests/fixtures/release/github-release/notes.md
+tests/fixtures/release/github-release/notes.expected.md

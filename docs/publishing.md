@@ -72,6 +72,7 @@ image index digest is
 
 1. `verify`, without write permission: `make release-check` (inputs, commit,
    tag, `main`, CI evidence, registries, `release` environment protection),
+   `make release-notes` (offline CHANGELOG validation), then
    `make release-setup` (`npm ci --ignore-scripts`), `make pack`,
    `make release-npm` as an npm dry run, and `make release-image` as a build
    of both platforms without push. It uploads the tarball and passes its
@@ -84,6 +85,12 @@ image index digest is
 4. `read-back`: reads the npm package and the image back, checks provenance,
    the tarball digest, both platforms and anonymous pulls, and prints the
    image digest.
+5. `publish-release`: after all four prerequisite jobs succeed,
+   `make release-github` creates or reconciles the public GitHub Release.
+   Only this job receives `contents: write`, with no package, Actions or OIDC
+   permission and no third environment approval. Its job-scoped Actions token
+   reaches only that step. A failed, cancelled or skipped prerequisite prevents
+   it from running.
 
 With `dry_run=true` only `verify` runs. The release is dispatched from `main`
 while the release commit is `main`'s HEAD (otherwise BR-361 refuses it because
@@ -94,22 +101,46 @@ dispatch. Agents never dispatch with `dry_run=false` and never approve a
 
 ### GitHub Release
 
-The release workflow publishes only to npm and GHCR; it creates no GitHub
-Release. Once a `dry_run=false` run has succeeded, read-back included, create
-the GitHub Release on the existing tag `v<version>`, titled `v<version>`, with
-that version's `CHANGELOG.md` section as notes. Never create it before
-read-back passes. The owner creates it, or an agent does on the owner's go for
-that version, and the release ticket records it.
+The final automatic `publish-release` job runs only after successful npm,
+GHCR and `read-back` publication in a non-dry-run workflow. The existing
+exact-version, exact-SHA owner go and both publisher approvals authorize this
+final step. A Release failure fails the workflow but preserves registry
+publications; published artifacts alone do not mean workflow completion.
 
-```sh
-# Notes: the CHANGELOG.md section of <version>, without its heading.
-gh release create v<version> --verify-tag --title v<version> --notes-file <notes> --latest
-# Beta instead: --prerelease --latest=false
-gh release list --limit 3
-```
+`make release-notes` validates the single dated CHANGELOG section early in
+`verify`, before either publisher. `make release-github` extracts the same
+notes at the original SHA and creates the existing tag's Release, titled
+`v<version>`. Notes preserve Markdown and fenced examples, remove out-of-fence
+single-line reference definitions and outer blank lines, normalize CRLF, and
+end in one LF. Missing, duplicated, malformed, empty or invalid UTF-8 sections
+fail closed. The limit is 125,000 Unicode code points including the terminal
+LF. Nothing falls back to Unreleased or generated notes.
 
-`gh release list` must show the stable release as `Latest`, or the beta as
-`Pre-release`.
+A stable Release is public, non-draft, not a prerelease, and becomes `Latest`.
+A beta is `Pre-release`, non-draft, with Latest unchanged (including absence).
+A new stable is allowed only if Latest is absent or names a supported stable
+version of strictly lower SemVer precedence. Existing matching Releases are
+verified read-only; conflicting notes, title, flags or Latest state stop
+without editing. A bounded list scan rejects matching drafts and fails closed
+if ten pages of 100 entries cannot establish completeness.
+
+The local checkout and local/remote peeled tag must match the original SHA.
+The remote tag is checked immediately before and after the single POST
+attempt, including timeout or disconnect. Preserve P-5 tag protection:
+GitHub has no atomic tag-SHA compare-and-create operation. This workflow
+never creates, moves or deletes a tag, and never supplies `target_commitish`.
+Uncertain creation gets one read-only reconciliation; a retry never blindly
+repeats the write. Confirmation checks Release content and observable Latest
+before reporting `created` or `already matches`.
+
+No PAT, environment secret or persistent credential is added to the workflow.
+Record the final job result and confirmed Release/Latest state in the release
+ticket before claiming complete workflow success. At the first real automated
+release, the orchestrator checks the documented by-tag published-only and
+list-draft visibility premises read-only using the job token, recording limits
+of that evidence. Recovery-token draft visibility remains unconfirmed until a
+real recovery run. Offline acceptance neither creates a live Release nor
+qualifies those live premises.
 
 ### Owner preconditions
 
@@ -668,3 +699,77 @@ try {
 done
 printf 'recovery: GHCR latest restored %s\n' "$previous_digest"
 ```
+
+## GitHub Release-only recovery (F-056 v1)
+
+The guide distinguishes registry publication from workflow completion: npm
+and GHCR can be published while the workflow is failed and the Release is
+absent. A Release error makes the workflow fail; it never retracts artifacts.
+
+1. If either registry publication is missing or uncertain, create no Release.
+   Follow the existing registry lifecycle's classification and owner-only recovery, preserving its
+   npm no-republish rule, original artifacts, approvals and cleanup limits.
+   A GitHub Release cannot compensate for an incomplete registry publication.
+2. If both publish jobs succeeded but read-back failed, keep the Release
+   absent. Retry only read-back under the existing procedure. Schedule or
+   recover the Release only after read-back success; do not assume a skipped
+   dependent job is individually rerunnable on GitHub.
+3. If all prerequisite jobs succeeded and `publish-release` failed, the owner
+   reruns only that failed job in the original run when available. It checks
+   the original checkout/tag/notes and reconciles the existing Release. It
+   never reruns publishers or preflight that requires npm absence. Main may
+   have advanced; use the original run's SHA, not the new main HEAD.
+   A post-create Latest-state failure can reflect delayed Latest visibility;
+   once it converges, this read-only rerun returns `already matches`.
+   If the Release is absent, a stable retry creates it only when Latest is
+   absent or a supported stable tag of strictly lower precedence. A newer,
+   equal-version on another ID, beta or unsupported Latest blocks the retry
+   with the Latest-state diagnostic and zero POSTs; stop for owner diagnosis.
+4. If that retry is unavailable, the Release job was never reached, or npm
+   accepted despite a failed publish command, the owner first reconciles both
+   artifacts read-only. Require the original exact-pair go/dry-run/approval
+   evidence, original verified tarball hash and stable image digest, the
+   unchanged original tag, and a checkout of that SHA. Unknown outcomes or
+   missing evidence block recovery. Obtain an explicit owner go for this
+   Release-only operation. Provision two credentials outside the repository:
+   the existing authorized read credential for `make release-verify`, then a
+   separate token limited to this repository with Contents write only, a
+   short expiry and revocation after use for `make release-github`. This choice
+   does not assume that fine-grained tokens support Packages; that fact is
+   unverified. Supply them privately as `RELEASE_READ_TOKEN` and
+   `RELEASE_CONTENTS_WRITE_TOKEN`, without printing or recording their values.
+   Run the following
+   guide block with the original
+   `RELEASE_VERSION`, `RELEASE_SHA`, `RELEASE_TARBALL_SHA256`,
+   `RELEASE_IMAGE_DIGEST` and `RELEASE_DRY_RUN=false` exported:
+
+The owner checks that no project `.env` file defines `RELEASE_GITHUB_API_URL`, `RELEASE_NPM_REGISTRY_URL` or `RELEASE_GHCR_URL`, because `unset` only clears the shell.
+
+```sh
+unset RELEASE_GITHUB_API_URL RELEASE_NPM_REGISTRY_URL RELEASE_GHCR_URL
+GITHUB_TOKEN="$RELEASE_READ_TOKEN" make release-verify &&
+  GITHUB_TOKEN="$RELEASE_CONTENTS_WRITE_TOKEN" make release-github
+```
+
+Run the unmodified F-024 read-back with all its current default, provenance,
+tarball and platform checks. If later releases changed defaults such that
+it refuses, stop for owner diagnosis; add no historical-read-back bypass.
+No Release write follows failed verification. The same script performs
+Release comparison/create; this procedure adds no workflow dispatch input
+or automated approval flag. Agents do not perform these live operations.
+
+5. If a Release already exists with different notes/flags, stop without a
+   change. The owner diagnoses it and separately authorizes any manual repair;
+   this feature never edits it automatically. Do not delete or republish npm,
+   replace image tags or move the Git tag to fix a Release discrepancy.
+
+The guide labels missing/uncertain recovery prerequisites exactly
+as `release-github recovery blocked: publication evidence incomplete` and a
+missing Release-only go as `release-github recovery blocked: owner go required`.
+These are exact guide text for the recovery branches, not lines emitted by
+product code or script approval modes; AC-11 verifies their presence in the
+guide, while AC-12 verifies executable behavior.
+Other failures retain the fixed script/read-back diagnostics. Record ordered,
+sanitized recovery evidence in the release ticket. Recovery guide content is
+checked under AC-11; executable branches and the block must first run end to
+end against doubles under AC-12 in the feature PR.

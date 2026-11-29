@@ -6,6 +6,11 @@ User-facing changes follow Keep a Changelog and Semantic Versioning.
 
 ### Added
 
+- #101 / F-056 v1 (pending acceptance): validate canonical CHANGELOG notes
+  offline and automatically create or reconcile the GitHub Release after npm,
+  GHCR and read-back succeed, with bounded uncertain-write reconciliation and
+  owner-only Release recovery.
+
 - #75 / F-050 v1 (pending acceptance): `kdrive_info` adds `size_bytes` and
   `modified_at`, always present and independently null when unknown. File
   sizes use validated byte counts; folders have null size. Modification times
