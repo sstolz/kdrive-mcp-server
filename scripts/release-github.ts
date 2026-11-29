@@ -132,6 +132,7 @@ function notes(version: string): string {
 function git(argv: string[]): string {
   // eslint-disable-next-line sonarjs/no-os-command-from-path -- Git is supplied by the repository's Docker toolchain, as for release.ts.
   const result = spawnSync("git", argv, {
+    env: { PATH: process.env.PATH },
     encoding: "utf8",
     timeout: TIMEOUT_MS,
     stdio: ["ignore", "pipe", "pipe"],
@@ -206,6 +207,8 @@ class Forge {
   }
   async remoteTag(tag: string, sha: string): Promise<void> {
     let answer = await this.request(`/git/ref/tags/${tag}`);
+    if (!isRecord(answer.value) || answer.value.ref !== `refs/tags/${tag}`)
+      fail("remote release tag missing or on another commit");
     const seen = new Set<string>();
     let count = 0;
     while (answer.status === 200 && isRecord(answer.value)) {

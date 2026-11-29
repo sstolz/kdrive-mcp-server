@@ -5436,7 +5436,10 @@ it.each([
       if (r.url === `${base}/git/ref/tags/v${candidate}`)
         return {
           status: 200,
-          body: { object: { type: "commit", sha: repo.sha } },
+          body: {
+            ref: `refs/tags/v${candidate}`,
+            object: { type: "commit", sha: repo.sha },
+          },
         };
       if (r.url.startsWith(`${base}/releases?`))
         return { status: 200, body: [] };

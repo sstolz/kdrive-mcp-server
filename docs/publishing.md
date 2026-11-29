@@ -743,6 +743,8 @@ absent. A Release error makes the workflow fail; it never retracts artifacts.
    `RELEASE_VERSION`, `RELEASE_SHA`, `RELEASE_TARBALL_SHA256`,
    `RELEASE_IMAGE_DIGEST` and `RELEASE_DRY_RUN=false` exported:
 
+The owner checks that no project `.env` file defines `RELEASE_GITHUB_API_URL`, `RELEASE_NPM_REGISTRY_URL` or `RELEASE_GHCR_URL`, because `unset` only clears the shell.
+
 ```sh
 unset RELEASE_GITHUB_API_URL RELEASE_NPM_REGISTRY_URL RELEASE_GHCR_URL
 GITHUB_TOKEN="$RELEASE_READ_TOKEN" make release-verify &&

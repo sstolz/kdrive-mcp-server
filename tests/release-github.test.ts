@@ -88,10 +88,11 @@ function postReply(
     body: state.malformedPost ? {} : (state.release ?? object()),
   };
 }
-function remoteTagReply(state: Forge) {
+function remoteTagReply(state: Forge, path: string) {
   if (state.moveBeforePost && state.seen.some((s) => s.includes("/latest")))
     state.remote = OTHER;
   return {
+    ref: `refs/tags/${path.split("/").at(-1)!}`,
     object: {
       type: state.tagObjects[state.remote] ? "tag" : "commit",
       sha: state.remote,
@@ -102,7 +103,7 @@ function getReply(state: Forge, path: string) {
   let status = 200;
   let body: unknown;
   if (path.includes("/git/ref/tags/")) {
-    body = remoteTagReply(state);
+    body = remoteTagReply(state, path);
   } else if (path.includes("/git/tags/")) {
     body = { object: state.tagObjects[path.split("/").at(-1)!] };
   } else if (path.includes("?per_page=")) {
@@ -209,18 +210,25 @@ async function forge() {
     throw new Error("double unavailable");
   return { state, url: `http://127.0.0.1:${address.port}` };
 }
-function checkout(version = "1.1.1", mainHead = SHA) {
+function checkout(
+  version = "1.1.1",
+  mainHead = SHA,
+  head = SHA,
+  localTag = SHA,
+) {
   const root = temporary("release-github-");
   const log = join(root, "git.log");
+  const envLog = join(root, "git-env.log");
   const bin = join(root, "bin");
   executable(
     join(bin, "git"),
     `#!/bin/sh
 printf '%s\\n' "$*" >> '${log}'
+env >> '${envLog}'
 case "$*" in
-  'rev-parse HEAD') printf '%s\\n' "\${SYNTHETIC_HEAD:-${SHA}}" ;;
+  'rev-parse HEAD') printf '%s\\n' '${head}' ;;
   'rev-parse refs/heads/main') printf '%s\\n' '${mainHead}' ;;
-  'rev-parse --verify --quiet refs/tags/v${version}^{commit}') printf '%s\\n' "\${SYNTHETIC_LOCAL_TAG:-${SHA}}" ;;
+  'rev-parse --verify --quiet refs/tags/v${version}^{commit}') printf '%s\\n' '${localTag}' ;;
   *) exit 1 ;;
 esac
 `,
@@ -229,7 +237,7 @@ esac
     join(root, "CHANGELOG.md"),
     `## [${version}] - 2026-11-29\n\n${BODY}`,
   );
-  return { root, bin, log, version };
+  return { root, bin, log, envLog, version };
 }
 function invoke(
   mode: string,
@@ -457,23 +465,30 @@ function configureTag(state: Forge, variant: string) {
   }
   if (variant === "absent")
     state.replies[`${BASE}/git/ref/tags/v1.1.1`] = { status: 404 };
+  if (variant === "wrong-ref")
+    state.replies[`${BASE}/git/ref/tags/v1.1.1`] = {
+      status: 200,
+      body: { ref: "refs/tags/v1.1.0", object: { type: "tag", sha: SHA } },
+    };
 }
 
 it("TestBR455_v1_existing_tag_and_sha_binding", async () => {
   const repo = checkout();
-  for (const [extra, reason] of [
-    [{ SYNTHETIC_HEAD: OTHER }, "checkout does not match release SHA"],
-    [
-      { GITHUB_ACTIONS: "true", GITHUB_SHA: OTHER },
-      "checkout does not match release SHA",
-    ],
-    [
-      { SYNTHETIC_LOCAL_TAG: OTHER },
-      "local release tag missing or on another commit",
-    ],
-  ] as [Record<string, string>, string][]) {
-    failure(await invoke("publish", repo, extra), reason);
-  }
+  failure(
+    await invoke("publish", checkout("1.1.1", SHA, OTHER)),
+    "checkout does not match release SHA",
+  );
+  failure(
+    await invoke("publish", repo, {
+      GITHUB_ACTIONS: "true",
+      GITHUB_SHA: OTHER,
+    }),
+    "checkout does not match release SHA",
+  );
+  failure(
+    await invoke("publish", checkout("1.1.1", SHA, SHA, OTHER)),
+    "local release tag missing or on another commit",
+  );
   for (const variant of [
     "lightweight",
     "annotated",
@@ -481,6 +496,7 @@ it("TestBR455_v1_existing_tag_and_sha_binding", async () => {
     "cycle",
     "bound",
     "wrong",
+    "wrong-ref",
     "move",
     "tree",
     "absent",
@@ -495,8 +511,14 @@ it("TestBR455_v1_existing_tag_and_sha_binding", async () => {
     else {
       failure(result, "remote release tag missing or on another commit");
       expect(state.posts).toEqual([]);
+      if (variant === "wrong-ref")
+        expect(state.seen).toEqual([`GET ${BASE}/git/ref/tags/v1.1.1`]);
     }
   }
+  const gitEnvironment = readFileSync(repo.envLog, "utf8");
+  expect(gitEnvironment).toContain("PATH=");
+  expect(gitEnvironment).not.toContain(TOKEN);
+  expect(gitEnvironment).not.toContain("GITHUB_TOKEN=");
 });
 
 it("TestBR455_v1_post_create_remote_tag_recheck", async () => {
@@ -615,7 +637,7 @@ it("TestBR456_v1_draft_release_scan_and_bound", async () => {
 });
 
 it.each(
-  ["disconnect", "malformed", "422", "403", "500", "normal"].flatMap(
+  ["disconnect", "malformed", "302", "422", "403", "500", "normal"].flatMap(
     (outcome) => [false, true].map((committed) => ({ outcome, committed })),
   ),
 )(
@@ -882,6 +904,7 @@ it("TestBR458_v1_recovery_guide_content", () => {
     "add no historical-read-back bypass",
     "zero POSTs",
     "unset RELEASE_GITHUB_API_URL RELEASE_NPM_REGISTRY_URL RELEASE_GHCR_URL",
+    "The owner checks that no project `.env` file defines `RELEASE_GITHUB_API_URL`, `RELEASE_NPM_REGISTRY_URL` or `RELEASE_GHCR_URL`, because `unset` only clears the shell.",
   ])
     expect(guide).toContain(phrase);
 });
