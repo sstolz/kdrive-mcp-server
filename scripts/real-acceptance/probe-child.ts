@@ -143,34 +143,42 @@ export function childProbes(
       !unsupported(version) && Array.isArray(version.data)
         ? "qualified"
         : "not qualified";
-    await probeTimestamp(childId);
     await probeShare(childId);
     await probeVersionDeletion(childId, version);
   }
   async function removeChildShare(childId: number) {
-    if (result.results.share === "qualified") {
-      const removal = await write(
-        setup,
-        provider,
-        operator,
-        journal,
-        "share-delete",
-        { id: childId },
-        undefined,
-        async () => {
-          const check = await call(setup, provider, operator, "share", "GET", {
-            id: childId,
-          });
-          if (
-            check.status !== 404 &&
-            object(good(check).data).enabled !== false
-          )
-            throw new Error("share removal contradiction");
-        },
-      );
-      if (removal.status === 429) throw new Error("cleanup not executed");
-    }
+    const intent = journal.entries
+      .filter((entry) => entry.route === "share" && entry.params.id === childId)
+      .at(-1);
+    if (!intent || intent.state === "intent") return;
+    // An acknowledged unsupported/rate-limited POST is definite non-execution.
+    if (intent.state === "ack" && result.results.share !== "qualified") return;
+    const existing = await call(setup, provider, operator, "share", "GET", {
+      id: childId,
+    });
+    if (existing.status === 404) return;
+    if (object(good(existing).data).enabled === false) return;
+    const removal = await write(
+      setup,
+      provider,
+      operator,
+      journal,
+      "share-delete",
+      { id: childId },
+      undefined,
+      async () => {
+        const check = await call(setup, provider, operator, "share", "GET", {
+          id: childId,
+        });
+        if (check.status !== 404 && object(good(check).data).enabled !== false)
+          throw new Error("share removal contradiction");
+      },
+    );
+    if (unsupported(removal) || removal.status === 429)
+      throw new Error("cleanup not executed");
   }
+
+  let disposed = false;
   async function disposeChild(childId: number) {
     result.results.trashPurge = "not qualified";
     const reply = await write(
@@ -198,6 +206,7 @@ export function childProbes(
     }
     if (reply.status === 429) throw new Error("cleanup not executed");
     result.results.trash = "qualified";
+    disposed = true;
     const purge = await write(
       setup,
       provider,
@@ -225,5 +234,11 @@ export function childProbes(
       ? "not qualified"
       : "qualified";
   }
-  return { probeChild, removeChildShare, disposeChild };
+  return {
+    probeChild,
+    probeTimestamp,
+    removeChildShare,
+    disposeChild,
+    isDisposed: () => disposed,
+  };
 }

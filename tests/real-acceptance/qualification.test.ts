@@ -84,15 +84,16 @@ it.each(candidates)(
     const result = await qualify(c.setup, c.provider, c.operator, c.journal);
     const expected = { ...qualifiedResults, [candidate]: "not qualified" };
     if (candidate === "versions") expected.versionDelete = "not qualified";
+    if (candidate === "timestamp") expected.anchor = "not qualified";
     if (candidate === "trash") expected.trashPurge = "not qualified";
     if (candidate === "anchor") {
       Object.assign(expected, {
         versions: "not run",
-        timestamp: "not run",
+        timestamp: "qualified",
         share: "not run",
-        versionDelete: "not run",
-        trash: "not run",
-        trashPurge: "not run",
+        versionDelete: "not qualified",
+        trash: "qualified",
+        trashPurge: "qualified",
       });
     }
     expect(result).toEqual({
@@ -103,10 +104,12 @@ it.each(candidates)(
         : "none",
       cleanup:
         candidate === "anchor"
-          ? "not needed"
+          ? "clean"
           : candidate === "trash"
             ? "unresolved"
-            : "retained trash/history",
+            : candidate === "trashPurge"
+              ? "retained trash/history"
+              : "clean",
     });
     const method =
       candidate === "versions"
@@ -118,7 +121,7 @@ it.each(candidates)(
       c.attempted.filter(
         (call) => call === `${candidateRoutes[candidate]}:${method}`,
       ),
-    ).toHaveLength(candidate === "timestamp" ? 2 : 1);
+    ).toHaveLength(1);
   },
 );
 const contradictions = [
@@ -126,42 +129,40 @@ const contradictions = [
     candidate: "anchor",
     cleanup: "unresolved",
     changes: {
-      anchor: "not run",
+      anchor: "not qualified",
       versions: "not run",
-      timestamp: "not run",
       share: "not run",
-      versionDelete: "not run",
-      trash: "not run",
-      trashPurge: "not run",
+      versionDelete: "not qualified",
     },
   },
   {
     candidate: "versions",
-    cleanup: "retained trash/history",
+    cleanup: "clean",
     changes: {
       versions: "not run",
-      timestamp: "not run",
       share: "not run",
       versionDelete: "not qualified",
     },
   },
   {
     candidate: "timestamp",
-    cleanup: "retained trash/history",
+    cleanup: "clean",
     changes: {
+      anchor: "not qualified",
       timestamp: "not run",
+      versions: "not run",
       share: "not run",
       versionDelete: "not qualified",
     },
   },
   {
     candidate: "share",
-    cleanup: "retained trash/history",
+    cleanup: "clean",
     changes: { share: "not run", versionDelete: "not qualified" },
   },
   {
     candidate: "versionDelete",
-    cleanup: "retained trash/history",
+    cleanup: "clean",
     changes: { versionDelete: "not qualified" },
   },
   {
@@ -171,7 +172,7 @@ const contradictions = [
   },
   {
     candidate: "trashPurge",
-    cleanup: "unresolved",
+    cleanup: "retained trash/history",
     changes: { trashPurge: "not qualified" },
   },
 ] as const;
@@ -228,3 +229,85 @@ it.each(["routes", "predicates"])(
     expect(c.provider.writes).toEqual([]);
   },
 );
+
+it("BR-467 all candidate routes and 302 downloads finish in 26 cleanup attempts", async () => {
+  const c = routeComposition("anchor", "none");
+  const request = c.provider.request.bind(c.provider);
+  let content = "";
+  c.provider.request = async (...parameters) => {
+    const reply = await request(...parameters);
+    if (parameters[0] !== "download") return reply;
+    content = reply.content ?? "";
+    return { status: 302, location: "https://storage.invalid/exact" };
+  };
+  c.provider.storage = (location) => {
+    expect(location).toBe("https://storage.invalid/exact");
+    return Promise.resolve({ status: 200, content });
+  };
+  let cleanupStarts = 0;
+  const cleanup = c.operator.cleanup.bind(c.operator);
+  c.operator.cleanup = async () => {
+    cleanupStarts = c.operator
+      .metrics()
+      .reduce((sum, row) => sum + row.count, 0);
+    await cleanup();
+  };
+  const result = await qualify(c.setup, c.provider, c.operator, c.journal);
+  const attempts = c.operator
+    .metrics()
+    .reduce((sum, row) => sum + row.count, 0);
+  expect(attempts - cleanupStarts).toBe(26);
+  expect(attempts - cleanupStarts).toBeLessThanOrEqual(48);
+  expect(result).toEqual({
+    success: true,
+    failure: "none",
+    cleanup: "clean",
+    results: qualifiedResults,
+  });
+  expect(c.journal.unresolved).toBe(false);
+});
+
+it.each(["unsupported", "contradiction"] as const)(
+  "BR-466 timestamp %s makes zero anchor writes",
+  async (fault) => {
+    const c = routeComposition("timestamp", fault);
+    const result = await qualify(c.setup, c.provider, c.operator, c.journal);
+    expect(result.results.anchor).toBe("not qualified");
+    expect(result.results.timestamp).toBe(
+      fault === "unsupported" ? "not qualified" : "not run",
+    );
+    expect(result.cleanup).toBe("clean");
+    expect(result.failure).toBe(
+      fault === "unsupported" ? "none" : "probe failed",
+    );
+    expect(
+      c.provider.writes.filter((write) => write.id === c.setup.anchor),
+    ).toEqual([]);
+    expect(c.attempted.filter((call) => call === "timestamp:POST")).toEqual([
+      "timestamp:POST",
+    ]);
+    expect(
+      c.journal.entries.filter((entry) => entry.params.id === c.setup.anchor),
+    ).toEqual([]);
+  },
+);
+
+it("BR-466 unsupported setter double rejects both child and anchor ids", async () => {
+  const c = composition({ unsupported: true });
+  const result = await qualify(c.setup, c.provider, c.operator, c.journal);
+  expect(result.results.anchor).toBe("not qualified");
+  expect(result.results.timestamp).toBe("not qualified");
+  expect(result.cleanup).toBe("retained trash/history");
+  expect(c.provider.writes.filter((write) => write.id === 11)).toEqual([]);
+  for (const id of [11, 12]) {
+    const reply = await c.provider.request(
+      "timestamp",
+      "POST",
+      { drive: 101, id },
+      { last_modified_at: 1001 },
+      new AbortController().signal,
+      c.setup.token,
+    );
+    expect(reply).toEqual({ status: 405 });
+  }
+});

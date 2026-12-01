@@ -100,16 +100,49 @@ function temporaryCheckout(directory: string) {
   return checkout;
 }
 function checkoutListing(directory = process.cwd()): string[] {
-  return readdirSync(directory, { withFileTypes: true })
-    .filter((entry) => ![".git", "node_modules"].includes(entry.name))
-    .flatMap((entry) => {
-      const nested = entry.isDirectory()
-        ? checkoutListing(join(directory, entry.name))
-        : [];
-      return [entry.name, ...nested.map((name) => `${entry.name}/${name}`)];
-    })
-    .sort();
+  // Sonar snapshots omit .git. An isolated index still applies the checkout's
+  // ignore rules, without walking concurrent generated output or changing it.
+  const metadata = mkdtempSync(join(tmpdir(), "qualification-index-"));
+  const init = spawnSync("git", ["init", "--bare", metadata], {
+    encoding: "utf8",
+  });
+  expect(init.status, init.stderr).toBe(0);
+  try {
+    // Always use the isolated index: a linked worktree's .git file may point
+    // outside the container, and Sonar snapshots have no .git at all.
+    const location = [`--git-dir=${metadata}`, `--work-tree=${directory}`];
+    const listing = spawnSync(
+      "git",
+      [
+        ...location,
+        "ls-files",
+        "--cached",
+        "--others",
+        "--exclude-standard",
+        "-z",
+      ],
+      { encoding: "utf8" },
+    );
+    expect(listing.status, listing.stderr).toBe(0);
+    return listing.stdout.split("\0").filter(Boolean).sort();
+  } finally {
+    rmSync(metadata, { recursive: true, force: true });
+  }
 }
+it("BR-470 checkout listing ignores generated paths and detects non-ignored paths", () => {
+  const directory = mkdtempSync(join(tmpdir(), "qualification-listing-"));
+  writeFileSync(join(directory, ".gitignore"), readFileSync(".gitignore"));
+  writeFileSync(join(directory, "source.ts"), "export {};\n");
+  const expected = [".gitignore", "source.ts"];
+  expect(checkoutListing(directory)).toEqual(expected);
+  for (const name of ["coverage", "dist", "artifacts"]) {
+    mkdirSync(join(directory, name));
+    writeFileSync(join(directory, name, "generated.json"), "{}");
+  }
+  expect(checkoutListing(directory)).toEqual(expected);
+  writeFileSync(join(directory, "unexpected.ts"), "export {};\n");
+  expect(checkoutListing(directory)).toEqual([...expected, "unexpected.ts"]);
+});
 function isRunning(processId: number | undefined) {
   if (processId === undefined) return false;
   try {

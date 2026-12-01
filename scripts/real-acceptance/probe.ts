@@ -76,14 +76,13 @@ export async function qualify(
     if (item.name !== setup.anchorName || (await readAnchor()).content !== text)
       throw new Error("anchor contradiction");
   };
-  const { probeChild, removeChildShare, disposeChild } = childProbes(
-    setup,
-    provider,
-    operator,
-    journal,
-    result,
-    verifyItem,
-  );
+  const {
+    probeChild,
+    probeTimestamp,
+    removeChildShare,
+    disposeChild,
+    isDisposed,
+  } = childProbes(setup, provider, operator, journal, result, verifyItem);
   async function verifyResidualTrash() {
     // Scoped trash must be explicitly complete and every residual must be proven disposed.
     const trash = requireSuccess(
@@ -166,8 +165,11 @@ export async function qualify(
         { parent: setup.prefix, name: runName },
         { name: runName },
         async (reply) => {
-          child = numeric(object(reply.data).id);
-          await verifyItem(child, setup.prefix);
+          const id = numeric(object(reply.data).id);
+          const item = await verifyItem(id, setup.prefix);
+          if (id === setup.anchor || item.name !== runName)
+            throw new Error("child target contradiction");
+          child = id;
         },
       );
       if (unsupported(created)) {
@@ -179,8 +181,9 @@ export async function qualify(
         (item) => item.name === runName && item.parent_id === setup.prefix,
       );
       if (matches.length === 1) {
-        child = numeric(matches[0]?.id);
-        owned(matches[0], setup, child, setup.prefix);
+        const id = numeric(matches[0]?.id);
+        owned(matches[0], setup, id, setup.prefix);
+        if (id !== setup.anchor) child = id;
       }
       throw error;
     }
@@ -247,54 +250,7 @@ export async function qualify(
     )
       throw new Error("metadata cleanup residual");
   }
-  async function finalizeProbe() {
-    if (!writesAllowed || (child === undefined && !anchorChanged)) return;
-    result.cleanup = "unresolved";
-    try {
-      if (child !== undefined) {
-        const childId = child;
-        await verifyItem(childId, setup.prefix);
-        // Newly probed deletion/purge is not required for safe observed trash disposal.
-        if (result.results.versionDelete === "not run")
-          result.results.versionDelete = "not qualified";
-        await removeChildShare(childId);
-        await disposeChild(childId);
-      }
-      if (anchorChanged && child === undefined && journal.unresolved)
-        throw new Error("unresolved create or anchor");
-      await restoreAnchor();
-      await verifyCleanup();
-      result.cleanup = child === undefined ? "clean" : "retained trash/history";
-      journal.unresolved = false;
-    } catch {
-      journal.unresolved = true;
-      result.failure = operator.tokenLost
-        ? "token invalid or access lost"
-        : "probe failed";
-    }
-  }
-
-  try {
-    await prepareProbe();
-    await verifyResidualTrash();
-    if (writesBlocked) {
-      for (const probe of [
-        "anchor",
-        "versions",
-        "share",
-        "trash",
-        "timestamp",
-        "versionDelete",
-        "trashPurge",
-      ]) {
-        result.results[probe] = "not qualified";
-      }
-      result.failure = "refused";
-      return result;
-    }
-    writesAllowed = true;
-    operator.reserve(64, 32);
-    // Journal slot uses exact upload target; no name-only recreation.
+  async function probeAnchor() {
     anchorChanged = true;
     const marker = `${setup.initial}\n${runName}`;
     anchorExpected = marker;
@@ -320,8 +276,71 @@ export async function qualify(
       anchorChanged = false;
       throw new Error("anchor unavailable");
     }
+  }
+
+  async function guarded(step: () => Promise<void>) {
+    try {
+      await step();
+      return true;
+    } catch {
+      result.failure = operator.tokenLost
+        ? "token invalid or access lost"
+        : "probe failed";
+      return false;
+    }
+  }
+  async function finalizeProbe() {
+    if (!writesAllowed) return;
+    if (child === undefined && !anchorChanged) {
+      result.cleanup = journal.unresolved ? "unresolved" : "not needed";
+      return;
+    }
+    result.cleanup = "unresolved";
+    let shareResolved = true;
+    if (child !== undefined) {
+      const childId = child;
+      if (result.results.versionDelete === "not run")
+        result.results.versionDelete = "not qualified";
+      shareResolved = await guarded(() => removeChildShare(childId));
+      await guarded(() => disposeChild(childId));
+    }
+    const restored = await guarded(restoreAnchor);
+    const verified = await guarded(verifyCleanup);
+    const disposed = child === undefined || isDisposed();
+    if (shareResolved && restored && verified && disposed) {
+      result.cleanup =
+        child === undefined || result.results.trashPurge === "qualified"
+          ? "clean"
+          : "retained trash/history";
+      journal.unresolved = false;
+    } else journal.unresolved = true;
+  }
+
+  try {
+    await prepareProbe();
+    await verifyResidualTrash();
+    if (writesBlocked) {
+      for (const probe of [
+        "anchor",
+        "versions",
+        "share",
+        "trash",
+        "timestamp",
+        "versionDelete",
+        "trashPurge",
+      ]) {
+        result.results[probe] = "not qualified";
+      }
+      result.failure = "refused";
+      return result;
+    }
+    writesAllowed = true;
+    operator.reserve(64, 32);
     await createChild();
     if (child === undefined) throw new Error("child not qualified");
+    result.results.anchor = "not qualified";
+    await probeTimestamp(child);
+    if (result.results.timestamp === "qualified") await probeAnchor();
     await probeChild(child);
     result.failure = "none";
   } catch (error) {

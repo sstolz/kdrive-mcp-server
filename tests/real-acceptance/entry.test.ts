@@ -19,12 +19,15 @@ it("TestBR461_setup_pending_B_and_token_failure", async () => {
       "children",
       "trash-read",
       "item",
+      "create",
+      "item",
+      "item",
+      "timestamp",
+      "item",
+      "item",
       "upload",
       "item",
       "download",
-      "item",
-      "create",
-      "item",
       "item",
       "item",
       "item",
@@ -32,16 +35,14 @@ it("TestBR461_setup_pending_B_and_token_failure", async () => {
       "download",
       "versions",
       "item",
-      "timestamp",
-      "item",
-      "item",
       "share",
       "share",
       "item",
       "version-delete",
-      "item",
+      "share",
       "item",
       "share-delete",
+      "share",
       "item",
       "trash",
       "trash-read",
@@ -211,3 +212,38 @@ it("BR-466 unexpected qualification exception preserves unresolved checkpoint", 
     localState: "removed",
   });
 });
+
+it.each([
+  "version-delete",
+  "trash-purge",
+  "versions",
+  "timestamp",
+  "share",
+  "share-delete",
+] as const)(
+  "BR-466 candidate %s refuses a missing or invalid exact file id before transport",
+  async (route) => {
+    const { productionProvider } =
+      await import("../../scripts/real-acceptance/provider.ts");
+    let lookups = 0;
+    const provider = await productionProvider({
+      lookup: () => {
+        lookups++;
+        return Promise.resolve([{ address: "127.0.0.1", family: 4 }]);
+      },
+    });
+    for (const id of [undefined, 0, -1, 1.5, Number.NaN]) {
+      await expect(
+        provider.request(
+          route,
+          route === "versions" ? "GET" : "DELETE",
+          { drive: 101, version: 1, ...(id === undefined ? {} : { id }) },
+          undefined,
+          new AbortController().signal,
+          "private-canary",
+        ),
+      ).rejects.toThrow("target refused");
+    }
+    expect(lookups).toBe(0);
+  },
+);

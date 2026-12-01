@@ -1,6 +1,7 @@
 import { expect, it } from "vitest";
 import { qualify } from "../../scripts/real-acceptance/probe.ts";
 import { composition } from "./support.ts";
+import { routeComposition } from "./route-double.ts";
 
 function restart(components: ReturnType<typeof composition>) {
   const fresh = composition();
@@ -127,7 +128,7 @@ it.each(["9", 9])(
   },
 );
 const faultOutcomes = [
-  { fault: "intent", creates: 0, cleanup: "clean" },
+  { fault: "intent", creates: 0, cleanup: "not needed" },
   { fault: "dispatch", creates: 1, cleanup: "retained trash/history" },
   { fault: "readback", creates: 1, cleanup: "retained trash/history" },
   { fault: "cleanup", creates: 1, cleanup: "unresolved" },
@@ -177,7 +178,7 @@ it.each(["cleanup", "residual"] as const)(
       cleanup: "not needed",
     });
     expect(components.provider.calls.slice(requestsBefore).at(-1)).toBe(
-      fault === "cleanup" ? "download" : "children",
+      "children",
     );
     expect(components.provider.writes).toHaveLength(writesBefore);
   },
@@ -245,5 +246,168 @@ it.each(["incomplete", "unknown-child"])(
     });
     expect(components.provider.calls).toContain("children");
     expect(components.provider.writes).toEqual([]);
+  },
+);
+
+const removalFailures = (["share-delete", "trash-purge"] as const).flatMap(
+  (route) =>
+    ["timeout", "400", "503", "contradiction"].map((fault) => ({
+      route,
+      fault,
+    })),
+);
+it.each(removalFailures)(
+  "BR-466 $route $fault still restores anchor content and mtime",
+  async ({ route, fault }) => {
+    const c = routeComposition("anchor", "none");
+    const request = c.provider.request.bind(c.provider);
+    let dispatched = false;
+    c.provider.request = async (...parameters) => {
+      const [alias, method] = parameters;
+      if (alias === route) {
+        dispatched = true;
+        if (fault === "timeout") throw new Error("lost cleanup response");
+        if (fault !== "contradiction") return { status: Number(fault) };
+      }
+      const reply = await request(...parameters);
+      if (dispatched && fault === "contradiction" && method === "GET") {
+        if (route === "share-delete" && alias === "share")
+          return { status: 200, data: { enabled: true } };
+        if (route === "trash-purge" && alias === "trash-read")
+          return {
+            status: 200,
+            data: { id: 12, parent_id: 10, user_id: "9", is_trashed: true },
+          };
+      }
+      return reply;
+    };
+    const result = await qualify(c.setup, c.provider, c.operator, c.journal);
+    expect(dispatched).toBe(true);
+    expect(result.success).toBe(false);
+    expect(result.failure).toBe("probe failed");
+    expect(result.cleanup).toBe(
+      route === "share-delete" ? "unresolved" : "retained trash/history",
+    );
+    expect(c.journal.unresolved).toBe(route === "share-delete");
+    expect(
+      c.provider.writes.filter((write) => write.id === c.setup.anchor),
+    ).toEqual([
+      { route: "upload", id: 11 },
+      { route: "upload", id: 11 },
+      { route: "timestamp", id: 11 },
+    ]);
+    expect(c.attempted.slice(-4)).toEqual([
+      "children:GET",
+      "item:GET",
+      "download:GET",
+      "item:GET",
+    ]);
+    const signal = new AbortController().signal;
+    const item = await request(
+      "item",
+      "GET",
+      { drive: 101, id: 11 },
+      undefined,
+      signal,
+      c.setup.token,
+    );
+    const content = await request(
+      "download",
+      "GET",
+      { drive: 101, id: 11 },
+      undefined,
+      signal,
+      c.setup.token,
+    );
+    expect(item.data).toMatchObject({ last_modified_at: c.setup.modified });
+    expect(content.content).toBe(c.setup.initial);
+  },
+);
+
+it.each(["lost-response", "contradicted-readback", "unverifiable"])(
+  "BR-466 dispatched share %s is reconciled at its exact reference",
+  async (fault) => {
+    const c = routeComposition("anchor", "none");
+    const request = c.provider.request.bind(c.provider);
+    const calls: string[] = [];
+    let shareReads = 0;
+    c.provider.request = async (...parameters) => {
+      const [route, method, params] = parameters;
+      calls.push(`${route}:${method}:${params.id ?? "none"}`);
+      const reply = await request(...parameters);
+      if (route === "share" && method === "POST" && fault === "lost-response")
+        throw new Error("share response lost");
+      if (route === "share" && method === "GET") {
+        shareReads++;
+        if (fault === "unverifiable") throw new Error("share unavailable");
+        if (fault === "contradicted-readback" && shareReads === 1)
+          return { status: 200, data: { enabled: false } };
+      }
+      return reply;
+    };
+    const result = await qualify(c.setup, c.provider, c.operator, c.journal);
+    expect(result.success).toBe(false);
+    expect(result.failure).toBe("probe failed");
+    expect(result.results.share).toBe("not run");
+    expect(result.cleanup).toBe(
+      fault === "unverifiable" ? "unresolved" : "clean",
+    );
+    expect(c.journal.unresolved).toBe(fault === "unverifiable");
+    expect(calls.filter((call) => call.startsWith("share"))).toEqual(
+      fault === "unverifiable"
+        ? ["share:POST:12", "share:GET:12", "share:GET:12"]
+        : fault === "lost-response"
+          ? [
+              "share:POST:12",
+              "share:GET:12",
+              "share-delete:DELETE:12",
+              "share:GET:12",
+            ]
+          : [
+              "share:POST:12",
+              "share:GET:12",
+              "share:GET:12",
+              "share-delete:DELETE:12",
+              "share:GET:12",
+            ],
+    );
+    expect(c.attempted.slice(-4)).toEqual([
+      "children:GET",
+      "item:GET",
+      "download:GET",
+      "item:GET",
+    ]);
+  },
+);
+
+it.each(["wrong-name", "anchor-id"])(
+  "BR-466 create reply with %s never becomes a mutation or disposal target",
+  async (fault) => {
+    const c = composition();
+    const request = c.provider.request.bind(c.provider);
+    let created = false;
+    c.provider.request = async (...parameters) => {
+      const [route, , params] = parameters;
+      const reply = await request(...parameters);
+      if (route === "create") {
+        created = true;
+        return { status: 200, data: { id: fault === "anchor-id" ? 11 : 12 } };
+      }
+      if (created && route === "item" && params.id === 12)
+        return {
+          ...reply,
+          data: { ...(reply.data as object), name: "wrong-name" },
+        };
+      if (created && route === "children")
+        return { status: 200, data: [], has_more: false };
+      return reply;
+    };
+    const result = await qualify(c.setup, c.provider, c.operator, c.journal);
+    expect(result.success).toBe(false);
+    expect(result.failure).toBe("probe failed");
+    expect(result.cleanup).toBe("unresolved");
+    expect(c.journal.unresolved).toBe(true);
+    expect(c.provider.writes).toEqual([{ route: "create" }]);
+    expect(c.provider.calls.slice(-2)).toEqual(["item", "children"]);
   },
 );

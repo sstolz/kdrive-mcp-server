@@ -13,7 +13,7 @@ export const candidateRoutes = {
 } as const;
 export type Candidate = keyof typeof candidateRoutes;
 type Request = Parameters<Provider["request"]>;
-type Fault = "unsupported" | "contradiction";
+type Fault = "unsupported" | "contradiction" | "none";
 interface State {
   deletedVersion: boolean;
   removedShare: boolean;
@@ -24,7 +24,7 @@ function selected(candidate: Candidate, [route, method, params]: Request) {
   if (route !== candidateRoutes[candidate]) return false;
   if (candidate === "versions") return true;
   if (method === "GET") return false;
-  if (candidate === "timestamp") return params.id === 12;
+  if (candidate === "timestamp") return true;
   return candidate !== "anchor" || params.id === 11;
 }
 function syntheticWrite(
@@ -120,7 +120,7 @@ export function routeComposition(candidate: Candidate, fault: Fault) {
   c.provider.request = async (...parameters) => {
     const [route, method, params] = parameters;
     attempted.push(`${route}:${method}`);
-    if (selected(candidate, parameters)) {
+    if (fault !== "none" && selected(candidate, parameters)) {
       if (fault === "unsupported") return { status: 405 };
       if (candidate === "timestamp") {
         return request(
@@ -136,7 +136,8 @@ export function routeComposition(candidate: Candidate, fault: Fault) {
     const synthetic = syntheticWrite(state, candidate, fault, route);
     if (synthetic) return synthetic;
     const reply = await request(...parameters);
-    if (route === "upload" && params.id === 11) state.anchorWritten = true;
+    if (route === "upload" && params.id === 11)
+      state.anchorWritten = parameters[3] !== c.setup.initial;
     return readReply(state, candidate, fault, parameters, reply);
   };
   return { ...c, attempted };

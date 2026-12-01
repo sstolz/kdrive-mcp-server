@@ -82,6 +82,7 @@ export class Operator {
   }
   reserve(attempts: number, cleanup: number) {
     const elapsed = this.time.now() - this.start;
+    const cleanupReserve = this.finalizing ? 0 : cleanup;
     if (
       this.tokenLost ||
       !Number.isSafeInteger(attempts) ||
@@ -94,8 +95,10 @@ export class Operator {
         : this.stopped ||
           this.probeCount + attempts > 128 ||
           elapsed + attempts * 6200 > 900_000) ||
-      this.cleanupCount + cleanup > 48 ||
-      elapsed + (attempts + cleanup) * 6200 + (this.rateLimited ? 60_000 : 0) >
+      this.cleanupCount + cleanupReserve > 48 ||
+      elapsed +
+        (attempts + cleanupReserve) * 6200 +
+        (this.rateLimited ? 60_000 : 0) >
         1_500_000
     )
       throw new Error("operator bound");

@@ -37,8 +37,7 @@ export async function productionProvider(
     method: string,
     body: unknown,
   ): Route {
-    const driveId = id(params.drive),
-      fileId = params.id === undefined ? "" : id(params.id);
+    const driveId = id(params.drive);
     switch (alias) {
       case "init": {
         const cursorQuery = params.cursor
@@ -50,20 +49,24 @@ export async function productionProvider(
         };
       }
       case "item":
-        return routes.item(params.drive, Number(fileId));
+        return routes.item(params.drive, Number(id(params.id)));
       case "children":
-        return routes.children(params.drive, Number(fileId), params.cursor);
+        return routes.children(
+          params.drive,
+          Number(id(params.id)),
+          params.cursor,
+        );
       case "download":
-        return routes.download(params.drive, Number(fileId));
+        return routes.download(params.drive, Number(id(params.id)));
       case "trash":
-        return mutationRoutes.trash(params.drive, Number(fileId));
+        return mutationRoutes.trash(params.drive, Number(id(params.id)));
       case "trash-read":
         return params.id === undefined
           ? {
               template: "/3/drive/{d}/trash",
               target: `/3/drive/${driveId}/trash?directory_id=${id(params.parent)}&limit=50`,
             }
-          : routes.trash(params.drive, Number(fileId));
+          : routes.trash(params.drive, Number(id(params.id)));
       case "create":
       case "upload": {
         const bytes = typeof body === "string" ? body : "qualification";
@@ -78,28 +81,28 @@ export async function productionProvider(
       case "version-delete":
         return {
           template: "/2/drive/{d}/files/{f}/versions/{v}",
-          target: `/2/drive/${driveId}/files/${fileId}/versions/${id(params.version)}`,
+          target: `/2/drive/${driveId}/files/${id(params.id)}/versions/${id(params.version)}`,
         };
       case "trash-purge":
         return {
           template: "/2/drive/{d}/trash/{f}",
-          target: `/2/drive/${driveId}/trash/${fileId}`,
+          target: `/2/drive/${driveId}/trash/${id(params.id)}`,
         };
       case "versions":
         return {
           template: "/2/drive/{d}/files/{f}/versions",
-          target: `/2/drive/${driveId}/files/${fileId}/versions`,
+          target: `/2/drive/${driveId}/files/${id(params.id)}/versions`,
         };
       case "timestamp":
         return {
           template: "/2/drive/{d}/files/{f}",
-          target: `/2/drive/${driveId}/files/${fileId}`,
+          target: `/2/drive/${driveId}/files/${id(params.id)}`,
         };
       case "share":
       case "share-delete":
         return {
           template: "/2/drive/{d}/files/{f}/link",
-          target: `/2/drive/${driveId}/files/${fileId}/link`,
+          target: `/2/drive/${driveId}/files/${id(params.id)}/link`,
         };
       default:
         throw new Error(

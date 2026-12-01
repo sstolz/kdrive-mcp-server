@@ -34,6 +34,7 @@ export function providerDouble(setup: Setup, options: Options) {
     });
   const content = new Map<number, string>([[11, setup.initial]]);
   let lostReadback = false;
+  let shareEnabled = false;
 
   function inventory(params: Params): Reply {
     const identity =
@@ -90,7 +91,7 @@ export function providerDouble(setup: Setup, options: Options) {
       case "share":
         return options.unsupported
           ? { status: 405 }
-          : { status: 200, data: { enabled: true } };
+          : { status: 200, data: { enabled: shareEnabled } };
       case "trash-read":
         return params.id === undefined
           ? {
@@ -120,12 +121,13 @@ export function providerDouble(setup: Setup, options: Options) {
     }
     if (route === "upload") {
       content.set(params.id!, String(body));
+      items.get(params.id!)!.last_modified_at = setup.modified + 10;
       return { status: 200, data: items.get(params.id!) };
     }
     return { status: 405 };
   }
   function timestamp(params: Params, body: unknown): Reply {
-    if (options.unsupported && params.id === 12) return { status: 405 };
+    if (options.unsupported) return { status: 405 };
     Object.assign(items.get(params.id!)!, body);
     return { status: 200, data: items.get(params.id!) };
   }
@@ -158,6 +160,12 @@ export function providerDouble(setup: Setup, options: Options) {
         return upload(route, params, body);
       case "timestamp":
         return timestamp(params, body);
+      case "share":
+        if (method === "POST" && !options.unsupported) shareEnabled = true;
+        return read(route, params);
+      case "share-delete":
+        shareEnabled = false;
+        return { status: 200 };
       case "trash":
         return dispose(params);
       default:
