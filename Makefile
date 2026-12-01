@@ -302,6 +302,7 @@ real-acceptance:
 	@test '$(MODE)' = qualification || { printf '%s\n' 'Only MODE=qualification is admitted.' >&2; exit 1; }
 	@/bin/sh scripts/real-acceptance-entry.sh qualification "$(DOCKER)"
 
+# The launcher bounds project-scoped container termination and private-file removal.
 real-acceptance-finalize:
 	@/bin/sh scripts/real-acceptance-entry.sh finalize "$(DOCKER)"
 

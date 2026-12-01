@@ -197,93 +197,125 @@ function context(): Provenance {
     date: new Date().toISOString().slice(0, 10),
   };
 }
-async function main() {
-  const mode = process.argv[2];
-  if (mode === "admit") {
-    const result = await runQualification({
-      context: context(),
-      inspect: () => inspect(),
-      api: github,
-      load: () => {
-        throw new Error("secret-free admission");
-      },
-      provider: {
-        request: () => {
-          throw new Error("no provider admission");
-        },
-      },
-      operator: new Operator(),
-      journal: new Journal(),
-      remove: () => undefined,
-    });
-    writeFileSync(
-      join("artifacts", artifactName(result), "summary.json"),
-      `${JSON.stringify(validateSummary(result))}\n`,
-      { mode: 0o600 },
-    );
-    process.stdout.write(`real-acceptance policy: ${result.policy}\n`);
-    if (result.policy !== "qualified") process.exitCode = 1;
-    return;
-  }
-  if (mode === "run") {
-    const state = mkdtempSync(join(tmpdir(), "qualification-"));
-    const provenance = context();
-    const result = await runQualification({
-      context: provenance,
-      inspect: () => inspect(),
-      api: github,
-      load: () => loadSetup("/run/real-acceptance"),
-      provider: await productionProvider(),
-      operator: new Operator(),
-      journal: new Journal(join(state, "journal")),
-      checkpoint: (partial) => {
-        writeFileSync(
-          "/run/real-evidence/summary.json",
-          `${JSON.stringify(validateSummary(partial))}\n`,
-          { mode: 0o600 },
-        );
-      },
-      remove: () => {
-        rmSync(state, { recursive: true, force: true });
-      },
-    });
-    const summary = validateSummary(result);
-    writeFileSync(
-      "/run/real-evidence/summary.json",
-      `${JSON.stringify(summary)}\n`,
-      { mode: 0o600 },
-    );
-    if (result.failure === "token invalid or access lost")
-      process.stderr.write(`${TOKEN_FAILURE}\n`);
-    if (!result.success) process.exitCode = 1;
-    return;
-  }
-  if (mode === "publish") {
-    const provenance = context();
-    const file = join("artifacts", artifactName(provenance), "summary.json");
-    const stat = lstatSync(file);
-    if (!stat.isFile() || stat.isSymbolicLink() || stat.size > 65_536)
-      throw new Error("summary refused");
-    const summary = JSON.parse(readFileSync(file, "utf8")) as unknown;
-    await publish(summary, {
-      context: provenance,
-      api: github,
-      summary: (text) => {
-        appendFileSync(env("GITHUB_STEP_SUMMARY"), `${text}\n`);
-      },
-    });
-    return;
-  }
-  throw new Error("mode refused");
+export interface EntryPaths {
+  artifacts: string;
+  private: string;
+  evidence: string;
+  state: string;
 }
-if (
-  process.argv[1] &&
-  import.meta.url === pathToFileURL(process.argv[1]).href
-) {
+export interface EntryDependencies {
+  api: Api;
+  runGit: (args: string[]) => string;
+  network: Parameters<typeof productionProvider>[0];
+  paths: EntryPaths;
+}
+const productionPaths: EntryPaths = {
+  artifacts: "artifacts",
+  private: "/run/real-acceptance",
+  evidence: "/run/real-evidence",
+  state: tmpdir(),
+};
+function summaryFile(paths: EntryPaths, provenance: Provenance) {
+  return join(paths.artifacts, artifactName(provenance), "summary.json");
+}
+function writeSummary(file: string, result: unknown) {
+  writeFileSync(file, `${JSON.stringify(validateSummary(result))}\n`, {
+    mode: 0o600,
+  });
+}
+async function admitEntry(dependencies: EntryDependencies) {
+  const result = await runQualification({
+    context: context(),
+    inspect: () => inspect(dependencies.runGit),
+    api: dependencies.api,
+    load: () => {
+      throw new Error("secret-free admission");
+    },
+    provider: {
+      request: () => {
+        throw new Error("no provider admission");
+      },
+    },
+    operator: new Operator(),
+    journal: new Journal(),
+    remove: () => undefined,
+  });
+  writeSummary(summaryFile(dependencies.paths, result), result);
+  process.stdout.write(`real-acceptance policy: ${result.policy}\n`);
+  if (result.policy !== "qualified") process.exitCode = 1;
+}
+async function runEntry(dependencies: EntryDependencies) {
+  const state = mkdtempSync(join(dependencies.paths.state, "qualification-"));
+  const file = join(dependencies.paths.evidence, "summary.json");
+  const result = await runQualification({
+    context: context(),
+    inspect: () => inspect(dependencies.runGit),
+    api: dependencies.api,
+    load: () => loadSetup(dependencies.paths.private),
+    provider: await productionProvider(dependencies.network),
+    operator: new Operator(),
+    journal: new Journal(join(state, "journal")),
+    checkpoint: (partial) => {
+      writeSummary(file, partial);
+    },
+    remove: () => {
+      rmSync(state, { recursive: true, force: true });
+    },
+  });
+  writeSummary(file, result);
+  if (result.failure === "token invalid or access lost") {
+    process.stderr.write(`${TOKEN_FAILURE}\n`);
+  }
+  if (!result.success) process.exitCode = 1;
+}
+async function publishEntry(dependencies: EntryDependencies) {
+  const provenance = context();
+  const file = summaryFile(dependencies.paths, provenance);
+  const stat = lstatSync(file);
+  if (!stat.isFile() || stat.isSymbolicLink() || stat.size > 65_536) {
+    throw new Error("summary refused");
+  }
+  const summary = JSON.parse(readFileSync(file, "utf8")) as unknown;
+  await publish(summary, {
+    context: provenance,
+    api: dependencies.api,
+    summary: (text) => {
+      appendFileSync(env("GITHUB_STEP_SUMMARY"), `${text}\n`);
+    },
+  });
+}
+/** Only external boundaries vary; rehearsal uses the production dispatcher. */
+export async function main(overrides: Partial<EntryDependencies> = {}) {
+  const dependencies: EntryDependencies = {
+    api: github,
+    runGit: git,
+    network: {},
+    paths: productionPaths,
+    ...overrides,
+  };
   try {
-    await main();
+    switch (process.argv[2]) {
+      case "admit":
+        await admitEntry(dependencies);
+        break;
+      case "run":
+        await runEntry(dependencies);
+        break;
+      case "publish":
+        await publishEntry(dependencies);
+        break;
+      default:
+        throw new Error("mode refused");
+    }
   } catch {
     process.stderr.write("real-acceptance: refused or incomplete\n");
     process.exitCode = 1;
   }
+}
+
+if (
+  process.argv[1] &&
+  import.meta.url === pathToFileURL(process.argv[1]).href
+) {
+  await main();
 }

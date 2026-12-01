@@ -97,7 +97,7 @@ export function numeric(value: unknown): number {
     throw new Error("invalid id");
   return Number(value);
 }
-function identity(value: unknown): string {
+export function identity(value: unknown): string {
   if (typeof value !== "string" && typeof value !== "number")
     throw new Error("identity unavailable");
   return String(value);

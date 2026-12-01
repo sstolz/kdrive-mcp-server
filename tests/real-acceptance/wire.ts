@@ -1,4 +1,3 @@
-import { productionProvider } from "../../scripts/real-acceptance/provider.ts";
 import {
   startUpstream,
   transport,
@@ -131,7 +130,7 @@ export async function wireComposition(
     }
   });
   return {
-    provider: await productionProvider(transport(upstream)),
+    network: transport(upstream),
     close: () => upstream.close(),
   };
 }

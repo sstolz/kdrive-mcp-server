@@ -20,7 +20,7 @@ export type GithubFault =
   | "publish"
   | "closed";
 export function githubDouble(
-  summary: Summary,
+  summary: Pick<Summary, "run" | "attempt" | "sha" | "success">,
   fault?: GithubFault,
 ): Publisher & { comments: string[]; rendered: string[] } {
   const comments: string[] = [],

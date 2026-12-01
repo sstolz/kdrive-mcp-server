@@ -34,7 +34,7 @@ export interface Options {
   unauthorized?: boolean;
   canary?: string;
   unsupported?: boolean;
-  owner?: string | undefined;
+  owner?: string | number | undefined;
   variant?:
     | "normal"
     | "no-identity"

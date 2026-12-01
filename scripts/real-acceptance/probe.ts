@@ -4,9 +4,10 @@ import type { Operator } from "./operator.ts";
 import { childProbes } from "./probe-child.ts";
 import {
   boundary,
-  call,
+  call as requestProbe,
   children,
-  good,
+  good as requireSuccess,
+  identity,
   numeric,
   owned,
   unsupported,
@@ -57,14 +58,16 @@ export async function qualify(
   const runName = `qualification-${randomBytes(16).toString("hex")}`;
   const verifyItem = async (id: number, parent: number) =>
     owned(
-      good(await call(setup, provider, operator, "item", "GET", { id })).data,
+      requireSuccess(
+        await requestProbe(setup, provider, operator, "item", "GET", { id }),
+      ).data,
       setup,
       id,
       parent,
     );
   const readAnchor = async () =>
-    good(
-      await call(setup, provider, operator, "download", "GET", {
+    requireSuccess(
+      await requestProbe(setup, provider, operator, "download", "GET", {
         id: setup.anchor,
       }),
     );
@@ -83,8 +86,8 @@ export async function qualify(
   );
   async function verifyResidualTrash() {
     // Scoped trash must be explicitly complete and every residual must be proven disposed.
-    const trash = good(
-      await call(setup, provider, operator, "trash-read", "GET", {
+    const trash = requireSuccess(
+      await requestProbe(setup, provider, operator, "trash-read", "GET", {
         parent: setup.prefix,
       }),
     );
@@ -100,8 +103,8 @@ export async function qualify(
       )
         throw new Error("trash unresolved");
       const exact = owned(
-        good(
-          await call(setup, provider, operator, "trash-read", "GET", {
+        requireSuccess(
+          await requestProbe(setup, provider, operator, "trash-read", "GET", {
             id: numeric(item.id),
           }),
         ).data,
@@ -119,21 +122,21 @@ export async function qualify(
     const boundaryResult = await boundary(setup, provider, operator);
     Object.assign(result.results, boundaryResult);
     if (setup.B) await boundary(setup.B, provider, operator);
-    const root = good(
-      await call(setup, provider, operator, "item", "GET", {
+    const root = requireSuccess(
+      await requestProbe(setup, provider, operator, "item", "GET", {
         id: setup.prefix,
       }),
     );
-    const anchor = good(
-      await call(setup, provider, operator, "item", "GET", {
+    const anchor = requireSuccess(
+      await requestProbe(setup, provider, operator, "item", "GET", {
         id: setup.anchor,
       }),
     );
     // Missing owner is read-only, before any intent, including finalization.
     if (
       boundaryResult.identity === "not qualified" &&
-      (object(root.data).user_id !== setup.identity.user ||
-        object(anchor.data).user_id !== setup.identity.user)
+      (identity(object(root.data).user_id) !== setup.identity.user ||
+        identity(object(anchor.data).user_id) !== setup.identity.user)
     )
       throw new Error("owner unavailable");
     owned(root.data, setup, setup.prefix);
@@ -262,7 +265,9 @@ export async function qualify(
       journal.unresolved = false;
     } catch {
       journal.unresolved = true;
-      result.failure = "probe failed";
+      result.failure = operator.tokenLost
+        ? "token invalid or access lost"
+        : "probe failed";
     }
   }
 
@@ -303,13 +308,15 @@ export async function qualify(
     result.failure = "none";
   } catch (error) {
     result.failure =
-      error instanceof Error && error.message === TOKEN_FAILURE
+      operator.tokenLost ||
+      (error instanceof Error && error.message === TOKEN_FAILURE)
         ? "token invalid or access lost"
         : "probe failed";
   } finally {
     await operator.cleanup();
     await finalizeProbe();
   }
+  if (operator.tokenLost) result.failure = "token invalid or access lost";
   result.success =
     result.failure === "none" &&
     !operator.rateLimited &&

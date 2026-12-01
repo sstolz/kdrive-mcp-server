@@ -1,77 +1,152 @@
-// External composition only: no production endpoint/credential override exists.
-import { readFileSync, writeFileSync, rmSync } from "node:fs";
-import { join } from "node:path";
-import { admission } from "../../scripts/real-acceptance/admission.ts";
-import { loadSetup, inspect } from "../../scripts/real-acceptance/entry.ts";
-import { runQualification } from "../../scripts/real-acceptance/runtime.ts";
+// External Docker/Compose adapter. All entry modes execute production main().
 import {
-  publish,
-  validateSummary,
-} from "../../scripts/real-acceptance/evidence.ts";
+  appendFileSync,
+  existsSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { spawn } from "node:child_process";
+import { setTimeout } from "node:timers/promises";
+import { join, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
+import type { main } from "../../scripts/real-acceptance/entry.ts";
+import { clock } from "../../scripts/real-acceptance/operator.ts";
 import { wireComposition } from "./wire.ts";
-import { composition, runtimeDeps, githubDouble } from "./support.ts";
-const dir = process.env.REHEARSAL_DIR!;
+import { composition, githubDouble, policy } from "./support.ts";
+
+const directory = process.env.REHEARSAL_DIR!;
 const scenario = process.env.REHEARSAL_SCENARIO;
-const components = composition({
-  canary: "private-canary",
-  ...(scenario === "failure" ? { unauthorized: true } : {}),
-  ...(scenario === "uncertain" ? { fault: "lost-create" as const } : {}),
-  ...(scenario === "cleanup" ? { fault: "cleanup" as const } : {}),
-  ...(scenario === "restart" ? { fault: "residual" as const } : {}),
-});
-const dependencies = runtimeDeps(components);
-dependencies.inspect = () =>
-  inspect((args) => {
-    if (args.includes("ls-remote"))
-      return `${dependencies.context.sha} refs/heads/main`;
-    if (args.includes("rev-parse")) return dependencies.context.sha;
-    if (args.includes("status"))
-      return scenario === "refusal" ? " M changed" : "";
-    throw new Error("unexpected inspection command");
-  });
-if (scenario === "cancel")
-  dependencies.load = () => {
-    throw new Error("cancel");
-  };
-const mode = process.argv.at(-1);
-if (mode === "admit") {
+const argumentsList = process.argv.slice(2);
+const running = join(directory, "qualification-running");
+if (Object.keys(process.env).some((key) => key.startsWith("ACCEPTANCE_"))) {
+  throw new Error("Docker CLI received account setup");
+}
+appendFileSync(
+  join(directory, "docker-invocations"),
+  `${JSON.stringify(argumentsList)}\n`,
+);
+const entryIndex = argumentsList.indexOf("scripts/real-acceptance/entry.ts");
+function stopContainer() {
+  if (!existsSync(running)) return;
+  const processId = Number(readFileSync(running, "utf8"));
   try {
-    await admission(
-      await dependencies.inspect(),
-      dependencies.api,
-      () => undefined,
-    );
-  } catch {
-    writeFileSync(
-      join(dir, "summary.json"),
-      JSON.stringify(await runQualification(dependencies)),
-    );
-    process.exitCode = 1;
+    process.kill(processId, "SIGKILL");
+  } catch (error) {
+    if (
+      !(error instanceof Error) ||
+      !("code" in error) ||
+      error.code !== "ESRCH"
+    ) {
+      throw error;
+    }
   }
-} else if (mode === "run") {
-  if (scenario !== "cancel")
-    dependencies.load = () => loadSetup(process.env.RA_SECRET_DIR!);
-  dependencies.remove = () => {
-    rmSync(join(dir, "journal"), { force: true });
+  rmSync(running, { force: true });
+}
+async function interruptClient() {
+  const container = spawn(
+    process.execPath,
+    [process.argv[1]!, ...argumentsList],
+    {
+      detached: true,
+      stdio: "ignore",
+      env: { ...process.env, REHEARSAL_CONTAINER: "1" },
+    },
+  );
+  container.unref();
+  for (let attempt = 0; attempt < 1000; attempt++) {
+    if (existsSync(join(directory, "container-ready"))) {
+      process.kill(process.pid, scenario === "cancel" ? "SIGTERM" : "SIGKILL");
+      return;
+    }
+    await setTimeout(5);
+  }
+  stopContainer();
+  throw new Error("container did not reach checkpoint");
+}
+// Compose kill may omit one-off run containers; rm --stop must terminate them.
+if (argumentsList.includes("rm")) {
+  stopContainer();
+} else if (argumentsList.includes("kill")) {
+  process.exitCode = 1;
+} else if (
+  argumentsList.at(-1) === "run" &&
+  (scenario === "cancel" || scenario === "timeout") &&
+  process.env.REHEARSAL_CONTAINER !== "1"
+) {
+  await interruptClient();
+} else if (entryIndex !== -1) {
+  // Virtualize external time, keeping the real Operator and reservation logic.
+  let virtualTime = 0;
+  clock.now = () => virtualTime;
+  clock.sleep = (milliseconds) => {
+    virtualTime += milliseconds;
+    return Promise.resolve();
   };
+  const components = composition({
+    ...(scenario === "failure" ? { unauthorized: true } : {}),
+    ...(scenario === "uncertain" ? { fault: "lost-create" as const } : {}),
+    ...(scenario === "cleanup" ? { fault: "cleanup" as const } : {}),
+    ...(scenario === "restart" ? { fault: "residual" as const } : {}),
+  });
   const wire = await wireComposition(components);
-  dependencies.provider = wire.provider;
-  const result = await runQualification(dependencies);
-  await wire.close();
-  writeFileSync(
-    join(dir, "summary.json"),
-    JSON.stringify(validateSummary(result)),
-  );
-  writeFileSync(
-    join(process.env.RA_EVIDENCE_DIR!, "summary.json"),
-    JSON.stringify(result),
-  );
-  process.exitCode = result.success ? 0 : 1;
-} else if (mode === "publish") {
-  const result = validateSummary(
-    JSON.parse(readFileSync(join(dir, "summary.json"), "utf8")) as unknown,
-  );
-  const publisher = githubDouble(result);
-  await publish(result, publisher);
-  writeFileSync(join(dir, "published"), publisher.rendered.join("\n"));
+  const provenance = { run: "123", attempt: 1, sha: "a".repeat(40) };
+  const publisher = githubDouble({
+    ...provenance,
+    success: scenario === "success",
+  });
+  const mode = argumentsList[entryIndex + 1];
+  const request = components.provider.request.bind(components.provider);
+  components.provider.request = (...parameters) => {
+    if (
+      parameters[0] === "create" &&
+      (scenario === "cancel" || scenario === "timeout")
+    ) {
+      writeFileSync(join(directory, "container-ready"), "checkpoint reached");
+      return new Promise<never>(() => undefined);
+    }
+    return request(...parameters);
+  };
+  if (mode === "run") writeFileSync(running, String(process.pid));
+  const entryPath = resolve(argumentsList[entryIndex]!);
+  const entry = (await import(pathToFileURL(entryPath).href)) as {
+    main: typeof main;
+  };
+  process.argv = [process.execPath, entryPath, mode ?? ""];
+  try {
+    await entry.main({
+      api: (route, method, body) =>
+        route.includes("/environments/")
+          ? Promise.resolve(policy(route))
+          : publisher.api(route, method, body),
+      runGit: (gitArguments) => {
+        if (gitArguments.includes("ls-remote")) {
+          return `${provenance.sha} refs/heads/main`;
+        }
+        if (gitArguments.includes("rev-parse")) return provenance.sha;
+        if (gitArguments.includes("status")) {
+          return scenario === "refusal" ? " M changed" : "";
+        }
+        throw new Error("unexpected inspection command");
+      },
+      network: wire.network,
+      paths: {
+        artifacts: "artifacts",
+        private:
+          process.env.RA_SECRET_DIR ?? join(directory, "not-provisioned"),
+        evidence:
+          process.env.RA_EVIDENCE_DIR ?? join(directory, "not-provisioned"),
+        state: directory,
+      },
+    });
+    if (mode === "publish") {
+      writeFileSync(
+        join(directory, "published"),
+        publisher.comments.join("\n"),
+      );
+    }
+    if (mode === "run") rmSync(running, { force: true });
+  } finally {
+    await wire.close();
+  }
 }
