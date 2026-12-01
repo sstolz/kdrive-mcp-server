@@ -1,0 +1,49 @@
+# No dependency volume/cache and no Docker socket in either runtime.
+services:
+  boundary:
+    image: ${COMPOSE_PROJECT_NAME:?Compose project name}-dev:local
+    pull_policy: never
+    init: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    read_only: true
+    tmpfs: [/tmp:mode=1777]
+    volumes:
+      - type: bind
+        source: .
+        target: /workspace
+        read_only: true
+      - type: bind
+        source: ./artifacts
+        target: /workspace/artifacts
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${GITHUB_STEP_SUMMARY:-/dev/null}
+        target: ${GITHUB_STEP_SUMMARY:-/run/workflow-summary}
+        bind:
+          create_host_path: false
+  qualification:
+    image: ${COMPOSE_PROJECT_NAME:?Compose project name}-dev:local
+    pull_policy: never
+    init: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    read_only: true
+    tmpfs: [/tmp:mode=1777]
+    volumes:
+      - type: bind
+        source: .
+        target: /workspace
+        read_only: true
+      - type: bind
+        source: ${RA_SECRET_DIR:-/run/not-provisioned}
+        target: /run/real-acceptance
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${RA_EVIDENCE_DIR:-/run/not-provisioned}
+        target: /run/real-evidence
+        bind:
+          create_host_path: false

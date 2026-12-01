@@ -1,0 +1,288 @@
+import { execFileSync } from "node:child_process";
+import {
+  appendFileSync,
+  existsSync,
+  lstatSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
+import { withinDeadline } from "../deadline.ts";
+import {
+  array,
+  object,
+  REPOSITORY,
+  type Api,
+  type Admission,
+} from "./admission.ts";
+import { Operator } from "./operator.ts";
+import { Journal, TOKEN_FAILURE, type Setup } from "./probe.ts";
+import { runQualification, type Provenance } from "./runtime.ts";
+import { productionProvider } from "./provider.ts";
+import { artifactName, publish, validateSummary } from "./evidence.ts";
+const env = (key: string) => process.env[key] ?? "";
+export const github: Api = async (path, method, body) =>
+  withinDeadline(30_000, async (signal) => {
+    if (!path.startsWith(`/repos/${REPOSITORY}/`))
+      throw new Error("destination refused");
+    const response = await fetch(`https://api.github.com${path}`, {
+      signal,
+      redirect: "error",
+      method: method ?? "GET",
+      headers: {
+        authorization: `Bearer ${env("GITHUB_TOKEN")}`,
+        accept: "application/vnd.github+json",
+        "x-github-api-version": "2022-11-28",
+        ...(body ? { "content-type": "application/json" } : {}),
+      },
+      ...(body ? { body: JSON.stringify(body) } : {}),
+    });
+    if (!response.ok) throw new Error("GitHub unavailable");
+    const text = await response.text();
+    if (text.length > 4_194_304) throw new Error("GitHub bound");
+    return JSON.parse(text) as unknown;
+  });
+function git(args: string[]) {
+  return execFileSync("git", args, {
+    stdio: ["ignore", "pipe", "ignore"],
+    timeout: 30_000,
+    maxBuffer: 8_388_608,
+    env: {
+      PATH: process.env.PATH,
+      GIT_CONFIG_NOSYSTEM: "1",
+      GIT_CONFIG_GLOBAL: "/dev/null",
+      GIT_TERMINAL_PROMPT: "0",
+    },
+  })
+    .toString("utf8")
+    .trim();
+}
+export function inspect(): Admission {
+  // Fetch the canonical URL, never a caller-controlled remote or ref.
+  const fetched = git([
+    "-c",
+    "core.hooksPath=/dev/null",
+    "-c",
+    "core.fsmonitor=false",
+    "ls-remote",
+    `https://github.com/${REPOSITORY}.git`,
+    "refs/heads/main",
+  ]);
+  const forbidden = [
+    ".env",
+    "compose.override.yaml",
+    "compose.override.yml",
+    "docker-compose.override.yaml",
+    "docker-compose.override.yml",
+    "GNUmakefile",
+    "makefile",
+  ];
+  const clean =
+    git(["status", "--porcelain", "--untracked-files=all"]) === "" &&
+    forbidden.every((name) => !existsSync(name));
+  return {
+    repository: env("GITHUB_REPOSITORY"),
+    event: env("GITHUB_EVENT_NAME"),
+    ref: env("GITHUB_REF"),
+    sha: env("GITHUB_SHA"),
+    head: git(["rev-parse", "HEAD"]),
+    main: fetched.split(/\s/u)[0] ?? "",
+    clean,
+    mode: env("MODE"),
+  };
+}
+function guardedFile(directory: string, name: string) {
+  const file = join(directory, name);
+  const stat = lstatSync(file);
+  if (
+    !stat.isFile() ||
+    stat.isSymbolicLink() ||
+    stat.size > 65_536 ||
+    (stat.mode & 0o077) !== 0 ||
+    realpathSync(file) !== file
+  )
+    throw new Error("private file refused");
+  const raw = readFileSync(file, "utf8");
+  if (raw.includes("\uFEFF")) throw new Error("private file refused");
+  return raw.trim();
+}
+export function loadSetup(directory: string): Setup {
+  const stat = lstatSync(directory);
+  if (
+    !stat.isDirectory() ||
+    stat.isSymbolicLink() ||
+    (stat.mode & 0o077) !== 0 ||
+    realpathSync(directory) !== directory ||
+    resolve(directory).startsWith(`${process.cwd()}/`)
+  )
+    throw new Error("private directory refused");
+  const text = (name: string) => guardedFile(directory, name);
+  const account = (prefix: string) => {
+    const token = text(`${prefix}-token`);
+    if (!/^[\x21-\x7e]{1,8192}$/u.test(token))
+      throw new Error("credential refused");
+    const identity = object(JSON.parse(text(`${prefix}-identity`)) as unknown);
+    if (
+      typeof identity.account !== "string" ||
+      typeof identity.user !== "string" ||
+      !identity.account ||
+      !identity.user ||
+      Object.keys(identity).length !== 2
+    )
+      throw new Error("identity refused");
+    const drives = array(JSON.parse(text(`${prefix}-drives`)) as unknown);
+    if (
+      !drives.length ||
+      drives.length > 32 ||
+      drives.some((n) => !Number.isSafeInteger(n) || Number(n) < 1) ||
+      new Set(drives).size !== drives.length
+    )
+      throw new Error("drives refused");
+    return {
+      token,
+      identity: { account: identity.account, user: identity.user },
+      drives: drives as number[],
+    };
+  };
+  const a = account("a");
+  const probe = object(JSON.parse(text("probe")) as unknown);
+  for (const key of ["drive", "prefix", "anchor"])
+    if (!Number.isSafeInteger(probe[key]) || Number(probe[key]) < 1)
+      throw new Error("probe refused");
+  if (
+    !a.drives.includes(Number(probe.drive)) ||
+    typeof probe.anchorName !== "string" ||
+    !probe.anchorName ||
+    typeof probe.initial !== "string" ||
+    probe.initial.length > 4096 ||
+    !Number.isSafeInteger(probe.modified) ||
+    Number(probe.modified) < 0 ||
+    Number(probe.anchor) === Number(probe.prefix) ||
+    Object.keys(probe).some(
+      (key) =>
+        ![
+          "drive",
+          "prefix",
+          "anchor",
+          "anchorName",
+          "initial",
+          "modified",
+        ].includes(key),
+    )
+  )
+    throw new Error("probe refused");
+  const result: Setup = {
+    ...a,
+    drive: Number(probe.drive),
+    prefix: Number(probe.prefix),
+    anchor: Number(probe.anchor),
+    anchorName: probe.anchorName,
+    initial: probe.initial,
+    modified: Number(probe.modified),
+  };
+  if (text("b-token")) result.B = { ...result, ...account("b") };
+  return result;
+}
+function context(): Provenance {
+  return {
+    sha: env("GITHUB_SHA"),
+    run: env("GITHUB_RUN_ID"),
+    attempt: Number(env("GITHUB_RUN_ATTEMPT")),
+    date: new Date().toISOString().slice(0, 10),
+  };
+}
+async function main() {
+  const mode = process.argv[2];
+  if (mode === "admit") {
+    const result = await runQualification({
+      context: context(),
+      inspect: async () => inspect(),
+      api: github,
+      load: async () => {
+        throw new Error("secret-free admission");
+      },
+      provider: {
+        request: async () => {
+          throw new Error("no provider admission");
+        },
+      },
+      operator: new Operator(),
+      journal: new Journal(),
+      remove: async () => undefined,
+    });
+    writeFileSync(
+      join("artifacts", artifactName(result), "summary.json"),
+      `${JSON.stringify(validateSummary(result))}\n`,
+      { mode: 0o600 },
+    );
+    process.stdout.write(`real-acceptance policy: ${result.policy}\n`);
+    if (result.policy !== "qualified") process.exitCode = 1;
+    return;
+  }
+  if (mode === "run") {
+    const state = mkdtempSync(join(tmpdir(), "qualification-"));
+    const d = context();
+    const result = await runQualification({
+      context: d,
+      inspect: async () => inspect(),
+      api: github,
+      load: async () => loadSetup("/run/real-acceptance"),
+      provider: await productionProvider(),
+      operator: new Operator(),
+      journal: new Journal(join(state, "journal")),
+      checkpoint: async (partial) => {
+        writeFileSync(
+          "/run/real-evidence/summary.json",
+          `${JSON.stringify(validateSummary(partial))}\n`,
+          { mode: 0o600 },
+        );
+      },
+      remove: async () => {
+        rmSync(state, { recursive: true, force: true });
+      },
+    });
+    const summary = validateSummary(result);
+    writeFileSync(
+      "/run/real-evidence/summary.json",
+      `${JSON.stringify(summary)}\n`,
+      { mode: 0o600 },
+    );
+    if (result.failure === "token invalid or access lost")
+      process.stderr.write(`${TOKEN_FAILURE}\n`);
+    if (!result.success) process.exitCode = 1;
+    return;
+  }
+  if (mode === "publish") {
+    const d = context();
+    const file = join("artifacts", artifactName(d), "summary.json");
+    const stat = lstatSync(file);
+    if (!stat.isFile() || stat.isSymbolicLink() || stat.size > 65_536)
+      throw new Error("summary refused");
+    const summary = JSON.parse(readFileSync(file, "utf8")) as unknown;
+    await publish(summary, {
+      context: d,
+      api: github,
+      summary: async (text) => {
+        appendFileSync(env("GITHUB_STEP_SUMMARY"), `${text}\n`);
+      },
+    });
+    return;
+  }
+  throw new Error("mode refused");
+}
+if (
+  process.argv[1] &&
+  import.meta.url === pathToFileURL(process.argv[1]).href
+) {
+  try {
+    await main();
+  } catch {
+    process.stderr.write("real-acceptance: refused or incomplete\n");
+    process.exitCode = 1;
+  }
+}

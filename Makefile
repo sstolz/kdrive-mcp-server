@@ -292,3 +292,18 @@ release-notes: _require-container-config
 
 release-github: _require-container-config
 	$(COMPOSE) run --rm -T -e GITHUB_ACTIONS -e GITHUB_SHA -e GITHUB_TOKEN -e RELEASE_VERSION -e RELEASE_SHA -e RELEASE_DRY_RUN -e RELEASE_GITHUB_API_URL dev node scripts/release-github.ts publish
+
+# F-057 phase 1: prepared image/dependencies only; never install with credentials.
+.PHONY: real-acceptance-admit real-acceptance real-acceptance-finalize real-acceptance-evidence
+real-acceptance-admit:
+	@/bin/sh scripts/real-acceptance-entry.sh admit "$(DOCKER)"
+
+real-acceptance:
+	@test '$(MODE)' = qualification || { printf '%s\n' 'Only MODE=qualification is admitted.' >&2; exit 1; }
+	@/bin/sh scripts/real-acceptance-entry.sh qualification "$(DOCKER)"
+
+real-acceptance-finalize:
+	@/bin/sh scripts/real-acceptance-entry.sh finalize "$(DOCKER)"
+
+real-acceptance-evidence:
+	@/bin/sh scripts/real-acceptance-entry.sh publish "$(DOCKER)"
