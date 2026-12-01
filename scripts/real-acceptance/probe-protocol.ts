@@ -1,6 +1,11 @@
 import { appendFileSync, fsyncSync, openSync, closeSync } from "node:fs";
 import { object, array } from "./admission.ts";
-import type { Operator, Alias, Method } from "./operator.ts";
+import {
+  exploratory,
+  type Operator,
+  type Alias,
+  type Method,
+} from "./operator.ts";
 export const TOKEN_FAILURE =
   "ACCEPTANCE_TOKEN_INVALID_OR_ACCESS_LOST: token invalid or access lost; verify test-drive access or replace the affected account token in the protected real-acceptance environment and update its expiry setup record";
 export type Status =
@@ -85,7 +90,7 @@ export interface ProbeResult {
   failure: "none" | "token invalid or access lost" | "refused" | "probe failed";
 }
 export const unsupported = (reply: Reply) =>
-  [403, 404, 405, 422, 501].includes(reply.status);
+  [401, 403, 404, 405, 422, 501].includes(reply.status);
 export function good(reply: Reply) {
   if (reply.status === 401) throw new Error(TOKEN_FAILURE);
   if (reply.status < 200 || reply.status >= 300)
@@ -111,7 +116,7 @@ export function owned(
   const reply = object(item);
   if (
     numeric(reply.id) !== id ||
-    identity(reply.user_id) !== setup.identity.user ||
+    identity(reply.created_by) !== setup.identity.user ||
     (parent !== undefined && reply.parent_id !== parent)
   )
     throw new Error("ownership contradiction");
@@ -125,17 +130,22 @@ export async function call(
   method: Method = "GET",
   params: Partial<Params> = {},
   body?: unknown,
+  expectedAccess = method === "GET" || !exploratory(route),
 ) {
   operator.reserve(route === "download" ? 2 : 1, 24);
-  const reply = await operator.call(route, method, (signal) =>
-    provider.request(
-      route,
-      method,
-      { drive: setup.drive, ...params },
-      body,
-      signal,
-      setup.token,
-    ),
+  const reply = await operator.call(
+    route,
+    method,
+    (signal) =>
+      provider.request(
+        route,
+        method,
+        { drive: setup.drive, ...params },
+        body,
+        signal,
+        setup.token,
+      ),
+    expectedAccess,
   );
   if (route === "download" && reply.status === 302) {
     const storage = provider.storage?.bind(provider);
@@ -155,17 +165,26 @@ function identityField(raw: unknown) {
     : undefined;
 }
 function qualifyIdentity(data: Record<string, unknown>, setup: Setup) {
-  const account = identityField(data.account);
-  const user = identityField(data.user);
+  return qualifyIdentityValues(
+    identityField(data.account),
+    identityField(data.user),
+    setup.identity,
+  );
+}
+export function qualifyIdentityValues(
+  account: string | undefined,
+  user: string | undefined,
+  expected: Setup["identity"],
+) {
   if (
-    (account !== undefined && account !== setup.identity.account) ||
-    (user !== undefined && user !== setup.identity.user)
+    (account !== undefined && account !== expected.account) ||
+    (user !== undefined && user !== expected.user)
   ) {
     throw new Error("identity contradiction");
   }
   return account !== undefined && user !== undefined;
 }
-function verifyInventory(found: Set<number>, expected: number[]) {
+export function verifyInventory(found: Set<number>, expected: number[]) {
   if (
     found.size !== expected.length ||
     expected.some((id) => !found.has(id)) ||
@@ -188,7 +207,10 @@ function verifyCursor(
     throw new Error("inventory not qualified");
   }
 }
-function collectDrives(data: Record<string, unknown>, found: Set<number>) {
+export function collectDrives(
+  data: Record<string, unknown>,
+  found: Set<number>,
+) {
   for (const raw of array(data.drives)) {
     const id = numeric(object(raw).id);
     if (found.has(id)) throw new Error("inventory contradiction");
@@ -234,6 +256,20 @@ export async function boundary(
   }
   throw new Error("inventory not qualified");
 }
+/** Injectable protocol decisions keep synthetic state-machine tests separate from
+ * observed provider response shapes. Production always uses these fail-closed checks. */
+export const providerChecks = {
+  boundary,
+  share(reply: Reply): boolean | undefined {
+    const enabled = object(reply.data).enabled;
+    return typeof enabled === "boolean" ? enabled : undefined;
+  },
+  versions(reply: Reply): number[] | undefined {
+    if (!Array.isArray(reply.data)) return undefined;
+    return reply.data.map((value) => numeric(object(value).id));
+  },
+};
+export type ProbeChecks = typeof providerChecks;
 export async function children(
   setup: Setup,
   provider: Provider,
@@ -274,6 +310,7 @@ export async function write(
   params: Partial<Params>,
   expected: unknown,
   verify: (reply: Reply) => Promise<void>,
+  expectedAccess = !exploratory(route),
 ) {
   operator.reserve(12, 24);
   const intent: Intent = {
@@ -307,15 +344,14 @@ export async function write(
       provider,
       operator,
       route,
-      route === "trash" ||
-        route === "share-delete" ||
-        route === "version-delete" ||
-        route === "trash-purge"
+      ["trash", "share-delete", "version-delete", "trash-purge"].includes(route)
         ? "DELETE"
         : "POST",
       params,
       expected,
+      expectedAccess,
     );
+    if (reply.status === 401 && expectedAccess) good(reply);
     if (reply.status === 429 || unsupported(reply)) {
       intent.state = "ack";
       journal.record(intent);

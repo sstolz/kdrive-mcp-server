@@ -1,3 +1,4 @@
+import { providerChecks } from "../../scripts/real-acceptance/probe-protocol.ts";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -12,7 +13,13 @@ import {
 } from "./route-double.ts";
 it("TestBR464_A_only_route_qualification", async () => {
   const c = composition();
-  const result = await qualify(c.setup, c.provider, c.operator, c.journal);
+  const result = await qualify(
+    c.setup,
+    c.provider,
+    c.operator,
+    c.journal,
+    c.checks,
+  );
   expect(result.results).toEqual({
     identity: "qualified",
     inventory: "qualified",
@@ -45,7 +52,7 @@ it("TestBR465_identity_and_reachable_drive_equality", async () => {
     "duplicate",
   ] as const) {
     const c = composition({ variant });
-    const run = boundary(c.setup, c.provider, c.operator);
+    const run = c.checks.boundary(c.setup, c.provider, c.operator);
     if (["normal", "no-identity"].includes(variant))
       expect(await run).toMatchObject({
         inventory: "qualified",
@@ -81,7 +88,13 @@ it.each(candidates)(
   "BR-464 unsupported %s is measured independently",
   async (candidate) => {
     const c = routeComposition(candidate, "unsupported");
-    const result = await qualify(c.setup, c.provider, c.operator, c.journal);
+    const result = await qualify(
+      c.setup,
+      c.provider,
+      c.operator,
+      c.journal,
+      c.checks,
+    );
     const expected = { ...qualifiedResults, [candidate]: "not qualified" };
     if (candidate === "versions") expected.versionDelete = "not qualified";
     if (candidate === "timestamp") expected.anchor = "not qualified";
@@ -180,7 +193,13 @@ it.each(contradictions)(
   "BR-464 $candidate read-back contradiction prevents qualification",
   async ({ candidate, cleanup, changes }) => {
     const c = routeComposition(candidate, "contradiction");
-    const result = await qualify(c.setup, c.provider, c.operator, c.journal);
+    const result = await qualify(
+      c.setup,
+      c.provider,
+      c.operator,
+      c.journal,
+      c.checks,
+    );
     expect(result).toEqual({
       success: false,
       results: { ...qualifiedResults, ...changes },
@@ -252,7 +271,13 @@ it("BR-467 all candidate routes and 302 downloads finish in 26 cleanup attempts"
       .reduce((sum, row) => sum + row.count, 0);
     await cleanup();
   };
-  const result = await qualify(c.setup, c.provider, c.operator, c.journal);
+  const result = await qualify(
+    c.setup,
+    c.provider,
+    c.operator,
+    c.journal,
+    c.checks,
+  );
   const attempts = c.operator
     .metrics()
     .reduce((sum, row) => sum + row.count, 0);
@@ -271,7 +296,13 @@ it.each(["unsupported", "contradiction"] as const)(
   "BR-466 timestamp %s makes zero anchor writes",
   async (fault) => {
     const c = routeComposition("timestamp", fault);
-    const result = await qualify(c.setup, c.provider, c.operator, c.journal);
+    const result = await qualify(
+      c.setup,
+      c.provider,
+      c.operator,
+      c.journal,
+      c.checks,
+    );
     expect(result.results.anchor).toBe("not qualified");
     expect(result.results.timestamp).toBe(
       fault === "unsupported" ? "not qualified" : "not run",
@@ -294,7 +325,13 @@ it.each(["unsupported", "contradiction"] as const)(
 
 it("BR-466 unsupported setter double rejects both child and anchor ids", async () => {
   const c = composition({ unsupported: true });
-  const result = await qualify(c.setup, c.provider, c.operator, c.journal);
+  const result = await qualify(
+    c.setup,
+    c.provider,
+    c.operator,
+    c.journal,
+    c.checks,
+  );
   expect(result.results.anchor).toBe("not qualified");
   expect(result.results.timestamp).toBe("not qualified");
   expect(result.cleanup).toBe("retained trash/history");
@@ -310,4 +347,56 @@ it("BR-466 unsupported setter double rejects both child and anchor ids", async (
     );
     expect(reply).toEqual({ status: 405 });
   }
+});
+
+it("TestBR465 recorded init without identity or terminal-page proof refuses before fixture access", async () => {
+  const c = composition();
+  const reply = await c.provider.request(
+    "init",
+    "GET",
+    { drive: 101 },
+    undefined,
+    new AbortController().signal,
+    c.setup.token,
+  );
+  expect(reply).toEqual({
+    status: 200,
+    data: {
+      drives: [
+        { id: 101, role: "admin" },
+        { id: 102, role: "external" },
+      ],
+    },
+  });
+  await expect(boundary(c.setup, c.provider, c.operator)).rejects.toThrow(
+    "inventory not qualified",
+  );
+  c.provider.calls.length = 0;
+  const result = await qualify(c.setup, c.provider, c.operator, c.journal);
+  expect(result).toEqual({
+    success: false,
+    failure: "probe failed",
+    cleanup: "not needed",
+    results: {
+      identity: "not qualified",
+      inventory: "not qualified",
+      anchor: "not run",
+      versions: "not run",
+      share: "not run",
+      trash: "not run",
+      timestamp: "not run",
+      versionDelete: "not run",
+      trashPurge: "not run",
+      B: "pending setup",
+    },
+  });
+  expect(c.provider.calls).toEqual(["init"]);
+  expect(c.provider.writes).toEqual([]);
+  expect(c.journal.entries).toEqual([]);
+});
+
+it("TestBR464 unobserved candidate bodies cannot qualify production checks", () => {
+  expect(() => providerChecks.share({ status: 200 })).toThrow();
+  expect(providerChecks.share({ status: 200, data: {} })).toBeUndefined();
+  expect(providerChecks.versions({ status: 200 })).toBeUndefined();
 });

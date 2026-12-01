@@ -1,4 +1,4 @@
-import { array, object } from "./admission.ts";
+import { object } from "./admission.ts";
 import { type Operator } from "./operator.ts";
 import {
   call,
@@ -13,6 +13,7 @@ import {
   type Journal,
   type Reply,
   type ProbeResult,
+  type ProbeChecks,
 } from "./probe-protocol.ts";
 export function childProbes(
   setup: Setup,
@@ -21,14 +22,12 @@ export function childProbes(
   journal: Journal,
   result: ProbeResult,
   verifyItem: (id: number, parent: number) => Promise<Record<string, unknown>>,
+  checks: ProbeChecks,
 ) {
   async function probeVersionDeletion(childId: number, version: Reply) {
-    if (
-      result.results.versions === "qualified" &&
-      Array.isArray(version.data) &&
-      version.data.length
-    ) {
-      const versionId = numeric(object(version.data[0]).id);
+    const versions = checks.versions(version);
+    const versionId = versions?.[0];
+    if (result.results.versions === "qualified" && versionId !== undefined) {
       const removal = await write(
         setup,
         provider,
@@ -43,11 +42,8 @@ export function childProbes(
               id: childId,
             }),
           );
-          if (
-            array(check.data).some(
-              (version) => object(version).id === versionId,
-            )
-          )
+          const remaining = checks.versions(check);
+          if (!remaining || remaining.includes(versionId))
             throw new Error("version deletion contradiction");
         },
       );
@@ -94,7 +90,7 @@ export function childProbes(
             id: childId,
           }),
         );
-        if (object(reply.data).enabled !== true)
+        if (checks.share(reply) !== true)
           throw new Error("share contradiction");
       },
     );
@@ -140,7 +136,7 @@ export function childProbes(
     if (version.status === 401) throw new Error(TOKEN_FAILURE);
     if (!unsupported(version)) good(version);
     result.results.versions =
-      !unsupported(version) && Array.isArray(version.data)
+      !unsupported(version) && checks.versions(version) !== undefined
         ? "qualified"
         : "not qualified";
     await probeShare(childId);
@@ -157,7 +153,7 @@ export function childProbes(
       id: childId,
     });
     if (existing.status === 404) return;
-    if (object(good(existing).data).enabled === false) return;
+    if (checks.share(good(existing)) === false) return;
     const removal = await write(
       setup,
       provider,
@@ -170,12 +166,15 @@ export function childProbes(
         const check = await call(setup, provider, operator, "share", "GET", {
           id: childId,
         });
-        if (check.status !== 404 && object(good(check).data).enabled !== false)
+        if (check.status !== 404 && checks.share(good(check)) !== false)
           throw new Error("share removal contradiction");
       },
     );
-    if (unsupported(removal) || removal.status === 429)
+    if (unsupported(removal)) {
+      result.results.share = "not qualified";
       throw new Error("cleanup not executed");
+    }
+    if (removal.status === 429) throw new Error("cleanup not executed");
   }
 
   let disposed = false;
@@ -196,7 +195,7 @@ export function childProbes(
           }),
         );
         owned(trashed.data, setup, childId, setup.prefix);
-        if (object(trashed.data).is_trashed !== true)
+        if (object(trashed.data).status !== "trashed")
           throw new Error("trash contradiction");
       },
     );

@@ -6,6 +6,7 @@ import {
   Journal,
   type ProbeResult,
 } from "./probe.ts";
+import type { ProbeChecks } from "./probe-protocol.ts";
 import { Operator } from "./operator.ts";
 export { TOKEN_FAILURE } from "./probe.ts";
 export interface Provenance {
@@ -24,6 +25,7 @@ export interface Summary extends ProbeResult, Provenance {
   localState: "removed" | "unresolved";
 }
 export interface RuntimeDeps {
+  checks?: ProbeChecks | undefined;
   context: Provenance;
   inspect(): Admission | Promise<Admission>;
   api: Api;
@@ -79,6 +81,7 @@ export async function runQualification(
       dependencies.provider,
       dependencies.operator,
       dependencies.journal,
+      dependencies.checks,
     );
   } catch {
     result.success = false;

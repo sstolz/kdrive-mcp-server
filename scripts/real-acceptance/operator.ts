@@ -18,6 +18,16 @@ export const ROUTES = [
   "timestamp",
 ] as const;
 export type Alias = (typeof ROUTES)[number];
+/** BR-461: exploratory denials do not establish token loss. */
+export function exploratory(route: Alias) {
+  return [
+    "share",
+    "share-delete",
+    "version-delete",
+    "trash-purge",
+    "timestamp",
+  ].includes(route);
+}
 export type Method = "GET" | "POST" | "DELETE";
 export interface Clock {
   now(): number;
@@ -119,6 +129,7 @@ export class Operator {
     route: Alias,
     method: Method,
     send: (signal: AbortSignal) => Promise<T>,
+    expectedAccess = method === "GET" || !exploratory(route),
   ): Promise<T> {
     this.reserve(1, this.finalizing ? 0 : 48);
     const now = this.time.now();
@@ -140,7 +151,7 @@ export class Operator {
     let terminal: Terminal = "error";
     try {
       const result = await withinDeadline(5000, send);
-      if (result.status === 401) {
+      if (result.status === 401 && expectedAccess) {
         this.tokenLost = true;
         this.stopped = true;
       }

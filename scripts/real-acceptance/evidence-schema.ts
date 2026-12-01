@@ -158,7 +158,6 @@ function validateSuccess(
       !["clean", "retained trash/history"].includes(String(summary.cleanup)) ||
       summary.localState !== "removed" ||
       results.inventory !== "qualified" ||
-      results.anchor !== "qualified" ||
       Object.keys(results).length !== 10 ||
       Object.values(results).some((value) =>
         ["not run", "failed"].includes(String(value)),

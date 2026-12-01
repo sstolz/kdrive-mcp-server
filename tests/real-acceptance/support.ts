@@ -1,3 +1,4 @@
+import { protocolDecisions } from "./protocol-decisions.ts";
 import { type Admission } from "../../scripts/real-acceptance/admission.ts";
 import { Operator } from "../../scripts/real-acceptance/operator.ts";
 import { Journal, type Setup } from "../../scripts/real-acceptance/probe.ts";
@@ -76,7 +77,13 @@ export function composition(options: Options = {}) {
   }
   const journal = new DoubleJournal();
   const provider = providerDouble(setup, options);
-  return { setup, provider, operator, journal };
+  return {
+    setup,
+    provider,
+    operator,
+    journal,
+    checks: protocolDecisions(options),
+  };
 }
 export function runtimeDeps(
   components: ReturnType<typeof composition>,

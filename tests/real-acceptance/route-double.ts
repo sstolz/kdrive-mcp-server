@@ -1,3 +1,4 @@
+import { shareReply, versionReply } from "./protocol-decisions.ts";
 import { object } from "../../scripts/real-acceptance/admission.ts";
 import type { Provider, Reply } from "../../scripts/real-acceptance/probe.ts";
 import { composition } from "./support.ts";
@@ -65,18 +66,14 @@ function readReply(
   [route, method, params]: Request,
   reply: Reply,
 ): Reply {
-  if (route === "versions" && state.deletedVersion)
-    return { status: 200, data: [] };
+  if (route === "versions" && state.deletedVersion) return versionReply([]);
   if (route === "share" && method === "GET") {
-    return {
-      status: 200,
-      data: {
-        enabled:
-          !state.removedShare &&
-          !(candidate === "share" && fault === "contradiction"),
-      },
-    };
+    return shareReply(
+      !state.removedShare &&
+        !(candidate === "share" && fault === "contradiction"),
+    );
   }
+
   if (route === "trash-read" && params.id === 12 && state.purged)
     return { status: 404 };
   return contradictionReply(
@@ -102,7 +99,7 @@ function contradictionReply(
     return { status: 200, content: "contradiction" };
   }
   if (candidate === "trash" && route === "trash-read" && params.id === 12) {
-    return { ...reply, data: { ...object(reply.data), is_trashed: false } };
+    return { ...reply, data: { ...object(reply.data), status: "ok" } };
   }
   return reply;
 }

@@ -3,7 +3,8 @@ import { array, object } from "./admission.ts";
 import type { Operator } from "./operator.ts";
 import { childProbes } from "./probe-child.ts";
 import {
-  boundary,
+  providerChecks,
+  type ProbeChecks,
   call as requestProbe,
   children,
   good as requireSuccess,
@@ -32,6 +33,7 @@ export async function qualify(
   provider: Provider,
   operator: Operator,
   journal: Journal,
+  checks: ProbeChecks = providerChecks,
 ): Promise<ProbeResult> {
   const result: ProbeResult = {
     success: false,
@@ -82,7 +84,15 @@ export async function qualify(
     removeChildShare,
     disposeChild,
     isDisposed,
-  } = childProbes(setup, provider, operator, journal, result, verifyItem);
+  } = childProbes(
+    setup,
+    provider,
+    operator,
+    journal,
+    result,
+    verifyItem,
+    checks,
+  );
   async function verifyResidualTrash() {
     // Scoped trash must be explicitly complete and every residual must be proven disposed.
     const trash = requireSuccess(
@@ -96,7 +106,7 @@ export async function qualify(
     for (const raw of residualTrash) {
       const item = owned(raw, setup, numeric(object(raw).id), setup.prefix);
       if (
-        item.is_trashed !== true ||
+        item.status !== "trashed" ||
         typeof item.name !== "string" ||
         !/^qualification-[a-f0-9]{32}$/u.test(item.name)
       )
@@ -111,16 +121,16 @@ export async function qualify(
         numeric(item.id),
         setup.prefix,
       );
-      if (exact.is_trashed !== true || exact.name !== item.name)
+      if (exact.status !== "trashed" || exact.name !== item.name)
         throw new Error("trash unresolved");
     }
   }
   async function prepareProbe() {
     result.results.identity = "not qualified";
     result.results.inventory = "not qualified";
-    const boundaryResult = await boundary(setup, provider, operator);
+    const boundaryResult = await checks.boundary(setup, provider, operator);
     Object.assign(result.results, boundaryResult);
-    if (setup.B) await boundary(setup.B, provider, operator);
+    if (setup.B) await checks.boundary(setup.B, provider, operator);
     const root = requireSuccess(
       await requestProbe(setup, provider, operator, "item", "GET", {
         id: setup.prefix,
@@ -134,8 +144,9 @@ export async function qualify(
     const rootItem = object(root.data);
     const initial = object(anchor.data);
     const matchesOwner = (item: Record<string, unknown>) =>
-      (typeof item.user_id === "string" || typeof item.user_id === "number") &&
-      String(item.user_id) === setup.identity.user;
+      (typeof item.created_by === "string" ||
+        typeof item.created_by === "number") &&
+      String(item.created_by) === setup.identity.user;
     writesBlocked = !matchesOwner(rootItem) || !matchesOwner(initial);
     if (
       numeric(rootItem.id) !== setup.prefix ||
@@ -234,6 +245,7 @@ export async function qualify(
           )
             throw new Error("restore mismatch");
         },
+        true,
       );
       if (unsupported(stamp) || stamp.status === 429)
         throw new Error("restore failed");

@@ -1,3 +1,4 @@
+import { shareReply } from "./protocol-decisions.ts";
 import { expect, it } from "vitest";
 import { qualify } from "../../scripts/real-acceptance/probe.ts";
 import { composition } from "./support.ts";
@@ -10,6 +11,7 @@ function restart(components: ReturnType<typeof composition>) {
     components.provider,
     fresh.operator,
     fresh.journal,
+    components.checks,
   );
 }
 it.each(["versions", "trash"] as const)(
@@ -32,6 +34,7 @@ it.each(["versions", "trash"] as const)(
       components.provider,
       components.operator,
       components.journal,
+      components.checks,
     );
     expect(afterUnauthorized).toBe(true);
     expect(result.failure).toBe("token invalid or access lost");
@@ -64,7 +67,7 @@ it.each(blockedOwners)(
       if (parameters[0] === "item" && parameters[2].id === target) {
         return {
           ...reply,
-          data: { ...(reply.data as object), user_id: owner },
+          data: { ...(reply.data as object), created_by: owner },
         };
       }
       return reply;
@@ -74,6 +77,7 @@ it.each(blockedOwners)(
       components.provider,
       components.operator,
       components.journal,
+      components.checks,
     );
     expect(result).toEqual({
       success: false,
@@ -114,6 +118,7 @@ it.each(["9", 9])(
       components.provider,
       components.operator,
       components.journal,
+      components.checks,
     );
     expect(result).toMatchObject({
       success: true,
@@ -144,6 +149,7 @@ it.each(faultOutcomes)(
       components.provider,
       components.operator,
       components.journal,
+      components.checks,
     );
     expect(result).toMatchObject({
       success: false,
@@ -165,6 +171,7 @@ it.each(["cleanup", "residual"] as const)(
       components.provider,
       components.operator,
       components.journal,
+      components.checks,
     );
     expect(initial.cleanup).toBe(
       fault === "cleanup" ? "unresolved" : "not needed",
@@ -190,6 +197,7 @@ it("BR-466 known disposed retained trash permits a fresh restart", async () => {
     components.provider,
     components.operator,
     components.journal,
+    components.checks,
   );
   expect(initial).toMatchObject({
     success: true,
@@ -228,9 +236,9 @@ it.each(["incomplete", "unknown-child"])(
                   {
                     id: 99,
                     parent_id: 10,
-                    user_id: "9",
+                    created_by: "9",
                     name: "unknown-child",
-                    is_trashed: true,
+                    status: "trashed",
                   },
                 ],
           has_more: variant === "incomplete",
@@ -272,16 +280,22 @@ it.each(removalFailures)(
       const reply = await request(...parameters);
       if (dispatched && fault === "contradiction" && method === "GET") {
         if (route === "share-delete" && alias === "share")
-          return { status: 200, data: { enabled: true } };
+          return shareReply(true);
         if (route === "trash-purge" && alias === "trash-read")
           return {
             status: 200,
-            data: { id: 12, parent_id: 10, user_id: "9", is_trashed: true },
+            data: { id: 12, parent_id: 10, created_by: "9", status: "trashed" },
           };
       }
       return reply;
     };
-    const result = await qualify(c.setup, c.provider, c.operator, c.journal);
+    const result = await qualify(
+      c.setup,
+      c.provider,
+      c.operator,
+      c.journal,
+      c.checks,
+    );
     expect(dispatched).toBe(true);
     expect(result.success).toBe(false);
     expect(result.failure).toBe("probe failed");
@@ -341,11 +355,17 @@ it.each(["lost-response", "contradicted-readback", "unverifiable"])(
         shareReads++;
         if (fault === "unverifiable") throw new Error("share unavailable");
         if (fault === "contradicted-readback" && shareReads === 1)
-          return { status: 200, data: { enabled: false } };
+          return shareReply(false);
       }
       return reply;
     };
-    const result = await qualify(c.setup, c.provider, c.operator, c.journal);
+    const result = await qualify(
+      c.setup,
+      c.provider,
+      c.operator,
+      c.journal,
+      c.checks,
+    );
     expect(result.success).toBe(false);
     expect(result.failure).toBe("probe failed");
     expect(result.results.share).toBe("not run");
@@ -402,12 +422,147 @@ it.each(["wrong-name", "anchor-id"])(
         return { status: 200, data: [], has_more: false };
       return reply;
     };
-    const result = await qualify(c.setup, c.provider, c.operator, c.journal);
+    const result = await qualify(
+      c.setup,
+      c.provider,
+      c.operator,
+      c.journal,
+      c.checks,
+    );
     expect(result.success).toBe(false);
     expect(result.failure).toBe("probe failed");
     expect(result.cleanup).toBe("unresolved");
     expect(c.journal.unresolved).toBe(true);
     expect(c.provider.writes).toEqual([{ route: "create" }]);
     expect(c.provider.calls.slice(-2)).toEqual(["item", "children"]);
+  },
+);
+
+const candidateDenials = [
+  {
+    route: "share",
+    changes: { share: "not qualified" },
+    cleanup: "clean",
+    success: true,
+  },
+  {
+    route: "share-delete",
+    changes: { share: "not qualified" },
+    cleanup: "unresolved",
+    success: false,
+  },
+  {
+    route: "version-delete",
+    changes: { versionDelete: "not qualified" },
+    cleanup: "clean",
+    success: true,
+  },
+  {
+    route: "trash-purge",
+    changes: { trashPurge: "not qualified" },
+    cleanup: "retained trash/history",
+    success: true,
+  },
+  {
+    route: "timestamp",
+    changes: { timestamp: "not qualified", anchor: "not qualified" },
+    cleanup: "clean",
+    success: true,
+  },
+];
+it.each(candidateDenials)(
+  "TestBR461 exploratory $route 401 preserves teardown",
+  async ({ route, changes, cleanup, success }) => {
+    const c = routeComposition("anchor", "none");
+    const request = c.provider.request.bind(c.provider);
+    let denials = 0;
+    c.provider.request = (...parameters) => {
+      if (parameters[0] === route && parameters[1] !== "GET") {
+        denials++;
+        return Promise.resolve({ status: 401 });
+      }
+      return request(...parameters);
+    };
+    const result = await qualify(
+      c.setup,
+      c.provider,
+      c.operator,
+      c.journal,
+      c.checks,
+    );
+    expect(denials).toBe(1);
+    expect(c.operator.tokenLost).toBe(false);
+    expect(result).toEqual({
+      success,
+      cleanup,
+      failure: success ? "none" : "probe failed",
+      results: {
+        identity: "qualified",
+        inventory: "qualified",
+        anchor: "qualified",
+        versions: "qualified",
+        share: "qualified",
+        trash: "qualified",
+        timestamp: "qualified",
+        versionDelete: "qualified",
+        trashPurge: "qualified",
+        B: "pending setup",
+        ...changes,
+      },
+    });
+    expect(c.provider.trashed).toBe(true);
+    expect(c.attempted.slice(-4)).toEqual([
+      "children:GET",
+      "item:GET",
+      "download:GET",
+      "item:GET",
+    ]);
+  },
+);
+
+it.each([8, 9])(
+  "TestBR466 retained-trash bound admits exactly eight, count=%s",
+  async (count) => {
+    const c = composition({ unsupported: true });
+    const request = c.provider.request.bind(c.provider);
+    const retained = Array.from({ length: count }, (_, index) => ({
+      id: 100 + index,
+      parent_id: 10,
+      created_by: 9,
+      name: `qualification-${String(index).padStart(32, "0")}`,
+      status: "trashed",
+    }));
+    c.provider.request = (...parameters) => {
+      const [route, , params] = parameters;
+      if (route === "trash-read" && params.id !== 12) {
+        return Promise.resolve(
+          params.id === undefined
+            ? { status: 200, data: retained, has_more: false }
+            : {
+                status: 200,
+                data: retained.find((item) => item.id === params.id),
+              },
+        );
+      }
+      return request(...parameters);
+    };
+    const result = await qualify(
+      c.setup,
+      c.provider,
+      c.operator,
+      c.journal,
+      c.checks,
+    );
+    expect(result.success).toBe(count === 8);
+    expect(result.failure).toBe(count === 8 ? "none" : "probe failed");
+    expect(result.cleanup).toBe(
+      count === 8 ? "retained trash/history" : "not needed",
+    );
+    expect(c.provider.writes.map((entry) => entry.route)).toEqual(
+      count === 8
+        ? ["create", "timestamp", "upload", "share", "trash", "trash-purge"]
+        : [],
+    );
+    expect(c.journal.unresolved).toBe(false);
   },
 );

@@ -109,7 +109,8 @@ No provider ceiling is sought; the cap does not demonstrate achieved throughput.
 
 ## Failure, uncertainty and recovery
 
-The anchor first carries the run marker, before disposable-child creation, so a
+The probe first creates a disposable child and qualifies its timestamp setter.
+Only a qualified setter permits writing the run marker to the anchor. A
 residual live probe or unexpected anchor blocks later mutation. Every write has
 a flushed private intent before dispatch and an ACK only after
 its definite result and exact read-back. Lost creates are searched read-only by
@@ -118,7 +119,16 @@ Other uncertain writes are reconciled only at their exact target. Contradictions
 unresolved state or insufficient bounds stop dependent mutations. Always-run
 cleanup uses only proven targets and reserved bounds. Unsupported removal falls
 back to verified child trashing and reports retained history/trash. Proven child
-trash disposal permits a later run; unknown disposal never does.
+trash disposal permits a later run within the retained-trash bound; unknown
+disposal never does. Before writing, v1 requires one explicitly complete scoped
+trash page containing at most 8 retained children. Each must have an exact
+prefix parent, matching `created_by`, a run-unique qualification name and
+`status === "trashed"`, confirmed by an exact-reference read. A ninth retained
+child or an incomplete page refuses all new writes. When purge is not qualified,
+the owner must manually purge only the verified disposable qualification children
+in the provider interface before restarting, bringing retained trash back to at
+most 8. Do not purge the anchor or unrelated items. This manual action is outside
+the probe; v1 does not page the trash listing.
 
 A later invocation first reads the fixed prefix, scoped trash and known anchor
 state. Residual live data, ambiguous ownership, unresolved trash or changed anchor
@@ -134,7 +144,8 @@ The first unexpected 401 on boundary or expected access stops with:
 ACCEPTANCE_TOKEN_INVALID_OR_ACCESS_LOST: token invalid or access lost; verify test-drive access or replace the affected account token in the protected real-acceptance environment and update its expiry setup record
 ```
 
-Deliberate denial assertions are exempt. No raw provider error is printed.
+Exploratory candidate-route 401 responses are `not qualified` and do not stop
+known-target teardown. Deliberate denial assertions are exempt. No raw provider error is printed.
 
 ## Public evidence and interpretation
 
@@ -166,3 +177,22 @@ and `deferred in v1` remain explicit limitations. Curate reusable measured facts
 in a separately reviewed dated `docs/observations/kdrive-api.md` update linked to
 that evidence; no per-run output is committed. BRs/capabilities remain pending
 until acceptance on the actual main SHA is recorded in #87.
+
+## Observed response limits in phase 1
+
+The recorded init response contains `data.drives[].id` and `role`, but no
+`data.account.id`, `data.user.id`, `has_more` or `cursor`. The current boundary
+therefore refuses writes without terminal inventory proof; protected setup
+cannot replace that proof. Item ownership uses observed `created_by`, normalized
+with `String()` and compared exactly to the protected A user identifier. Disposal
+uses observed `status === "trashed"` and the former `parent_id`.
+
+The candidate link response's `data.enabled` and version-list entries' `id`
+have not been observed on those routes either. Their production checks remain
+fail-closed. Unit state-machine tests inject abstract qualification decisions for
+these unavailable contracts; the doubles do not manufacture those response
+fields. Launcher rehearsals exercise both the recorded-init refusal with the
+production checks and downstream supported/unsupported scenarios with explicit
+synthetic protocol decisions. Those decisions are no provider qualification or
+Real evidence. Timestamp setter read-back uses observed item `last_modified_at`;
+whether the candidate route can set it remains to be qualified.

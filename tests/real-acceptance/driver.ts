@@ -87,6 +87,7 @@ if (argumentsList.includes("rm")) {
     return Promise.resolve();
   };
   const components = composition({
+    ...(scenario === "unsupported" ? { unsupported: true } : {}),
     ...(scenario === "failure" ? { unauthorized: true } : {}),
     ...(scenario === "uncertain" ? { fault: "lost-create" as const } : {}),
     ...(scenario === "cleanup" ? { fault: "cleanup" as const } : {}),
@@ -96,7 +97,7 @@ if (argumentsList.includes("rm")) {
   const provenance = { run: "123", attempt: 1, sha: "a".repeat(40) };
   const publisher = githubDouble({
     ...provenance,
-    success: scenario === "success",
+    success: scenario === "success" || scenario === "unsupported",
   });
   const mode = argumentsList[entryIndex + 1];
   const request = components.provider.request.bind(components.provider);
@@ -117,6 +118,18 @@ if (argumentsList.includes("rm")) {
   process.argv = [process.execPath, entryPath, mode ?? ""];
   try {
     await entry.main({
+      // Synthetic protocol decisions exercise the downstream launcher; they
+      // are not claims about unobserved provider response contracts.
+      ...(scenario === "observed-init"
+        ? {}
+        : {
+            checks: {
+              ...components.checks,
+              share: () => components.provider.shareState(),
+              versions: (reply: { status: number }) =>
+                reply.status === 200 ? [1] : undefined,
+            },
+          }),
       api: (route, method, body) =>
         route.includes("/environments/")
           ? Promise.resolve(policy(route))

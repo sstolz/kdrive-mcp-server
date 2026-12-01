@@ -247,3 +247,34 @@ it.each([
     expect(lookups).toBe(0);
   },
 );
+
+it.each(["init", "item", "download", "versions", "trash", "share"] as const)(
+  "TestBR461 expected-access %s 401 stops even an otherwise exploratory alias",
+  async (route) => {
+    const c = composition();
+    expect(
+      await c.operator.call(
+        route,
+        route === "trash" ? "DELETE" : "GET",
+        () => Promise.resolve({ status: 401 }),
+        true,
+      ),
+    ).toEqual({ status: 401 });
+    expect(c.operator.tokenLost).toBe(true);
+    expect(c.operator.stopped).toBe(true);
+    await c.operator.cleanup();
+    expect(() => {
+      c.operator.reserve(1, 0);
+    }).toThrow("operator bound");
+    expect(
+      c.operator
+        .metrics()
+        .filter((row) => row.count > 0)
+        .map((row) => ({
+          route: row.route,
+          error: row.error,
+          count: row.count,
+        })),
+    ).toEqual([{ route, error: 1, count: 1 }]);
+  },
+);

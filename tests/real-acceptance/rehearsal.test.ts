@@ -159,7 +159,74 @@ function isRunning(processId: number | undefined) {
     return false;
   }
 }
+const notRun = {
+  identity: "qualified",
+  inventory: "qualified",
+  anchor: "not run",
+  versions: "not run",
+  share: "not run",
+  trash: "not run",
+  timestamp: "not run",
+  versionDelete: "not run",
+  trashPurge: "not run",
+  B: "pending setup",
+};
+const supported = {
+  ...notRun,
+  anchor: "qualified",
+  versions: "qualified",
+  share: "qualified",
+  timestamp: "qualified",
+  trash: "qualified",
+  versionDelete: "not qualified",
+  trashPurge: "not qualified",
+};
+const unavailableBoundary = {
+  ...notRun,
+  identity: "not qualified",
+  inventory: "not qualified",
+};
+const expectedResults: Record<string, Record<string, string>> = {
+  success: supported,
+  unsupported: {
+    ...supported,
+    anchor: "not qualified",
+    versions: "not qualified",
+    share: "not qualified",
+    timestamp: "not qualified",
+  },
+  "observed-init": unavailableBoundary,
+  refusal: {},
+  "absent-A": {},
+  failure: unavailableBoundary,
+  uncertain: {
+    ...notRun,
+    versionDelete: "not qualified",
+    trash: "qualified",
+    trashPurge: "not qualified",
+  },
+  cleanup: { ...supported, trash: "not run" },
+  cancel: { B: "pending setup" },
+  timeout: { B: "pending setup" },
+  restart: notRun,
+};
 const outcomes = [
+  {
+    scenario: "unsupported",
+    exit: 0,
+    policy: "qualified",
+    cleanup: "retained trash/history",
+    failure: "none",
+    localState: "removed",
+  },
+  {
+    scenario: "observed-init",
+    exit: 2,
+    policy: "qualified",
+    cleanup: "not needed",
+    failure: "probe failed",
+    localState: "removed",
+  },
   {
     scenario: "success",
     exit: 0,
@@ -293,6 +360,7 @@ it.each(outcomes)(
       failure: outcome.failure,
       localState: outcome.localState,
     });
+    expect(summary.results).toEqual(expectedResults[outcome.scenario]);
     const finalizer = runTarget(
       "real-acceptance-finalize",
       docker,
