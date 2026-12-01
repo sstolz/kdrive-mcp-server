@@ -1,5 +1,6 @@
 import {
   chmodSync,
+  cpSync,
   mkdtempSync,
   mkdirSync,
   writeFileSync,
@@ -75,10 +76,39 @@ function runTarget(
   environment: NodeJS.ProcessEnv,
 ) {
   return spawnSync("make", [target, "MODE=qualification", `DOCKER=${docker}`], {
+    cwd: environment.REHEARSAL_CHECKOUT!,
     env: environment,
     encoding: "utf8",
     timeout: 20_000,
   });
+}
+// Copy only launcher inputs; dependencies are read through a link, never installed.
+function temporaryCheckout(directory: string) {
+  const checkout = join(directory, "checkout");
+  mkdirSync(checkout);
+  for (const name of [
+    "Makefile",
+    "scripts",
+    "compose.yaml",
+    "compose.real-acceptance.yaml",
+    "package.json",
+    "dist",
+  ]) {
+    cpSync(resolve(name), join(checkout, name), { recursive: true });
+  }
+  symlinkSync(resolve("node_modules"), join(checkout, "node_modules"));
+  return checkout;
+}
+function checkoutListing(directory = process.cwd()): string[] {
+  return readdirSync(directory, { withFileTypes: true })
+    .filter((entry) => ![".git", "node_modules"].includes(entry.name))
+    .flatMap((entry) => {
+      const nested = entry.isDirectory()
+        ? checkoutListing(join(directory, entry.name))
+        : [];
+      return [entry.name, ...nested.map((name) => `${entry.name}/${name}`)];
+    })
+    .sort();
 }
 function isRunning(processId: number | undefined) {
   if (processId === undefined) return false;
@@ -175,8 +205,13 @@ it.each(outcomes)(
   async (outcome) => {
     const directory = mkdtempSync(join(tmpdir(), "qualification-double-"));
     testDirectories.push(directory);
+    const before = checkoutListing();
+    const checkout = temporaryCheckout(directory);
     const docker = fakeDocker(directory);
-    const environment = rehearsalEnvironment(directory, outcome.scenario);
+    const environment = {
+      ...rehearsalEnvironment(directory, outcome.scenario),
+      REHEARSAL_CHECKOUT: checkout,
+    };
     const existingSummary = "existing workflow summary\n";
     writeFileSync(environment.GITHUB_STEP_SUMMARY, existingSummary);
     const publicEnvironment = Object.fromEntries(
@@ -185,6 +220,7 @@ it.each(outcomes)(
       ),
     );
     const evidence = join(
+      checkout,
       "artifacts",
       artifactName({ run: "123", attempt: 1, sha: "a".repeat(40) }),
     );
@@ -280,6 +316,7 @@ it.each(outcomes)(
       "qualification",
     ]);
     expect(invocations).not.toContain("private-canary");
+    expect(checkoutListing()).toEqual(before);
   },
   30_000,
 );

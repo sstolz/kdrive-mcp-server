@@ -11,7 +11,6 @@ import { setTimeout } from "node:timers/promises";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import type { main } from "../../scripts/real-acceptance/entry.ts";
-import { clock } from "../../scripts/real-acceptance/operator.ts";
 import { wireComposition } from "./wire.ts";
 import { composition, githubDouble, policy } from "./support.ts";
 
@@ -76,7 +75,11 @@ if (argumentsList.includes("rm")) {
 ) {
   await interruptClient();
 } else if (entryIndex !== -1) {
-  // Virtualize external time, keeping the real Operator and reservation logic.
+  // Use the copied entry's module instance, so its real Operator sees virtual time.
+  const entryPath = resolve(argumentsList[entryIndex]!);
+  const { clock } = (await import(
+    new URL("./operator.ts", pathToFileURL(entryPath)).href
+  )) as typeof import("../../scripts/real-acceptance/operator.ts");
   let virtualTime = 0;
   clock.now = () => virtualTime;
   clock.sleep = (milliseconds) => {
@@ -108,7 +111,6 @@ if (argumentsList.includes("rm")) {
     return request(...parameters);
   };
   if (mode === "run") writeFileSync(running, String(process.pid));
-  const entryPath = resolve(argumentsList[entryIndex]!);
   const entry = (await import(pathToFileURL(entryPath).href)) as {
     main: typeof main;
   };
@@ -131,7 +133,7 @@ if (argumentsList.includes("rm")) {
       },
       network: wire.network,
       paths: {
-        artifacts: "artifacts",
+        artifacts: join(directory, "checkout", "artifacts"),
         private:
           process.env.RA_SECRET_DIR ?? join(directory, "not-provisioned"),
         evidence:

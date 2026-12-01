@@ -192,8 +192,11 @@ export function childProbes(
           throw new Error("trash contradiction");
       },
     );
-    if (unsupported(reply) || reply.status === 429)
+    if (unsupported(reply)) {
+      result.results.trash = "not qualified";
       throw new Error("cleanup not executed");
+    }
+    if (reply.status === 429) throw new Error("cleanup not executed");
     result.results.trash = "qualified";
     const purge = await write(
       setup,

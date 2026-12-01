@@ -7,7 +7,6 @@ import {
   call as requestProbe,
   children,
   good as requireSuccess,
-  identity,
   numeric,
   owned,
   unsupported,
@@ -53,7 +52,8 @@ export async function qualify(
   };
   let child: number | undefined,
     anchorChanged = false,
-    writesAllowed = false;
+    writesAllowed = false,
+    writesBlocked = false as boolean; // set inside prepareProbe(); widened so TS does not narrow it to `false`
   let anchorExpected = setup.initial;
   const runName = `qualification-${randomBytes(16).toString("hex")}`;
   const verifyItem = async (id: number, parent: number) =>
@@ -132,15 +132,18 @@ export async function qualify(
         id: setup.anchor,
       }),
     );
-    // Missing owner is read-only, before any intent, including finalization.
+    const rootItem = object(root.data);
+    const initial = object(anchor.data);
+    const matchesOwner = (item: Record<string, unknown>) =>
+      (typeof item.user_id === "string" || typeof item.user_id === "number") &&
+      String(item.user_id) === setup.identity.user;
+    writesBlocked = !matchesOwner(rootItem) || !matchesOwner(initial);
     if (
-      boundaryResult.identity === "not qualified" &&
-      (identity(object(root.data).user_id) !== setup.identity.user ||
-        identity(object(anchor.data).user_id) !== setup.identity.user)
+      numeric(rootItem.id) !== setup.prefix ||
+      numeric(initial.id) !== setup.anchor ||
+      initial.parent_id !== setup.prefix
     )
-      throw new Error("owner unavailable");
-    owned(root.data, setup, setup.prefix);
-    const initial = owned(anchor.data, setup, setup.anchor, setup.prefix);
+      throw new Error("target contradiction");
     if (
       initial.name !== setup.anchorName ||
       initial.last_modified_at !== setup.modified ||
@@ -274,6 +277,21 @@ export async function qualify(
   try {
     await prepareProbe();
     await verifyResidualTrash();
+    if (writesBlocked) {
+      for (const probe of [
+        "anchor",
+        "versions",
+        "share",
+        "trash",
+        "timestamp",
+        "versionDelete",
+        "trashPurge",
+      ]) {
+        result.results[probe] = "not qualified";
+      }
+      result.failure = "refused";
+      return result;
+    }
     writesAllowed = true;
     operator.reserve(64, 32);
     // Journal slot uses exact upload target; no name-only recreation.

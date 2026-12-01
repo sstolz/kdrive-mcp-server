@@ -10,20 +10,88 @@ it("TestBR461_setup_pending_B_and_token_failure", async () => {
     const c = composition({ B });
     const result = await runQualification(runtimeDeps(c));
     expect(result.results.B).toBe(B ? "deferred in v1" : "pending setup");
-    expect(c.provider.calls.filter((r) => r === "received-share")).toHaveLength(
+    const A = [
+      "init",
+      "init",
+      "item",
+      "item",
+      "download",
+      "children",
+      "trash-read",
+      "item",
+      "upload",
+      "item",
+      "download",
+      "item",
+      "create",
+      "item",
+      "item",
+      "item",
+      "item",
+      "upload",
+      "download",
+      "versions",
+      "item",
+      "timestamp",
+      "item",
+      "item",
+      "share",
+      "share",
+      "item",
+      "version-delete",
+      "item",
+      "item",
+      "share-delete",
+      "item",
+      "trash",
+      "trash-read",
+      "trash-read",
+      "trash-purge",
+      "item",
+      "download",
+      "item",
+      "upload",
+      "item",
+      "download",
+      "item",
+      "timestamp",
+      "item",
+      "children",
+      "item",
+      "download",
+      "item",
+    ];
+    const expected = A.map((route) => ({ route, token: c.setup.token }));
+    expected.splice(
+      2,
       0,
+      ...(B
+        ? [
+            { route: "init", token: "private-B-canary" },
+            { route: "init", token: "private-B-canary" },
+          ]
+        : []),
     );
+    expect(c.provider.tokenCalls).toEqual(expected);
   }
   const c = composition({ unauthorized: true });
   const result = await runQualification(runtimeDeps(c));
   expect(result.failure).toBe("token invalid or access lost");
   expect(c.provider.calls).toEqual(["init"]);
   expect(TOKEN_FAILURE).toContain("ACCEPTANCE_TOKEN_INVALID_OR_ACCESS_LOST:");
-  const absent = runtimeDeps(composition());
+  const absentComponents = composition();
+  const absent = runtimeDeps(absentComponents);
   absent.load = () => {
     throw new Error("absent");
   };
-  expect((await runQualification(absent)).success).toBe(false);
+  expect(await runQualification(absent)).toMatchObject({
+    success: false,
+    failure: "refused",
+    policy: "qualified",
+    cleanup: "not needed",
+  });
+  expect(absentComponents.provider.calls).toEqual([]);
+  expect(absentComponents.provider.tokenCalls).toEqual([]);
 });
 it("TestBR462_secret_lifetime_and_evidence_canaries", async () => {
   const c = composition({ canary: "private-canary" });
@@ -117,4 +185,29 @@ it("BR-462 private path refusals precede credential reads and runtime dispatch",
     expect(run.status).toBe(1);
     expect(run.stdout).not.toContain("unexpected runtime");
   }
+});
+
+it("BR-466 unexpected qualification exception preserves unresolved checkpoint", async () => {
+  const c = composition();
+  const deps = runtimeDeps(c);
+  const checkpoints: unknown[] = [];
+  deps.checkpoint = (summary) => {
+    checkpoints.push(summary);
+  };
+  c.operator.cleanup = () => Promise.reject(new Error("cleanup interrupted"));
+  const result = await runQualification(deps);
+  expect(checkpoints).toHaveLength(1);
+  expect(checkpoints[0]).toMatchObject({
+    success: false,
+    cleanup: "unresolved",
+    failure: "probe failed",
+    policy: "qualified",
+  });
+  expect(result).toMatchObject({
+    success: false,
+    cleanup: "unresolved",
+    failure: "probe failed",
+    policy: "qualified",
+    localState: "removed",
+  });
 });

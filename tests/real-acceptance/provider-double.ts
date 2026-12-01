@@ -166,14 +166,18 @@ export function providerDouble(setup: Setup, options: Options) {
   }
   const provider: Provider & {
     calls: string[];
+    tokenCalls: { route: Alias; token: string }[];
     writes: { route: Alias; id?: number }[];
     trashed: boolean;
   } = {
     calls: [],
+    tokenCalls: [],
     writes: [],
     trashed: false,
-    request: (route, method, params, body) =>
-      Promise.resolve().then(() => respond(route, method, params, body)),
+    request: (route, method, params, body, _signal, token) => {
+      provider.tokenCalls.push({ route, token });
+      return Promise.resolve().then(() => respond(route, method, params, body));
+    },
   };
   return provider;
 }

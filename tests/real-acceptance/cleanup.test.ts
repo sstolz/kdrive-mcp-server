@@ -42,23 +42,66 @@ it.each(["versions", "trash"] as const)(
     ).toBe(true);
   },
 );
-it.each([undefined, "foreign"])(
-  "TestBR466 missing or foreign owner %s blocks every write",
-  async (owner) => {
-    const components = composition({ variant: "no-identity", owner });
+const blockedOwners = [
+  { target: 10, owner: undefined },
+  { target: 10, owner: "foreign" },
+  { target: 11, owner: undefined },
+  { target: 11, owner: "foreign" },
+].flatMap((testCase) =>
+  (["normal", "no-identity"] as const).map((variant) => ({
+    ...testCase,
+    variant,
+  })),
+);
+it.each(blockedOwners)(
+  "TestBR466 owner $owner on $target with $variant blocks writes while reads continue",
+  async ({ target, owner, variant }) => {
+    const components = composition({ variant });
+    const request = components.provider.request.bind(components.provider);
+    components.provider.request = async (...parameters) => {
+      const reply = await request(...parameters);
+      if (parameters[0] === "item" && parameters[2].id === target) {
+        return {
+          ...reply,
+          data: { ...(reply.data as object), user_id: owner },
+        };
+      }
+      return reply;
+    };
     const result = await qualify(
       components.setup,
       components.provider,
       components.operator,
       components.journal,
     );
-    expect(result).toMatchObject({
+    expect(result).toEqual({
       success: false,
-      failure: "probe failed",
+      failure: "refused",
       cleanup: "not needed",
+      results: {
+        identity: variant === "normal" ? "qualified" : "not qualified",
+        inventory: "qualified",
+        anchor: "not qualified",
+        versions: "not qualified",
+        share: "not qualified",
+        trash: "not qualified",
+        timestamp: "not qualified",
+        versionDelete: "not qualified",
+        trashPurge: "not qualified",
+        B: "pending setup",
+      },
     });
-    expect(result.results.identity).toBe("not qualified");
+    expect(components.provider.calls).toEqual([
+      "init",
+      "init",
+      "item",
+      "item",
+      "download",
+      "children",
+      "trash-read",
+    ]);
     expect(components.provider.writes).toEqual([]);
+    expect(components.journal.entries).toEqual([]);
   },
 );
 it.each(["9", 9])(

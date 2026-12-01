@@ -16,6 +16,8 @@ export type GithubFault =
   | "artifact"
   | "window"
   | "ambiguous"
+  | "overlapping-windows"
+  | "earlier-window"
   | "unreadable"
   | "publish"
   | "closed";
@@ -39,24 +41,33 @@ export function githubDouble(
           created_at:
             fault === "window"
               ? "2026-12-02T00:00:00Z"
-              : "2026-12-01T00:01:00Z",
+              : summary.attempt === 2 &&
+                  fault !== "earlier-window" &&
+                  fault !== "overlapping-windows"
+                ? "2026-12-01T00:03:00Z"
+                : "2026-12-01T00:01:00Z",
         },
       ],
     };
   }
-  function jobMetadata() {
+  function jobMetadata(route: string) {
+    const attempt = Number(route.split("/attempts/")[1]?.split("/")[0]);
     return {
       total_count: fault === "ambiguous" ? 3 : 1,
       jobs: [
         {
           name: fault === "job" ? "other" : "real-acceptance",
           run_id: 123,
-          run_attempt: 1,
+          run_attempt: attempt,
           head_sha: sha,
           status: "completed",
           conclusion: summary.success ? "success" : "failure",
-          started_at: "2026-12-01T00:00:00Z",
-          completed_at: "2026-12-01T00:02:00Z",
+          started_at:
+            attempt === 1 || fault === "overlapping-windows"
+              ? "2026-12-01T00:00:00Z"
+              : "2026-12-01T00:02:00Z",
+          completed_at:
+            attempt === 1 ? "2026-12-01T00:02:00Z" : "2026-12-01T00:04:00Z",
         },
       ],
     };
@@ -73,14 +84,14 @@ export function githubDouble(
       event: fault === "event" ? "pull_request" : "workflow_dispatch",
       head_branch: fault === "ref" ? "other" : "main",
       head_sha: fault === "sha" ? "b".repeat(40) : sha,
-      run_attempt: fault === "attempt" ? 2 : 1,
+      run_attempt: fault === "attempt" ? summary.attempt + 1 : summary.attempt,
     };
   }
   function respond(route: string, method?: "POST", body?: unknown): unknown {
     if (fault === "unreadable") throw new Error("unavailable");
     if (route.includes("/compare/")) return { status: "identical" };
     if (route.endsWith("/artifacts?per_page=100")) return artifactMetadata();
-    if (route.includes("/jobs?per_page=100")) return jobMetadata();
+    if (route.includes("/jobs?per_page=100")) return jobMetadata(route);
     if (route.endsWith("/issues/87"))
       return { state: fault === "closed" ? "closed" : "open" };
     if (method === "POST") {

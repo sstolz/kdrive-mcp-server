@@ -59,7 +59,7 @@ function validateSecretReference(name: string, value: string, path: string[]) {
 function validateText(value: string, path: string[]) {
   const text = value.replaceAll(/\s/gu, "");
   if (
-    /tojson\(secrets\)|secrets\[/iu.test(text) ||
+    /\bsecrets\b(?!\.[A-Z_]\w*\b)/iu.test(text) ||
     (path.at(-1) === "secrets" && text.toLowerCase() === "inherit")
   ) {
     throw new Error("secret policy");

@@ -54,6 +54,12 @@ export async function runQualification(
       },
     );
     const setup = await dependencies.load();
+    result = {
+      success: false,
+      results: { B: setup.B ? "deferred in v1" : "pending setup" },
+      cleanup: "unresolved",
+      failure: "probe failed",
+    };
     await dependencies.checkpoint?.({
       version: 1,
       mode: "qualification",

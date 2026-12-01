@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { readFileSync, readdirSync } from "node:fs";
 import { expect, it } from "vitest";
 import { parse } from "yaml";
@@ -191,18 +192,19 @@ it("TestBR015_v8_acceptance_secret_policy", () => {
   expect(() => {
     validatePolicy(all);
   }).not.toThrow();
-  for (const value of [
-    "${{ toJSON(secrets) }}",
-    "${{ secrets['ACCEPTANCE_A_TOKEN'] }}",
-    "${{ secrets[inputs.key] }}",
-    "${{ secrets.ACCEPTANCE_A_TOKEN }}",
-  ]) {
+  for (const [value, error] of [
+    ["${{ toJSON(secrets) }}", "secret policy"],
+    ["${{ join(secrets.*, ',') }}", "secret policy"],
+    ["${{ secrets['ACCEPTANCE_A_TOKEN'] }}", "secret policy"],
+    ["${{ secrets[inputs.key] }}", "secret policy"],
+    ["${{ secrets.ACCEPTANCE_A_TOKEN }}", "acceptance secret policy"],
+  ] as const) {
     expect(() => {
       validatePolicy({
         ...all,
         "bad.yml": { jobs: { other: { steps: [{ env: { BAD: value } }] } } },
       });
-    }).toThrow();
+    }).toThrow(error);
   }
   for (const environment of [
     "real-acceptance",
@@ -214,7 +216,7 @@ it("TestBR015_v8_acceptance_secret_policy", () => {
         ...all,
         "bad.yml": { jobs: { other: { environment } } },
       });
-    }).toThrow();
+    }).toThrow("environment policy");
   }
   expect(() => {
     validatePolicy({
@@ -223,5 +225,12 @@ it("TestBR015_v8_acceptance_secret_policy", () => {
         jobs: { reusable: { uses: "./x.yml", secrets: "inherit" } },
       },
     });
-  }).toThrow();
+  }).toThrow("secret policy");
+});
+
+it("BR-463 release workflow remains byte-for-byte unchanged", () => {
+  const release = readFileSync(".github/workflows/release.yml");
+  expect(createHash("sha256").update(release).digest("hex")).toBe(
+    "1d9e7e028235ea6736a538d82a065748fe3b59f5831892dded5f4cc6a9d85fcf",
+  );
 });
