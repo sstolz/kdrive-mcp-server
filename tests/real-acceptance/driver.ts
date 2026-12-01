@@ -1,0 +1,167 @@
+// External Docker/Compose adapter. All entry modes execute production main().
+import {
+  appendFileSync,
+  existsSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { spawn } from "node:child_process";
+import { setTimeout } from "node:timers/promises";
+import { join, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
+import type { main } from "../../scripts/real-acceptance/entry.ts";
+import { wireComposition } from "./wire.ts";
+import { composition, githubDouble, policy } from "./support.ts";
+
+const directory = process.env.REHEARSAL_DIR!;
+const scenario = process.env.REHEARSAL_SCENARIO;
+const argumentsList = process.argv.slice(2);
+const running = join(directory, "qualification-running");
+if (Object.keys(process.env).some((key) => key.startsWith("ACCEPTANCE_"))) {
+  throw new Error("Docker CLI received account setup");
+}
+appendFileSync(
+  join(directory, "docker-invocations"),
+  `${JSON.stringify(argumentsList)}\n`,
+);
+const entryIndex = argumentsList.indexOf("scripts/real-acceptance/entry.ts");
+function stopContainer() {
+  if (!existsSync(running)) return;
+  const processId = Number(readFileSync(running, "utf8"));
+  try {
+    process.kill(processId, "SIGKILL");
+  } catch (error) {
+    if (
+      !(error instanceof Error) ||
+      !("code" in error) ||
+      error.code !== "ESRCH"
+    ) {
+      throw error;
+    }
+  }
+  rmSync(running, { force: true });
+}
+async function interruptClient() {
+  const container = spawn(
+    process.execPath,
+    [process.argv[1]!, ...argumentsList],
+    {
+      detached: true,
+      stdio: "ignore",
+      env: { ...process.env, REHEARSAL_CONTAINER: "1" },
+    },
+  );
+  container.unref();
+  for (let attempt = 0; attempt < 1000; attempt++) {
+    if (existsSync(join(directory, "container-ready"))) {
+      process.kill(process.pid, scenario === "cancel" ? "SIGTERM" : "SIGKILL");
+      return;
+    }
+    await setTimeout(5);
+  }
+  stopContainer();
+  throw new Error("container did not reach checkpoint");
+}
+// Compose kill may omit one-off run containers; rm --stop must terminate them.
+if (argumentsList.includes("rm")) {
+  stopContainer();
+} else if (argumentsList.includes("kill")) {
+  process.exitCode = 1;
+} else if (
+  argumentsList.at(-1) === "run" &&
+  (scenario === "cancel" || scenario === "timeout") &&
+  process.env.REHEARSAL_CONTAINER !== "1"
+) {
+  await interruptClient();
+} else if (entryIndex !== -1) {
+  // Use the copied entry's module instance, so its real Operator sees virtual time.
+  const entryPath = resolve(argumentsList[entryIndex]!);
+  const { clock } = (await import(
+    new URL("./operator.ts", pathToFileURL(entryPath)).href
+  )) as typeof import("../../scripts/real-acceptance/operator.ts");
+  let virtualTime = 0;
+  clock.now = () => virtualTime;
+  clock.sleep = (milliseconds) => {
+    virtualTime += milliseconds;
+    return Promise.resolve();
+  };
+  const components = composition({
+    ...(scenario === "unsupported" ? { unsupported: true } : {}),
+    ...(scenario === "failure" ? { unauthorized: true } : {}),
+    ...(scenario === "uncertain" ? { fault: "lost-create" as const } : {}),
+    ...(scenario === "cleanup" ? { fault: "cleanup" as const } : {}),
+    ...(scenario === "restart" ? { fault: "residual" as const } : {}),
+  });
+  const wire = await wireComposition(components);
+  const provenance = { run: "123", attempt: 1, sha: "a".repeat(40) };
+  const publisher = githubDouble({
+    ...provenance,
+    success: scenario === "success" || scenario === "unsupported",
+  });
+  const mode = argumentsList[entryIndex + 1];
+  const request = components.provider.request.bind(components.provider);
+  components.provider.request = (...parameters) => {
+    if (
+      parameters[0] === "create" &&
+      (scenario === "cancel" || scenario === "timeout")
+    ) {
+      writeFileSync(join(directory, "container-ready"), "checkpoint reached");
+      return new Promise<never>(() => undefined);
+    }
+    return request(...parameters);
+  };
+  if (mode === "run") writeFileSync(running, String(process.pid));
+  const entry = (await import(pathToFileURL(entryPath).href)) as {
+    main: typeof main;
+  };
+  process.argv = [process.execPath, entryPath, mode ?? ""];
+  try {
+    await entry.main({
+      // Synthetic protocol decisions exercise the downstream launcher; they
+      // are not claims about unobserved provider response contracts.
+      ...(scenario === "observed-init"
+        ? {}
+        : {
+            checks: {
+              ...components.checks,
+              share: () => components.provider.shareState(),
+              versions: (reply: { status: number }) =>
+                reply.status === 200 ? [1] : undefined,
+            },
+          }),
+      api: (route, method, body) =>
+        route.includes("/environments/")
+          ? Promise.resolve(policy(route))
+          : publisher.api(route, method, body),
+      runGit: (gitArguments) => {
+        if (gitArguments.includes("ls-remote")) {
+          return `${provenance.sha} refs/heads/main`;
+        }
+        if (gitArguments.includes("rev-parse")) return provenance.sha;
+        if (gitArguments.includes("status")) {
+          return scenario === "refusal" ? " M changed" : "";
+        }
+        throw new Error("unexpected inspection command");
+      },
+      network: wire.network,
+      paths: {
+        artifacts: join(directory, "checkout", "artifacts"),
+        private:
+          process.env.RA_SECRET_DIR ?? join(directory, "not-provisioned"),
+        evidence:
+          process.env.RA_EVIDENCE_DIR ?? join(directory, "not-provisioned"),
+        state: directory,
+      },
+    });
+    if (mode === "publish") {
+      writeFileSync(
+        join(directory, "published"),
+        publisher.comments.join("\n"),
+      );
+    }
+    if (mode === "run") rmSync(running, { force: true });
+  } finally {
+    await wire.close();
+  }
+}

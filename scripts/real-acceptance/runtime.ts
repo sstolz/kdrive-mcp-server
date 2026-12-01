@@ -1,0 +1,107 @@
+import { admission, type Admission, type Api } from "./admission.ts";
+import {
+  qualify,
+  type Setup,
+  type Provider,
+  Journal,
+  type ProbeResult,
+} from "./probe.ts";
+import type { ProbeChecks } from "./probe-protocol.ts";
+import { Operator } from "./operator.ts";
+export { TOKEN_FAILURE } from "./probe.ts";
+export interface Provenance {
+  sha: string;
+  run: string;
+  attempt: number;
+  date: string;
+}
+export interface Summary extends ProbeResult, Provenance {
+  version: 1;
+  mode: "qualification";
+  policy: "qualified" | "refused";
+  metrics: ReturnType<Operator["metrics"]>;
+  maximumWindow: number;
+  pacingWait: number;
+  localState: "removed" | "unresolved";
+}
+export interface RuntimeDeps {
+  checks?: ProbeChecks | undefined;
+  context: Provenance;
+  inspect(): Admission | Promise<Admission>;
+  api: Api;
+  load(): Setup | Promise<Setup>;
+  provider: Provider;
+  operator: Operator;
+  journal: Journal;
+  remove(): void | Promise<void>;
+  checkpoint?(summary: Summary): void | Promise<void>;
+}
+export async function runQualification(
+  dependencies: RuntimeDeps,
+): Promise<Summary> {
+  let policy: Summary["policy"] = "refused";
+  let result: ProbeResult = {
+    success: false,
+    results: {},
+    cleanup: "not needed",
+    failure: "refused",
+  };
+  let localState: Summary["localState"] = "unresolved";
+  try {
+    await admission(
+      await dependencies.inspect(),
+      dependencies.api,
+      (status) => {
+        policy = status;
+      },
+    );
+    const setup = await dependencies.load();
+    result = {
+      success: false,
+      results: { B: setup.B ? "deferred in v1" : "pending setup" },
+      cleanup: "unresolved",
+      failure: "probe failed",
+    };
+    await dependencies.checkpoint?.({
+      version: 1,
+      mode: "qualification",
+      ...dependencies.context,
+      success: false,
+      results: { B: setup.B ? "deferred in v1" : "pending setup" },
+      cleanup: "unresolved",
+      failure: "probe failed",
+      policy,
+      metrics: dependencies.operator.metrics(),
+      maximumWindow: dependencies.operator.maximumWindow,
+      pacingWait: dependencies.operator.pacingWait,
+      localState: "unresolved",
+    });
+    result = await qualify(
+      setup,
+      dependencies.provider,
+      dependencies.operator,
+      dependencies.journal,
+      dependencies.checks,
+    );
+  } catch {
+    result.success = false;
+  } finally {
+    try {
+      await dependencies.remove();
+      localState = "removed";
+    } catch {
+      result.success = false;
+    }
+  }
+  return {
+    version: 1,
+    mode: "qualification",
+    ...dependencies.context,
+    ...result,
+    policy,
+    metrics: dependencies.operator.metrics(),
+    maximumWindow: dependencies.operator.maximumWindow,
+    pacingWait: dependencies.operator.pacingWait,
+    localState,
+  };
+}

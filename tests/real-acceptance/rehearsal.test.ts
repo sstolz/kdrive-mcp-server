@@ -1,0 +1,468 @@
+import {
+  chmodSync,
+  cpSync,
+  mkdtempSync,
+  mkdirSync,
+  writeFileSync,
+  readFileSync,
+  existsSync,
+  symlinkSync,
+  readdirSync,
+  rmSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { spawnSync } from "node:child_process";
+import { setTimeout } from "node:timers/promises";
+import { afterEach, expect, it } from "vitest";
+import {
+  artifactName,
+  validateSummary,
+} from "../../scripts/real-acceptance/evidence.ts";
+import { runQualification } from "../../scripts/real-acceptance/runtime.ts";
+import { composition, runtimeDeps } from "./support.ts";
+import { TOKEN_FAILURE } from "../../scripts/real-acceptance/probe.ts";
+
+const testDirectories: string[] = [];
+afterEach(() => {
+  for (const directory of testDirectories.splice(0)) {
+    const runningFile = join(directory, "qualification-running");
+    if (!existsSync(runningFile)) continue;
+    const processId = Number(readFileSync(runningFile, "utf8"));
+    if (isRunning(processId)) process.kill(processId, "SIGKILL");
+    rmSync(runningFile, { force: true });
+  }
+});
+
+function rehearsalEnvironment(directory: string, scenario: string) {
+  return {
+    ...process.env,
+    MODE: "qualification",
+    GITHUB_REPOSITORY: "sstolz/kdrive-mcp-server",
+    GITHUB_EVENT_NAME: "workflow_dispatch",
+    GITHUB_REF: "refs/heads/main",
+    REHEARSAL_SCENARIO: scenario,
+    REHEARSAL_DIR: directory,
+    RUNNER_TEMP: directory,
+    GITHUB_STEP_SUMMARY: join(directory, "step-summary"),
+    GITHUB_RUN_ID: "123",
+    GITHUB_RUN_ATTEMPT: "1",
+    GITHUB_SHA: "a".repeat(40),
+    ACCEPTANCE_A_TOKEN: scenario === "absent-A" ? "" : "private-canary",
+    ACCEPTANCE_A_IDENTITY: JSON.stringify({ account: "8", user: "9" }),
+    ACCEPTANCE_A_DRIVES: "[101,102]",
+    ACCEPTANCE_PROBE: JSON.stringify({
+      drive: 101,
+      prefix: 10,
+      anchor: 11,
+      anchorName: "private-anchor",
+      initial: "synthetic initial",
+      modified: 1000,
+    }),
+  };
+}
+function fakeDocker(directory: string) {
+  const docker = join(directory, "docker");
+  writeFileSync(
+    docker,
+    `#!/bin/sh\nexec node '${resolve("tests/real-acceptance/driver.ts")}' "$@"\n`,
+  );
+  chmodSync(docker, 0o700);
+  return docker;
+}
+function runTarget(
+  target: string,
+  docker: string,
+  environment: NodeJS.ProcessEnv,
+) {
+  return spawnSync("make", [target, "MODE=qualification", `DOCKER=${docker}`], {
+    cwd: environment.REHEARSAL_CHECKOUT!,
+    env: environment,
+    encoding: "utf8",
+    timeout: 20_000,
+  });
+}
+// Copy only launcher inputs; dependencies are read through a link, never installed.
+function temporaryCheckout(directory: string) {
+  const checkout = join(directory, "checkout");
+  mkdirSync(checkout);
+  for (const name of [
+    "Makefile",
+    "scripts",
+    "compose.yaml",
+    "compose.real-acceptance.yaml",
+    "package.json",
+    "dist",
+  ]) {
+    cpSync(resolve(name), join(checkout, name), { recursive: true });
+  }
+  symlinkSync(resolve("node_modules"), join(checkout, "node_modules"));
+  return checkout;
+}
+function checkoutListing(directory = process.cwd()): string[] {
+  // Sonar snapshots omit .git. An isolated index still applies the checkout's
+  // ignore rules, without walking concurrent generated output or changing it.
+  const metadata = mkdtempSync(join(tmpdir(), "qualification-index-"));
+  const init = spawnSync("git", ["init", "--bare", metadata], {
+    encoding: "utf8",
+  });
+  expect(init.status, init.stderr).toBe(0);
+  try {
+    // Always use the isolated index: a linked worktree's .git file may point
+    // outside the container, and Sonar snapshots have no .git at all.
+    const location = [`--git-dir=${metadata}`, `--work-tree=${directory}`];
+    const listing = spawnSync(
+      "git",
+      [
+        ...location,
+        "ls-files",
+        "--cached",
+        "--others",
+        "--exclude-standard",
+        "-z",
+      ],
+      { encoding: "utf8" },
+    );
+    expect(listing.status, listing.stderr).toBe(0);
+    return listing.stdout.split("\0").filter(Boolean).sort();
+  } finally {
+    rmSync(metadata, { recursive: true, force: true });
+  }
+}
+it("BR-470 checkout listing ignores generated paths and detects non-ignored paths", () => {
+  const directory = mkdtempSync(join(tmpdir(), "qualification-listing-"));
+  writeFileSync(join(directory, ".gitignore"), readFileSync(".gitignore"));
+  writeFileSync(join(directory, "source.ts"), "export {};\n");
+  const expected = [".gitignore", "source.ts"];
+  expect(checkoutListing(directory)).toEqual(expected);
+  for (const name of ["coverage", "dist", "artifacts"]) {
+    mkdirSync(join(directory, name));
+    writeFileSync(join(directory, name, "generated.json"), "{}");
+  }
+  expect(checkoutListing(directory)).toEqual(expected);
+  writeFileSync(join(directory, "unexpected.ts"), "export {};\n");
+  expect(checkoutListing(directory)).toEqual([...expected, "unexpected.ts"]);
+});
+function isRunning(processId: number | undefined) {
+  if (processId === undefined) return false;
+  try {
+    process.kill(processId, 0);
+    return true;
+  } catch (error) {
+    if (
+      !(error instanceof Error) ||
+      !("code" in error) ||
+      error.code !== "ESRCH"
+    ) {
+      throw error;
+    }
+    return false;
+  }
+}
+const notRun = {
+  identity: "qualified",
+  inventory: "qualified",
+  anchor: "not run",
+  versions: "not run",
+  share: "not run",
+  trash: "not run",
+  timestamp: "not run",
+  versionDelete: "not run",
+  trashPurge: "not run",
+  B: "pending setup",
+};
+const supported = {
+  ...notRun,
+  anchor: "qualified",
+  versions: "qualified",
+  share: "qualified",
+  timestamp: "qualified",
+  trash: "qualified",
+  versionDelete: "not qualified",
+  trashPurge: "not qualified",
+};
+const unavailableBoundary = {
+  ...notRun,
+  identity: "not qualified",
+  inventory: "not qualified",
+};
+const expectedResults: Record<string, Record<string, string>> = {
+  success: supported,
+  unsupported: {
+    ...supported,
+    anchor: "not qualified",
+    versions: "not qualified",
+    share: "not qualified",
+    timestamp: "not qualified",
+  },
+  "observed-init": unavailableBoundary,
+  refusal: {},
+  "absent-A": {},
+  failure: unavailableBoundary,
+  uncertain: {
+    ...notRun,
+    versionDelete: "not qualified",
+    trash: "qualified",
+    trashPurge: "not qualified",
+  },
+  cleanup: { ...supported, trash: "not run" },
+  cancel: { B: "pending setup" },
+  timeout: { B: "pending setup" },
+  restart: notRun,
+};
+const outcomes = [
+  {
+    scenario: "unsupported",
+    exit: 0,
+    policy: "qualified",
+    cleanup: "retained trash/history",
+    failure: "none",
+    localState: "removed",
+  },
+  {
+    scenario: "observed-init",
+    exit: 2,
+    policy: "qualified",
+    cleanup: "not needed",
+    failure: "probe failed",
+    localState: "removed",
+  },
+  {
+    scenario: "success",
+    exit: 0,
+    policy: "qualified",
+    cleanup: "retained trash/history",
+    failure: "none",
+    localState: "removed",
+  },
+  {
+    scenario: "refusal",
+    exit: 2,
+    policy: "refused",
+    cleanup: "not needed",
+    failure: "refused",
+    localState: "removed",
+  },
+  {
+    scenario: "absent-A",
+    exit: 2,
+    policy: "qualified",
+    cleanup: "not needed",
+    failure: "refused",
+    localState: "removed",
+  },
+  {
+    scenario: "failure",
+    exit: 2,
+    policy: "qualified",
+    cleanup: "not needed",
+    failure: "token invalid or access lost",
+    localState: "removed",
+  },
+  {
+    scenario: "uncertain",
+    exit: 2,
+    policy: "qualified",
+    cleanup: "retained trash/history",
+    failure: "probe failed",
+    localState: "removed",
+  },
+  {
+    scenario: "cleanup",
+    exit: 2,
+    policy: "qualified",
+    cleanup: "unresolved",
+    failure: "probe failed",
+    localState: "removed",
+  },
+  {
+    scenario: "cancel",
+    exit: 2,
+    policy: "qualified",
+    cleanup: "unresolved",
+    failure: "probe failed",
+    localState: "unresolved",
+  },
+  {
+    scenario: "timeout",
+    exit: 2,
+    policy: "qualified",
+    cleanup: "unresolved",
+    failure: "probe failed",
+    localState: "unresolved",
+  },
+  {
+    scenario: "restart",
+    exit: 2,
+    policy: "qualified",
+    cleanup: "not needed",
+    failure: "probe failed",
+    localState: "removed",
+  },
+];
+it.each(outcomes)(
+  "TestBR470_whole_qualification_procedure_rehearsal: $scenario",
+  async (outcome) => {
+    const directory = mkdtempSync(join(tmpdir(), "qualification-double-"));
+    testDirectories.push(directory);
+    const before = checkoutListing();
+    const checkout = temporaryCheckout(directory);
+    const docker = fakeDocker(directory);
+    const environment = {
+      ...rehearsalEnvironment(directory, outcome.scenario),
+      REHEARSAL_CHECKOUT: checkout,
+    };
+    const existingSummary = "existing workflow summary\n";
+    writeFileSync(environment.GITHUB_STEP_SUMMARY, existingSummary);
+    const publicEnvironment = Object.fromEntries(
+      Object.entries(environment).filter(
+        ([key]) => !key.startsWith("ACCEPTANCE_"),
+      ),
+    );
+    const evidence = join(
+      checkout,
+      "artifacts",
+      artifactName({ run: "123", attempt: 1, sha: "a".repeat(40) }),
+    );
+    mkdirSync(evidence, { recursive: true });
+    writeFileSync(join(evidence, "summary.json"), "{}");
+    const admission = runTarget(
+      "real-acceptance-admit",
+      docker,
+      publicEnvironment,
+    );
+    expect(admission.status, admission.stderr).toBe(
+      outcome.policy === "qualified" ? 0 : 2,
+    );
+    expect(admission.stdout).toContain(
+      `real-acceptance policy: ${outcome.policy}`,
+    );
+    const runtime = runTarget("real-acceptance", docker, environment);
+    expect(runtime.status, runtime.stderr).toBe(outcome.exit);
+    expect(runtime.stderr.includes(TOKEN_FAILURE)).toBe(
+      outcome.scenario === "failure",
+    );
+    const interrupted = ["cancel", "timeout"].includes(outcome.scenario);
+    const runningFile = join(directory, "qualification-running");
+    const processId = existsSync(runningFile)
+      ? Number(readFileSync(runningFile, "utf8"))
+      : undefined;
+    expect(isRunning(processId)).toBe(interrupted);
+    const summary = validateSummary(
+      JSON.parse(
+        readFileSync(join(evidence, "summary.json"), "utf8"),
+      ) as unknown,
+    );
+    expect(summary).toMatchObject({
+      success: outcome.exit === 0,
+      policy: outcome.policy,
+      cleanup: outcome.cleanup,
+      failure: outcome.failure,
+      localState: outcome.localState,
+    });
+    expect(summary.results).toEqual(expectedResults[outcome.scenario]);
+    const finalizer = runTarget(
+      "real-acceptance-finalize",
+      docker,
+      publicEnvironment,
+    );
+    expect(finalizer.status, finalizer.stderr).toBe(0);
+    expect(existsSync(join(directory, "real-acceptance-private"))).toBe(false);
+    expect(existsSync(runningFile)).toBe(false);
+    for (let attempt = 0; attempt < 50 && isRunning(processId); attempt++) {
+      await setTimeout(10);
+    }
+    expect(isRunning(processId)).toBe(false);
+    const publisher = runTarget(
+      "real-acceptance-evidence",
+      docker,
+      publicEnvironment,
+    );
+    expect(publisher.status, publisher.stderr).toBe(0);
+    const rendered = readFileSync(join(directory, "step-summary"), "utf8");
+    expect(rendered).toContain(
+      "87-qualification-123.1-real-acceptance-workflow",
+    );
+    expect(rendered).toContain(`cleanup: ${outcome.cleanup}`);
+    expect(rendered.startsWith(existingSummary)).toBe(true);
+    const appended = rendered.slice(existingSummary.length).trim();
+    expect(readFileSync(join(directory, "published"), "utf8")).toContain(
+      JSON.stringify(appended).slice(1, -1),
+    );
+    expect(rendered).not.toContain("private-canary");
+    const invocations = readFileSync(
+      join(directory, "docker-invocations"),
+      "utf8",
+    );
+    const commands = invocations
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line) as unknown);
+    expect(commands).toContainEqual([
+      "compose",
+      "-f",
+      "compose.real-acceptance.yaml",
+      "kill",
+      "-s",
+      "SIGKILL",
+      "qualification",
+    ]);
+    expect(commands).toContainEqual([
+      "compose",
+      "-f",
+      "compose.real-acceptance.yaml",
+      "rm",
+      "--force",
+      "--stop",
+      "qualification",
+    ]);
+    expect(invocations).not.toContain("private-canary");
+    expect(checkoutListing()).toEqual(before);
+  },
+  30_000,
+);
+
+it.each(["symlink", "oversized"])(
+  "BR-470 publisher entry refuses %s summary files",
+  async (variant) => {
+    const directory = mkdtempSync(join(tmpdir(), "qualification-publish-"));
+    const environment = rehearsalEnvironment(directory, "success");
+    const evidence = join(
+      directory,
+      "artifacts",
+      artifactName({ run: "123", attempt: 1, sha: "a".repeat(40) }),
+    );
+    mkdirSync(evidence, { recursive: true });
+    const file = join(evidence, "summary.json");
+    const target = join(directory, "large-summary");
+    const summary = await runQualification(runtimeDeps(composition()));
+    const serialized = JSON.stringify(summary);
+    writeFileSync(target, serialized);
+    if (variant === "symlink") symlinkSync(target, file);
+    else writeFileSync(file, `${serialized}${" ".repeat(65_537)}`);
+    const script = join(directory, "publish.ts");
+    writeFileSync(
+      script,
+      `import { main } from ${JSON.stringify(resolve("scripts/real-acceptance/entry.ts"))};
+import { githubDouble } from ${JSON.stringify(resolve("tests/real-acceptance/github-double.ts"))};
+const publisher = githubDouble(${serialized});
+await main({
+  api: publisher.api,
+  paths: ${JSON.stringify({
+    artifacts: join(directory, "artifacts"),
+    private: directory,
+    evidence: directory,
+    state: directory,
+  })},
+});
+`,
+    );
+    const result = spawnSync("node", [script, "publish"], {
+      env: environment,
+      encoding: "utf8",
+    });
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain("real-acceptance: refused or incomplete");
+    expect(readdirSync(directory)).not.toContain("step-summary");
+  },
+);

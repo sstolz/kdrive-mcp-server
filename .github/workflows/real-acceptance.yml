@@ -1,0 +1,124 @@
+{
+  "name": "Real acceptance qualification",
+  "on": {
+    "workflow_dispatch": {
+      "inputs": {
+        "mode": {
+          "type": "choice",
+          "required": true,
+          "default": "qualification",
+          "options": ["qualification"]
+        }
+      }
+    }
+  },
+  "permissions": {},
+  "concurrency": {
+    "group": "real-acceptance-fixtures",
+    "cancel-in-progress": false
+  },
+  "env": {
+    "DEV_UID": "1001",
+    "DEV_GID": "1001"
+  },
+  "jobs": {
+    "real-acceptance": {
+      "runs-on": "ubuntu-24.04",
+      "if": "github.repository == 'sstolz/kdrive-mcp-server' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.mode == 'qualification'",
+      "environment": "real-acceptance",
+      "permissions": {
+        "contents": "read",
+        "actions": "read"
+      },
+      "timeout-minutes": 45,
+      "steps": [
+        {
+          "uses": "actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+          "with": {
+            "ref": "${{ github.sha }}",
+            "persist-credentials": false,
+            "fetch-depth": 0
+          }
+        },
+        {
+          "run": "make release-setup",
+          "timeout-minutes": 6
+        },
+        {
+          "run": "make build",
+          "timeout-minutes": 2
+        },
+        {
+          "run": "make real-acceptance-admit",
+          "timeout-minutes": 2,
+          "env": {
+            "GITHUB_TOKEN": "${{ github.token }}"
+          }
+        },
+        {
+          "run": "make real-acceptance MODE=qualification",
+          "timeout-minutes": 25,
+          "env": {
+            "GITHUB_TOKEN": "${{ github.token }}",
+            "ACCEPTANCE_A_TOKEN": "${{ secrets.ACCEPTANCE_A_TOKEN }}",
+            "ACCEPTANCE_A_IDENTITY": "${{ secrets.ACCEPTANCE_A_IDENTITY }}",
+            "ACCEPTANCE_A_DRIVES": "${{ secrets.ACCEPTANCE_A_DRIVES }}",
+            "ACCEPTANCE_PROBE": "${{ secrets.ACCEPTANCE_PROBE }}",
+            "ACCEPTANCE_B_TOKEN": "${{ secrets.ACCEPTANCE_B_TOKEN }}",
+            "ACCEPTANCE_B_IDENTITY": "${{ secrets.ACCEPTANCE_B_IDENTITY }}",
+            "ACCEPTANCE_B_DRIVES": "${{ secrets.ACCEPTANCE_B_DRIVES }}"
+          }
+        },
+        {
+          "run": "make real-acceptance-finalize",
+          "if": "always()",
+          "timeout-minutes": 5
+        },
+        {
+          "uses": "actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02",
+          "if": "always()",
+          "with": {
+            "name": "real-acceptance-summary-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}",
+            "path": "artifacts/real-acceptance-summary-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}/summary.json",
+            "retention-days": 30,
+            "if-no-files-found": "error"
+          }
+        }
+      ]
+    },
+    "acceptance-evidence": {
+      "runs-on": "ubuntu-24.04",
+      "needs": ["real-acceptance"],
+      "if": "always() && github.repository == 'sstolz/kdrive-mcp-server' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.mode == 'qualification'",
+      "permissions": {
+        "contents": "read",
+        "actions": "read",
+        "issues": "write"
+      },
+      "timeout-minutes": 5,
+      "steps": [
+        {
+          "uses": "actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+          "with": {
+            "ref": "${{ github.sha }}",
+            "persist-credentials": false,
+            "fetch-depth": 0
+          }
+        },
+        {
+          "uses": "actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093",
+          "with": {
+            "name": "real-acceptance-summary-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}",
+            "path": "artifacts/real-acceptance-summary-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}"
+          }
+        },
+        {
+          "run": "make real-acceptance-evidence",
+          "env": {
+            "GITHUB_TOKEN": "${{ github.token }}"
+          }
+        }
+      ]
+    }
+  }
+}

@@ -6,6 +6,10 @@ User-facing changes follow Keep a Changelog and Semantic Versioning.
 
 ### Added
 
+- #87 / F-057 v1 (pending acceptance): main-only protected A-only provider
+  qualification, bounded direct-call metrics, private intent/ACK cleanup and
+  isolated provenance-checked evidence; whole-procedure secret-free PR-CI rehearsal.
+
 - #101 / F-056 v1 (accepted 2026-11-29 on main `66a8b26`; [#101 acceptance](https://github.com/sstolz/kdrive-mcp-server/issues/101#issuecomment-7250224505)): validate canonical CHANGELOG notes
   offline and automatically create or reconcile the GitHub Release after npm,
   GHCR and read-back succeed, with bounded uncertain-write reconciliation and
@@ -23,6 +27,10 @@ User-facing changes follow Keep a Changelog and Semantic Versioning.
   and runtime filtering remain unchanged.
 
 ### Changed
+
+- #87 / BR-015 v8 (pending acceptance): workflow-wide qualification-secret and
+  protected-environment policy. Qualification never activates later acceptance
+  phases or closes #75/#87.
 
 - #74 / F-055 v1 / BR-449–BR-451 v1 / BR-424 v2 (accepted 2026-11-28 on main `8161e4e`; [#74 acceptance](https://github.com/sstolz/kdrive-mcp-server/issues/74#issuecomment-7246640440)):
   uncharged body reads require an opaque validated body; all content consumers

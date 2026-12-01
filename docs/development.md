@@ -782,3 +782,10 @@ retained and changed behavior, and resolve source provenance and licensing
 before copying code. Update NOTICE if the comparison baseline or copied
 material changes. Keep the tag, revision and reference path together. This
 procedure does not claim that a new comparison has been completed.
+
+## Protected real-acceptance qualification
+
+[Phase-1 owner setup and recovery](real-acceptance.md) describes the main-only
+`real-acceptance` environment, secret-free policy dispatch before secret storage,
+A-then-B provisioning, bounded direct probes and isolated evidence. F-057 v1 is
+qualification only; its records remain pending acceptance in #87.

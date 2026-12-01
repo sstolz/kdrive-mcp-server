@@ -1,0 +1,236 @@
+import { createHash } from "node:crypto";
+import { readFileSync, readdirSync } from "node:fs";
+import { expect, it } from "vitest";
+import { parse } from "yaml";
+import {
+  admission,
+  object,
+  type Admission,
+  REPOSITORY,
+} from "../../scripts/real-acceptance/admission.ts";
+import {
+  validatePolicy,
+  validateQualification,
+} from "../../scripts/real-acceptance/policy.ts";
+import { runQualification } from "../../scripts/real-acceptance/runtime.ts";
+import { admitted, composition, policy, runtimeDeps } from "./support.ts";
+
+it("TestBR460_admission_and_environment_matrix", async () => {
+  const events: string[] = [];
+  expect(
+    await admission(
+      admitted(),
+      (route) => {
+        events.push(route);
+        return Promise.resolve(policy(route));
+      },
+      (status) => {
+        events.push(status);
+      },
+    ),
+  ).toBe("admitted");
+  expect(events.at(-1)).toBe("qualified");
+  for (const change of [
+    { repository: "fork/repo" },
+    { event: "pull_request" },
+    { event: "pull_request_target" },
+    { ref: "refs/tags/v1" },
+    { ref: "refs/heads/other" },
+    { clean: false },
+    { sha: "b".repeat(40) },
+  ]) {
+    const input: Admission = { ...admitted(), ...change };
+    await expect(
+      admission(
+        input,
+        (route) => Promise.resolve(policy(route)),
+        () => undefined,
+      ),
+    ).rejects.toThrow();
+  }
+  for (const value of [
+    undefined,
+    {},
+    {
+      deployment_branch_policy: {
+        protected_branches: true,
+        custom_branch_policies: false,
+      },
+    },
+  ])
+    await expect(
+      admission(
+        admitted(),
+        () => Promise.resolve(value),
+        () => undefined,
+      ),
+    ).rejects.toThrow();
+  expect(REPOSITORY).toBe("sstolz/kdrive-mcp-server");
+});
+it.each([
+  "wildcard",
+  "multiple",
+  "required-reviewers",
+  "missing-branch-endpoint",
+])(
+  "BR-460 rejects environment policy mutation %s before loading absent A",
+  async (mutation) => {
+    const dependencies = runtimeDeps(composition());
+    const events: string[] = [];
+    dependencies.api = (route) => {
+      events.push(route);
+      if (route.endsWith("deployment-branch-policies")) {
+        if (mutation === "missing-branch-endpoint") {
+          return Promise.reject(new Error("not found"));
+        }
+        if (mutation === "wildcard") {
+          return Promise.resolve({
+            total_count: 1,
+            branch_policies: [{ name: "*", type: "branch" }],
+          });
+        }
+        if (mutation === "multiple") {
+          return Promise.resolve({
+            total_count: 2,
+            branch_policies: [
+              { name: "main", type: "branch" },
+              { name: "other", type: "branch" },
+            ],
+          });
+        }
+      }
+      if (mutation === "required-reviewers") {
+        return Promise.resolve({
+          ...object(policy(route)),
+          protection_rules: [{ type: "required_reviewers" }],
+        });
+      }
+      return Promise.resolve(policy(route));
+    };
+    dependencies.load = () => {
+      events.push("absent A");
+      throw new Error("absent A");
+    };
+    const result = await runQualification(dependencies);
+    expect(result).toMatchObject({
+      success: false,
+      policy: "refused",
+      failure: "refused",
+      cleanup: "not needed",
+    });
+    expect(events).not.toContain("absent A");
+    expect(events).toHaveLength(mutation === "required-reviewers" ? 1 : 2);
+  },
+);
+it("BR-460 qualified policy is recorded before absent-A refusal", async () => {
+  const dependencies = runtimeDeps(composition());
+  const events: string[] = [];
+  dependencies.api = (route) => {
+    events.push(
+      route.endsWith("deployment-branch-policies")
+        ? "branch policy"
+        : "environment policy",
+    );
+    return Promise.resolve(policy(route));
+  };
+  dependencies.load = () => {
+    events.push("absent A");
+    throw new Error("absent A");
+  };
+  const result = await runQualification(dependencies);
+  expect(events).toEqual(["environment policy", "branch policy", "absent A"]);
+  expect(result).toMatchObject({
+    policy: "qualified",
+    success: false,
+    failure: "refused",
+    cleanup: "not needed",
+  });
+});
+const workflow = (): unknown =>
+  parse(readFileSync(".github/workflows/real-acceptance.yml", "utf8"));
+it("TestBR463_closed_qualification_workflow", () => {
+  expect(() => {
+    validateQualification(workflow());
+  }).not.toThrow();
+  const text = JSON.stringify(workflow());
+  for (const [from, to] of [
+    ["qualification", "baseline"],
+    ["ubuntu-24.04", "self-hosted"],
+    ["real-acceptance-fixtures", "other"],
+    ['"cancel-in-progress":false', '"cancel-in-progress":true'],
+    ['"timeout-minutes":45', '"timeout-minutes":40'],
+    ['"persist-credentials":false', '"persist-credentials":true'],
+    ['"permissions":{}', '"permissions":{"contents":"write"}'],
+    ['"contents":"read"', '"contents":"write"'],
+    [
+      "actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+      "actions/checkout@main",
+    ],
+    ['"ref":"${{ github.sha }}"', '"ref":"main"'],
+  ]) {
+    expect(() => {
+      validateQualification(JSON.parse(text.replaceAll(from!, to!)));
+    }).toThrow();
+  }
+});
+it("BR-463 rejects scheduled qualification triggers", () => {
+  const scheduled = object(workflow());
+  scheduled.on = { ...object(scheduled.on), schedule: [{ cron: "0 0 * * *" }] };
+  expect(() => {
+    validateQualification(scheduled);
+  }).toThrow("workflow policy");
+});
+it("TestBR015_v8_acceptance_secret_policy", () => {
+  const all = Object.fromEntries(
+    readdirSync(".github/workflows")
+      .filter((name) => /\.ya?ml$/u.test(name))
+      .map((name) => [
+        name,
+        parse(readFileSync(`.github/workflows/${name}`, "utf8")) as unknown,
+      ]),
+  );
+  expect(() => {
+    validatePolicy(all);
+  }).not.toThrow();
+  for (const [value, error] of [
+    ["${{ toJSON(secrets) }}", "secret policy"],
+    ["${{ join(secrets.*, ',') }}", "secret policy"],
+    ["${{ secrets['ACCEPTANCE_A_TOKEN'] }}", "secret policy"],
+    ["${{ secrets[inputs.key] }}", "secret policy"],
+    ["${{ secrets.ACCEPTANCE_A_TOKEN }}", "acceptance secret policy"],
+  ] as const) {
+    expect(() => {
+      validatePolicy({
+        ...all,
+        "bad.yml": { jobs: { other: { steps: [{ env: { BAD: value } }] } } },
+      });
+    }).toThrow(error);
+  }
+  for (const environment of [
+    "real-acceptance",
+    { name: "real-acceptance" },
+    { name: "${{ 'real-acceptance' }}" },
+  ]) {
+    expect(() => {
+      validatePolicy({
+        ...all,
+        "bad.yml": { jobs: { other: { environment } } },
+      });
+    }).toThrow("environment policy");
+  }
+  expect(() => {
+    validatePolicy({
+      ...all,
+      "bad.yml": {
+        jobs: { reusable: { uses: "./x.yml", secrets: "inherit" } },
+      },
+    });
+  }).toThrow("secret policy");
+});
+
+it("BR-463 release workflow remains byte-for-byte unchanged", () => {
+  const release = readFileSync(".github/workflows/release.yml");
+  expect(createHash("sha256").update(release).digest("hex")).toBe(
+    "1d9e7e028235ea6736a538d82a065748fe3b59f5831892dded5f4cc6a9d85fcf",
+  );
+});
