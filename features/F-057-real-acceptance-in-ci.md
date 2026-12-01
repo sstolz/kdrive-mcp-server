@@ -222,10 +222,12 @@ consumer scenario or qualify B-to-A sharing.
   they never depend on newly qualified version deletion or trash purge to
   restore the anchor. Retained child history/scoped trash is reported separately;
   unsupported deletion/purge reports `not qualified`, never successful erasure.
-  When identity is `not qualified`, a write additionally requires the target's
-  provider owner field to equal the protected A identity allowlist value; if that
-  field is unavailable, every probe mutation is blocked and only read-only
-  probes run.
+  When identity is `not qualified`, before the first probe write the run reads
+  the provider owner field of the anchor and of the prefix root; each must equal
+  exactly the user field of the protected A identity allowlist. If either
+  mismatches or is unavailable, every new probe write is blocked and only
+  read-only probes run. Teardown of items already verified as probe-created stays
+  allowed within the existing proven-state bounds.
   Before a write, retain a bounded private intent with exact target, expected
   state and dispatch status; a definite result and read-back precede dependence.
   An uncertain write is never replayed or recreated by name. Only bounded reads
@@ -430,8 +432,9 @@ is claimed by this draft. Fault injection occurs only on the double.
   cleanup uses exact references, unresolved state refuses restart mutations,
   and lost/uncertain cleanup is never reported clean. A lost create response is
   reconciled read-only by verified parent ID plus intent's run-unique name.
-  With identity `not qualified`, a target whose owner field mismatches or is
-  absent receives zero write attempts and the run reports read-only probes only.
+  With identity `not qualified`, an anchor or prefix-root owner field that
+  mismatches the allowlisted A user field or is absent before the first write
+  yields zero probe write attempts and the run reports read-only probes only.
   Unsupported version deletion/purge falls back to verified child trashing,
   reports the retained history/trash and leaves the anchor restorable; known
   disposal permits restart, unresolved disposal blocks it. Verified by **Double**
@@ -611,3 +614,4 @@ is claimed by this draft. Fault injection occurs only on the double.
 - 87-spec-decision-2-fable F8 (minor) — retained — Runtime timeout is 45 minutes with five minutes of overhead margin; only checkout, upload-artifact and download-artifact at existing repository SHAs are admitted.
 - 87-spec-decision-2-fable F9 (minor) — retained — Metrics publish the maximum rolling-60-second request count and flag percentiles whose rank equals the maximum sample; the cap does not prove achieved throughput.
 - 87-spec-review-8-opus N1 (minor) — retained — BR-466 and AC-07: with identity `not qualified`, writes require the target owner field to match the protected A identity; absent field blocks all probe mutations (read-only probes only).
+- 87-spec-review-9-opus F1–F3 (minor) — retained — BR-466 and AC-07: the owner check runs on the anchor and prefix root before the first write, compares exactly to the allowlisted A user field, and a mismatch or absence blocks every new probe write; teardown of verified probe-created items stays allowed.
