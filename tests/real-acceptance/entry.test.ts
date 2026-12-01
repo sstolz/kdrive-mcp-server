@@ -20,7 +20,7 @@ it("TestBR461_setup_pending_B_and_token_failure", async () => {
   expect(c.provider.calls).toEqual(["init"]);
   expect(TOKEN_FAILURE).toContain("ACCEPTANCE_TOKEN_INVALID_OR_ACCESS_LOST:");
   const absent = runtimeDeps(composition());
-  absent.load = async () => {
+  absent.load = () => {
     throw new Error("absent");
   };
   expect((await runQualification(absent)).success).toBe(false);
@@ -29,7 +29,7 @@ it("TestBR462_secret_lifetime_and_evidence_canaries", async () => {
   const c = composition({ canary: "private-canary" });
   const deps = runtimeDeps(c);
   let removed = false;
-  deps.remove = async () => {
+  deps.remove = () => {
     removed = true;
   };
   const result = await runQualification(deps);

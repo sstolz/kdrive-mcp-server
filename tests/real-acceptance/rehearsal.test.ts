@@ -20,15 +20,8 @@ it("TestBR470_whole_qualification_procedure_rehearsal", () => {
     "cancel",
     "restart",
   ]) {
-    const fakeGit = join(dir, "git");
-    writeFileSync(
-      fakeGit,
-      `#!/bin/sh\ncase "$*" in *ls-remote*) printf '%s\\n' '${"a".repeat(40)} refs/heads/main';; *rev-parse*) printf '%s\\n' '${"a".repeat(40)}';; *status*) ${scenario === "refusal" ? "printf ' M changed\\n'" : ":"};; *) exit 1;; esac\n`,
-    );
-    chmodSync(fakeGit, 0o700);
     const env = {
       ...process.env,
-      PATH: `${dir}:${process.env.PATH ?? ""}`,
       MODE: "qualification",
       GITHUB_REPOSITORY: "sstolz/kdrive-mcp-server",
       GITHUB_EVENT_NAME: "workflow_dispatch",

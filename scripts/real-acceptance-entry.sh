@@ -7,8 +7,13 @@ mode=${1-}
 docker=${2-}
 case "$mode" in admit|qualification|finalize|publish) ;; *) fail ;; esac
 checkout=$(pwd -P)
-for name in .env compose.override.yaml compose.override.yml docker-compose.override.yaml docker-compose.override.yml GNUmakefile makefile; do
+for name in .env compose.override.yaml compose.override.yml docker-compose.override.yaml docker-compose.override.yml GNUmakefile; do
   test ! -e "$name" && test ! -L "$name" || fail
+done
+# A case-insensitive bind mount aliases makefile to the tracked Makefile.
+# Reject an actual lowercase override without rejecting the canonical file.
+for entry in ./*; do
+  case "${entry#./}" in makefile) fail ;; esac
 done
 # Every composition receives public run metadata by name, never a secret argument.
 run_boundary() {

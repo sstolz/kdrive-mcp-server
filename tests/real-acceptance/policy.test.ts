@@ -17,11 +17,13 @@ it("TestBR460_admission_and_environment_matrix", async () => {
   expect(
     await admission(
       admitted(),
-      async (route) => {
+      (route) => {
         events.push(route);
-        return policy(route);
+        return Promise.resolve(policy(route));
       },
-      (status) => events.push(status),
+      (status) => {
+        events.push(status);
+      },
     ),
   ).toBe("admitted");
   expect(events.at(-1)).toBe("qualified");
@@ -38,7 +40,7 @@ it("TestBR460_admission_and_environment_matrix", async () => {
     await expect(
       admission(
         input,
-        async (route) => policy(route),
+        (route) => Promise.resolve(policy(route)),
         () => undefined,
       ),
     ).rejects.toThrow();
@@ -56,7 +58,7 @@ it("TestBR460_admission_and_environment_matrix", async () => {
     await expect(
       admission(
         admitted(),
-        async () => value,
+        () => Promise.resolve(value),
         () => undefined,
       ),
     ).rejects.toThrow();
@@ -65,7 +67,9 @@ it("TestBR460_admission_and_environment_matrix", async () => {
 const workflow = (): unknown =>
   parse(readFileSync(".github/workflows/real-acceptance.yml", "utf8"));
 it("TestBR463_closed_qualification_workflow", () => {
-  expect(() => validateQualification(workflow())).not.toThrow();
+  expect(() => {
+    validateQualification(workflow());
+  }).not.toThrow();
   const text = JSON.stringify(workflow());
   for (const [from, to] of [
     ["qualification", "baseline"],
@@ -74,50 +78,55 @@ it("TestBR463_closed_qualification_workflow", () => {
     ['"cancel-in-progress":false', '"cancel-in-progress":true'],
     ['"timeout-minutes":45', '"timeout-minutes":40'],
     ['"persist-credentials":false', '"persist-credentials":true'],
-  ])
-    expect(() =>
-      validateQualification(JSON.parse(text.replaceAll(from!, to!))),
-    ).toThrow();
+  ]) {
+    expect(() => {
+      validateQualification(JSON.parse(text.replaceAll(from!, to!)));
+    }).toThrow();
+  }
 });
 it("TestBR015_v8_acceptance_secret_policy", () => {
   const all = Object.fromEntries(
     readdirSync(".github/workflows")
-      .filter((n) => /\.ya?ml$/u.test(n))
-      .map((n) => [
-        n,
-        parse(readFileSync(`.github/workflows/${n}`, "utf8")) as unknown,
+      .filter((name) => /\.ya?ml$/u.test(name))
+      .map((name) => [
+        name,
+        parse(readFileSync(`.github/workflows/${name}`, "utf8")) as unknown,
       ]),
   );
-  expect(() => validatePolicy(all)).not.toThrow();
+  expect(() => {
+    validatePolicy(all);
+  }).not.toThrow();
   for (const value of [
     "${{ toJSON(secrets) }}",
     "${{ secrets['ACCEPTANCE_A_TOKEN'] }}",
     "${{ secrets[inputs.key] }}",
     "${{ secrets.ACCEPTANCE_A_TOKEN }}",
-  ])
-    expect(() =>
+  ]) {
+    expect(() => {
       validatePolicy({
         ...all,
         "bad.yml": { jobs: { other: { steps: [{ env: { BAD: value } }] } } },
-      }),
-    ).toThrow();
+      });
+    }).toThrow();
+  }
   for (const environment of [
     "real-acceptance",
     { name: "real-acceptance" },
     { name: "${{ 'real-acceptance' }}" },
-  ])
-    expect(() =>
+  ]) {
+    expect(() => {
       validatePolicy({
         ...all,
         "bad.yml": { jobs: { other: { environment } } },
-      }),
-    ).toThrow();
-  expect(() =>
+      });
+    }).toThrow();
+  }
+  expect(() => {
     validatePolicy({
       ...all,
       "bad.yml": {
         jobs: { reusable: { uses: "./x.yml", secrets: "inherit" } },
       },
-    }),
-  ).toThrow();
+    });
+  }).toThrow();
 });

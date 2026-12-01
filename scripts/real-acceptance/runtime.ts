@@ -25,16 +25,18 @@ export interface Summary extends ProbeResult, Provenance {
 }
 export interface RuntimeDeps {
   context: Provenance;
-  inspect(): Promise<Admission>;
+  inspect(): Admission | Promise<Admission>;
   api: Api;
-  load(): Promise<Setup>;
+  load(): Setup | Promise<Setup>;
   provider: Provider;
   operator: Operator;
   journal: Journal;
-  remove(): Promise<void>;
-  checkpoint?(summary: Summary): Promise<void>;
+  remove(): void | Promise<void>;
+  checkpoint?(summary: Summary): void | Promise<void>;
 }
-export async function runQualification(d: RuntimeDeps): Promise<Summary> {
+export async function runQualification(
+  dependencies: RuntimeDeps,
+): Promise<Summary> {
   let policy: Summary["policy"] = "refused";
   let result: ProbeResult = {
     success: false,
@@ -44,30 +46,39 @@ export async function runQualification(d: RuntimeDeps): Promise<Summary> {
   };
   let localState: Summary["localState"] = "unresolved";
   try {
-    await admission(await d.inspect(), d.api, (s) => {
-      policy = s;
-    });
-    const setup = await d.load();
-    await d.checkpoint?.({
+    await admission(
+      await dependencies.inspect(),
+      dependencies.api,
+      (status) => {
+        policy = status;
+      },
+    );
+    const setup = await dependencies.load();
+    await dependencies.checkpoint?.({
       version: 1,
       mode: "qualification",
-      ...d.context,
+      ...dependencies.context,
       success: false,
       results: { B: setup.B ? "deferred in v1" : "pending setup" },
       cleanup: "unresolved",
       failure: "probe failed",
       policy,
-      metrics: d.operator.metrics(),
-      maximumWindow: d.operator.maximumWindow,
-      pacingWait: d.operator.pacingWait,
+      metrics: dependencies.operator.metrics(),
+      maximumWindow: dependencies.operator.maximumWindow,
+      pacingWait: dependencies.operator.pacingWait,
       localState: "unresolved",
     });
-    result = await qualify(setup, d.provider, d.operator, d.journal);
+    result = await qualify(
+      setup,
+      dependencies.provider,
+      dependencies.operator,
+      dependencies.journal,
+    );
   } catch {
     result.success = false;
   } finally {
     try {
-      await d.remove();
+      await dependencies.remove();
       localState = "removed";
     } catch {
       result.success = false;
@@ -76,12 +87,12 @@ export async function runQualification(d: RuntimeDeps): Promise<Summary> {
   return {
     version: 1,
     mode: "qualification",
-    ...d.context,
+    ...dependencies.context,
     ...result,
     policy,
-    metrics: d.operator.metrics(),
-    maximumWindow: d.operator.maximumWindow,
-    pacingWait: d.operator.pacingWait,
+    metrics: dependencies.operator.metrics(),
+    maximumWindow: dependencies.operator.maximumWindow,
+    pacingWait: dependencies.operator.pacingWait,
     localState,
   };
 }

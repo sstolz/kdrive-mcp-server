@@ -9,96 +9,110 @@ import {
 import type { Alias, Method } from "../../scripts/real-acceptance/operator.ts";
 import type { Params } from "../../scripts/real-acceptance/probe.ts";
 import type { composition } from "./support.ts";
+
+function fileRoute(segments: string[], method: Method, params: Params): Alias {
+  const last = segments.at(-1);
+  if (last === "versions") {
+    params.id = Number(segments.at(-2));
+    return "versions";
+  }
+  if (segments.at(-2) === "versions") {
+    params.id = Number(segments.at(-3));
+    params.version = Number(last);
+    return "version-delete";
+  }
+  if (last === "link") {
+    params.id = Number(segments.at(-2));
+    return method === "DELETE" ? "share-delete" : "share";
+  }
+  if (last === "files") {
+    params.id = Number(segments.at(-2));
+    return "children";
+  }
+  params.id = Number(last);
+  if (method === "GET") return "item";
+  return method === "DELETE" ? "trash" : "timestamp";
+}
+function decodeRoute(request: Seen, params: Params, anchorName: string): Alias {
+  const segments = request.path.split("/");
+  const last = segments.at(-1);
+  if (request.path === "/2/drive/init") {
+    const cursor = request.query.get("cursor");
+    if (cursor) params.cursor = cursor;
+    return "init";
+  }
+  if (last === "upload") {
+    params.parent = Number(request.query.get("directory_id"));
+    params.name = request.query.get("file_name") ?? "";
+    params.id = params.name === anchorName ? 11 : 12;
+    return request.query.get("conflict") === "error" ? "create" : "upload";
+  }
+  if (segments[4] === "trash") {
+    if (segments.length === 5) {
+      params.parent = Number(request.query.get("directory_id"));
+      return "trash-read";
+    }
+    params.id = Number(last);
+    return request.method === "DELETE" ? "trash-purge" : "trash-read";
+  }
+  return fileRoute(segments, request.method as Method, params);
+}
+async function requestBody(request: Seen, route: Alias): Promise<unknown> {
+  const chunks: Buffer[] = [];
+  if (request.method !== "GET" && request.raw) {
+    for await (const chunk of request.raw.req) {
+      chunks.push(Buffer.from(chunk as Uint8Array));
+    }
+  }
+  const text = Buffer.concat(chunks).toString("utf8");
+  if (route === "upload" || route === "create") return text;
+  return text ? (JSON.parse(text) as unknown) : undefined;
+}
+function verifyCredentials(request: Seen) {
+  if (
+    request.host !== API_HOST ||
+    request.headers.cookie ||
+    request.headers.authorization !== "Bearer private-canary"
+  ) {
+    throw new Error("origin credential");
+  }
+}
 /** The external wire double, used by the actual launcher rehearsal. */
-export async function wireComposition(c: ReturnType<typeof composition>) {
-  const upstream = await startUpstream(async (r: Seen) => {
+export async function wireComposition(
+  components: ReturnType<typeof composition>,
+) {
+  const upstream = await startUpstream(async (request: Seen) => {
     try {
-      let route: Alias;
-      const p: Params = { drive: 101 };
-      const method = r.method as Method;
-      if (r.host === STORAGE_HOST) {
-        if (r.headers.authorization || r.headers.cookie)
+      if (request.host === STORAGE_HOST) {
+        if (request.headers.authorization || request.headers.cookie) {
           throw new Error("storage credential");
-        const reply = await c.provider.request(
+        }
+        const reply = await components.provider.request(
           "download",
           "GET",
-          { drive: 101, id: Number(r.path.split("/").at(-1)) },
+          { drive: 101, id: Number(request.path.split("/").at(-1)) },
           undefined,
           new AbortController().signal,
           "synthetic",
         );
         return { status: reply.status, body: reply.content ?? "" };
       }
-      if (
-        r.host !== API_HOST ||
-        r.headers.cookie ||
-        r.headers.authorization !== "Bearer private-canary"
-      )
-        throw new Error("origin credential");
-      const segments = r.path.split("/");
-      const last = segments.at(-1);
-      if (r.path === "/2/drive/init") {
-        route = "init";
-        const cursor = r.query.get("cursor");
-        if (cursor) p.cursor = cursor;
-      } else if (last === "upload") {
-        p.parent = Number(r.query.get("directory_id"));
-        p.name = r.query.get("file_name") ?? "";
-        p.id = p.name === c.setup.anchorName ? 11 : 12;
-        route = r.query.get("conflict") === "error" ? "create" : "upload";
-      } else if (last === "download") {
+      verifyCredentials(request);
+      if (request.path.split("/").at(-1) === "download") {
         return {
           status: 302,
           headers: {
-            location: `https://${STORAGE_HOST}/probe/${segments.at(-2) ?? ""}`,
+            location: `https://${STORAGE_HOST}/probe/${request.path.split("/").at(-2) ?? ""}`,
           },
         };
-      } else if (segments[4] === "trash") {
-        if (segments.length === 5) {
-          p.parent = Number(r.query.get("directory_id"));
-          route = "trash-read";
-        } else {
-          p.id = Number(last);
-          route = method === "DELETE" ? "trash-purge" : "trash-read";
-        }
-      } else if (last === "versions") {
-        p.id = Number(segments.at(-2));
-        route = "versions";
-      } else if (segments.at(-2) === "versions") {
-        p.id = Number(segments.at(-3));
-        p.version = Number(last);
-        route = "version-delete";
-      } else if (last === "link") {
-        p.id = Number(segments.at(-2));
-        route = method === "DELETE" ? "share-delete" : "share";
-      } else if (last === "files") {
-        p.id = Number(segments.at(-2));
-        route = "children";
-      } else {
-        p.id = Number(last);
-        route =
-          method === "GET"
-            ? "item"
-            : method === "DELETE"
-              ? "trash"
-              : "timestamp";
       }
-      const chunks: Buffer[] = [];
-      if (method !== "GET" && r.raw)
-        for await (const chunk of r.raw.req)
-          chunks.push(Buffer.from(chunk as Uint8Array));
-      const text = Buffer.concat(chunks).toString("utf8");
-      const body: unknown =
-        route === "upload" || route === "create"
-          ? text
-          : text
-            ? (JSON.parse(text) as unknown)
-            : undefined;
-      const reply = await c.provider.request(
+      const params: Params = { drive: 101 };
+      const route = decodeRoute(request, params, components.setup.anchorName);
+      const reply = await components.provider.request(
         route,
-        method,
-        p,
-        body,
+        request.method as Method,
+        params,
+        await requestBody(request, route),
         new AbortController().signal,
         "synthetic",
       );
@@ -112,7 +126,7 @@ export async function wireComposition(c: ReturnType<typeof composition>) {
         },
       };
     } catch {
-      r.raw?.req.socket.destroy();
+      request.raw?.req.socket.destroy();
       return { handled: true };
     }
   });

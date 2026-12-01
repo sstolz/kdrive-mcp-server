@@ -17,7 +17,7 @@ export const SECRET_NAMES = [
   "ACCEPTANCE_B_DRIVES",
 ] as const;
 function keys(value: Record<string, unknown>, names: string[]) {
-  if (Object.keys(value).some((n) => !names.includes(n)))
+  if (Object.keys(value).some((name) => !names.includes(name)))
     throw new Error("workflow keys");
 }
 function equal(actual: unknown, expected: unknown) {
@@ -30,48 +30,114 @@ export function validatePolicy(workflows: Record<string, unknown>) {
     else walk(value, [file]);
   }
 }
+function validateEnvironment(text: string, path: string[]) {
+  if (!path.includes("environment")) return;
+  if (!text.includes("${{") && text.toLowerCase() !== "real-acceptance") return;
+  if (
+    path[0] !== "real-acceptance.yml" ||
+    path[2] !== "real-acceptance" ||
+    text.toLowerCase() !== "real-acceptance"
+  ) {
+    throw new Error("environment policy");
+  }
+}
+function validateSecretReference(name: string, value: string, path: string[]) {
+  if (!name.toUpperCase().startsWith("ACCEPTANCE_")) return;
+  if (
+    path[0] !== "real-acceptance.yml" ||
+    path[2] !== "real-acceptance" ||
+    !path.includes("steps") ||
+    !path.includes("env") ||
+    !SECRET_NAMES.includes(name as (typeof SECRET_NAMES)[number]) ||
+    path.at(-1) !== name ||
+    value !== "${{ secrets." + name + " }}" ||
+    path[4] !== "4"
+  ) {
+    throw new Error("acceptance secret policy");
+  }
+}
+function validateText(value: string, path: string[]) {
+  const text = value.replaceAll(/\s/gu, "");
+  if (
+    /tojson\(secrets\)|secrets\[/iu.test(text) ||
+    (path.at(-1) === "secrets" && text.toLowerCase() === "inherit")
+  ) {
+    throw new Error("secret policy");
+  }
+  validateEnvironment(text, path);
+  for (const reference of text.matchAll(/\bsecrets\.([A-Z_]\w*)/giu)) {
+    if (reference[1] !== undefined) {
+      validateSecretReference(reference[1], value, path);
+    }
+  }
+}
 function walk(value: unknown, path: string[]) {
   if (typeof value === "string") {
-    const text = value.replaceAll(/\s/gu, "");
-    if (
-      /tojson\(secrets\)|secrets\[/iu.test(text) ||
-      (path.at(-1) === "secrets" && text.toLowerCase() === "inherit")
-    )
-      throw new Error("secret policy");
-    if (
-      path.includes("environment") &&
-      (text.includes("${{") || text.toLowerCase() === "real-acceptance") &&
-      !(
-        path[0] === "real-acceptance.yml" &&
-        path[2] === "real-acceptance" &&
-        text.toLowerCase() === "real-acceptance"
-      )
-    )
-      throw new Error("environment policy");
-    const refs = [...text.matchAll(/\bsecrets\.([A-Za-z_][A-Za-z_0-9]*)/giu)];
-    for (const ref of refs) {
-      if (!ref[1]?.toUpperCase().startsWith("ACCEPTANCE_")) continue;
-      if (
-        path[0] !== "real-acceptance.yml" ||
-        path[2] !== "real-acceptance" ||
-        !path.includes("steps") ||
-        !path.includes("env") ||
-        !SECRET_NAMES.includes(ref[1] as (typeof SECRET_NAMES)[number]) ||
-        path.at(-1) !== ref[1] ||
-        value !== `\u0024{{ secrets.${ref[1]} }}` ||
-        path[4] !== "4"
-      )
-        throw new Error("acceptance secret policy");
-    }
-  } else if (Array.isArray(value))
-    value.forEach((v, i) => walk(v, [...path, String(i)]));
-  else if (value && typeof value === "object")
-    for (const [key, child] of Object.entries(value))
+    validateText(value, path);
+  } else if (Array.isArray(value)) {
+    value.forEach((child, index) => {
+      walk(child, [...path, String(index)]);
+    });
+  } else if (value && typeof value === "object") {
+    for (const [key, child] of Object.entries(value)) {
       walk(child, [...path, key]);
+    }
+  }
+}
+function validateStep(value: unknown) {
+  const step = object(value);
+  if (
+    step.uses !== undefined &&
+    (typeof step.uses !== "string" ||
+      ![CHECKOUT, UPLOAD, DOWNLOAD].includes(step.uses))
+  ) {
+    throw new Error("action policy");
+  }
+  if (step.uses === CHECKOUT) {
+    equal(step.with, {
+      ref: "${{ github.sha }}",
+      "persist-credentials": false,
+      "fetch-depth": 0,
+    });
+  }
+  const commands = [
+    "make release-setup",
+    "make build",
+    "make real-acceptance-admit",
+    "make real-acceptance MODE=qualification",
+    "make real-acceptance-finalize",
+    "make real-acceptance-evidence",
+  ];
+  if (
+    step.run !== undefined &&
+    (typeof step.run !== "string" || !commands.includes(step.run))
+  ) {
+    throw new Error("command policy");
+  }
+}
+function validateJob(name: string, raw: unknown) {
+  const job = object(raw);
+  const runtime = name === "real-acceptance";
+  equal(job["runs-on"], "ubuntu-24.04");
+  equal(job["timeout-minutes"], runtime ? 45 : 5);
+  equal(job.if, runtime ? GUARD : `always() && ${GUARD}`);
+  equal(
+    job.permissions,
+    runtime
+      ? { contents: "read", actions: "read" }
+      : { contents: "read", actions: "read", issues: "write" },
+  );
+  equal(job.environment, runtime ? "real-acceptance" : undefined);
+  if (!runtime) equal(job.needs, ["real-acceptance"]);
+  if (!Array.isArray(job.steps)) throw new Error("steps");
+  for (const step of job.steps) validateStep(step);
+  if (!runtime && /secrets\b/u.test(JSON.stringify(job))) {
+    throw new Error("publisher secret");
+  }
 }
 export function validateQualification(value: unknown) {
-  const w = object(value);
-  equal(w.on, {
+  const workflow = object(value);
+  equal(workflow.on, {
     workflow_dispatch: {
       inputs: {
         mode: {
@@ -83,59 +149,15 @@ export function validateQualification(value: unknown) {
       },
     },
   });
-  equal(w.permissions, {});
-  equal(w.concurrency, {
+  equal(workflow.permissions, {});
+  equal(workflow.concurrency, {
     group: "real-acceptance-fixtures",
     "cancel-in-progress": false,
   });
-  const jobs = object(w.jobs);
+  const jobs = object(workflow.jobs);
   equal(Object.keys(jobs), ["real-acceptance", "acceptance-evidence"]);
   for (const [name, raw] of Object.entries(jobs)) {
-    const j = object(raw);
-    equal(j["runs-on"], "ubuntu-24.04");
-    equal(j["timeout-minutes"], name === "real-acceptance" ? 45 : 5);
-    equal(j.if, name === "real-acceptance" ? GUARD : `always() && ${GUARD}`);
-    equal(
-      j.permissions,
-      name === "real-acceptance"
-        ? { contents: "read", actions: "read" }
-        : { contents: "read", actions: "read", issues: "write" },
-    );
-    equal(
-      j.environment,
-      name === "real-acceptance" ? "real-acceptance" : undefined,
-    );
-    if (name === "acceptance-evidence") equal(j.needs, ["real-acceptance"]);
-    if (!Array.isArray(j.steps)) throw new Error("steps");
-    const steps = j.steps as unknown[];
-    for (const rawStep of steps) {
-      const s = object(rawStep);
-      if (
-        s.uses !== undefined &&
-        ![CHECKOUT, UPLOAD, DOWNLOAD].includes(String(s.uses))
-      )
-        throw new Error("action policy");
-      if (s.uses === CHECKOUT)
-        equal(s.with, {
-          ref: "${{ github.sha }}",
-          "persist-credentials": false,
-          "fetch-depth": 0,
-        });
-      if (
-        s.run !== undefined &&
-        ![
-          "make release-setup",
-          "make build",
-          "make real-acceptance-admit",
-          "make real-acceptance MODE=qualification",
-          "make real-acceptance-finalize",
-          "make real-acceptance-evidence",
-        ].includes(String(s.run))
-      )
-        throw new Error("command policy");
-    }
-    if (name === "acceptance-evidence" && /secrets\b/u.test(JSON.stringify(j)))
-      throw new Error("publisher secret");
+    validateJob(name, raw);
   }
   const checkout = {
     uses: CHECKOUT,
@@ -149,7 +171,7 @@ export function validateQualification(value: unknown) {
     "real-acceptance-summary-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}";
   const token = { GITHUB_TOKEN: "${{ github.token }}" };
   const secretEnv = Object.fromEntries(
-    SECRET_NAMES.map((n) => [n, "${{ secrets." + n + " }}"]),
+    SECRET_NAMES.map((name) => [name, "${{ secrets." + name + " }}"]),
   );
   equal(jobs["real-acceptance"], {
     "runs-on": "ubuntu-24.04",
@@ -199,8 +221,8 @@ export function validateQualification(value: unknown) {
       { run: "make real-acceptance-evidence", env: token },
     ],
   });
-  keys(w, ["name", "on", "permissions", "concurrency", "env", "jobs"]);
-  equal(w.name, "Real acceptance qualification");
-  equal(w.env, { DEV_UID: "1001", DEV_GID: "1001" });
+  keys(workflow, ["name", "on", "permissions", "concurrency", "env", "jobs"]);
+  equal(workflow.name, "Real acceptance qualification");
+  equal(workflow.env, { DEV_UID: "1001", DEV_GID: "1001" });
   walk(value, ["real-acceptance.yml"]);
 }

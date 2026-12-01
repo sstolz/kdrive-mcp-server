@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import {
   appendFileSync,
   existsSync,
+  readdirSync,
   lstatSync,
   mkdtempSync,
   readFileSync,
@@ -26,7 +27,7 @@ import { runQualification, type Provenance } from "./runtime.ts";
 import { productionProvider } from "./provider.ts";
 import { artifactName, publish, validateSummary } from "./evidence.ts";
 const env = (key: string) => process.env[key] ?? "";
-export const github: Api = async (path, method, body) =>
+export const github: Api = (path, method, body) =>
   withinDeadline(30_000, async (signal) => {
     if (!path.startsWith(`/repos/${REPOSITORY}/`))
       throw new Error("destination refused");
@@ -48,12 +49,12 @@ export const github: Api = async (path, method, body) =>
     return JSON.parse(text) as unknown;
   });
 function git(args: string[]) {
-  return execFileSync("git", args, {
+  return execFileSync("/usr/bin/git", args, {
     stdio: ["ignore", "pipe", "ignore"],
     timeout: 30_000,
     maxBuffer: 8_388_608,
     env: {
-      PATH: process.env.PATH,
+      PATH: "/usr/bin:/bin",
       GIT_CONFIG_NOSYSTEM: "1",
       GIT_CONFIG_GLOBAL: "/dev/null",
       GIT_TERMINAL_PROMPT: "0",
@@ -62,9 +63,9 @@ function git(args: string[]) {
     .toString("utf8")
     .trim();
 }
-export function inspect(): Admission {
+export function inspect(runGit: (args: string[]) => string = git): Admission {
   // Fetch the canonical URL, never a caller-controlled remote or ref.
-  const fetched = git([
+  const fetched = runGit([
     "-c",
     "core.hooksPath=/dev/null",
     "-c",
@@ -80,17 +81,17 @@ export function inspect(): Admission {
     "docker-compose.override.yaml",
     "docker-compose.override.yml",
     "GNUmakefile",
-    "makefile",
   ];
   const clean =
-    git(["status", "--porcelain", "--untracked-files=all"]) === "" &&
-    forbidden.every((name) => !existsSync(name));
+    runGit(["status", "--porcelain", "--untracked-files=all"]) === "" &&
+    forbidden.every((name) => !existsSync(name)) &&
+    !readdirSync(".").includes("makefile");
   return {
     repository: env("GITHUB_REPOSITORY"),
     event: env("GITHUB_EVENT_NAME"),
     ref: env("GITHUB_REF"),
     sha: env("GITHUB_SHA"),
-    head: git(["rev-parse", "HEAD"]),
+    head: runGit(["rev-parse", "HEAD"]),
     main: fetched.split(/\s/u)[0] ?? "",
     clean,
     mode: env("MODE"),
@@ -149,13 +150,13 @@ export function loadSetup(directory: string): Setup {
       drives: drives as number[],
     };
   };
-  const a = account("a");
+  const accountA = account("a");
   const probe = object(JSON.parse(text("probe")) as unknown);
   for (const key of ["drive", "prefix", "anchor"])
     if (!Number.isSafeInteger(probe[key]) || Number(probe[key]) < 1)
       throw new Error("probe refused");
   if (
-    !a.drives.includes(Number(probe.drive)) ||
+    !accountA.drives.includes(Number(probe.drive)) ||
     typeof probe.anchorName !== "string" ||
     !probe.anchorName ||
     typeof probe.initial !== "string" ||
@@ -177,7 +178,7 @@ export function loadSetup(directory: string): Setup {
   )
     throw new Error("probe refused");
   const result: Setup = {
-    ...a,
+    ...accountA,
     drive: Number(probe.drive),
     prefix: Number(probe.prefix),
     anchor: Number(probe.anchor),
@@ -201,19 +202,19 @@ async function main() {
   if (mode === "admit") {
     const result = await runQualification({
       context: context(),
-      inspect: async () => inspect(),
+      inspect: () => inspect(),
       api: github,
-      load: async () => {
+      load: () => {
         throw new Error("secret-free admission");
       },
       provider: {
-        request: async () => {
+        request: () => {
           throw new Error("no provider admission");
         },
       },
       operator: new Operator(),
       journal: new Journal(),
-      remove: async () => undefined,
+      remove: () => undefined,
     });
     writeFileSync(
       join("artifacts", artifactName(result), "summary.json"),
@@ -226,23 +227,23 @@ async function main() {
   }
   if (mode === "run") {
     const state = mkdtempSync(join(tmpdir(), "qualification-"));
-    const d = context();
+    const provenance = context();
     const result = await runQualification({
-      context: d,
-      inspect: async () => inspect(),
+      context: provenance,
+      inspect: () => inspect(),
       api: github,
-      load: async () => loadSetup("/run/real-acceptance"),
+      load: () => loadSetup("/run/real-acceptance"),
       provider: await productionProvider(),
       operator: new Operator(),
       journal: new Journal(join(state, "journal")),
-      checkpoint: async (partial) => {
+      checkpoint: (partial) => {
         writeFileSync(
           "/run/real-evidence/summary.json",
           `${JSON.stringify(validateSummary(partial))}\n`,
           { mode: 0o600 },
         );
       },
-      remove: async () => {
+      remove: () => {
         rmSync(state, { recursive: true, force: true });
       },
     });
@@ -258,16 +259,16 @@ async function main() {
     return;
   }
   if (mode === "publish") {
-    const d = context();
-    const file = join("artifacts", artifactName(d), "summary.json");
+    const provenance = context();
+    const file = join("artifacts", artifactName(provenance), "summary.json");
     const stat = lstatSync(file);
     if (!stat.isFile() || stat.isSymbolicLink() || stat.size > 65_536)
       throw new Error("summary refused");
     const summary = JSON.parse(readFileSync(file, "utf8")) as unknown;
     await publish(summary, {
-      context: d,
+      context: provenance,
       api: github,
-      summary: async (text) => {
+      summary: (text) => {
         appendFileSync(env("GITHUB_STEP_SUMMARY"), `${text}\n`);
       },
     });
