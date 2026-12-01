@@ -2,7 +2,7 @@
 id: F-057
 title: Protected real-acceptance qualification in CI — phase 1
 ticket: "#87"
-status: draft
+status: frozen
 version: 1
 ---
 
@@ -615,3 +615,5 @@ is claimed by this draft. Fault injection occurs only on the double.
 - 87-spec-decision-2-fable F9 (minor) — retained — Metrics publish the maximum rolling-60-second request count and flag percentiles whose rank equals the maximum sample; the cap does not prove achieved throughput.
 - 87-spec-review-8-opus N1 (minor) — retained — BR-466 and AC-07: with identity `not qualified`, writes require the target owner field to match the protected A identity; absent field blocks all probe mutations (read-only probes only).
 - 87-spec-review-9-opus F1–F3 (minor) — retained — BR-466 and AC-07: the owner check runs on the anchor and prefix root before the first write, compares exactly to the allowlisted A user field, and a mismatch or absence blocks every new probe write; teardown of verified probe-created items stays allowed.
+- 87-spec-review-10-opus F1 (minor) — rejected for v1 text, applied in tests — AC-07's "zero probe write attempts" already governs: an owner check failing before the first write leaves no probe-created item, so teardown performs no write (no anchor restore, no earlier-run cleanup); the AC-07 tests assert zero write attempts including teardown.
+- 87-spec-review-10-opus F2 (minor, optional) — rejected — descendants are already covered by the BR-466 ancestry check; no change.
