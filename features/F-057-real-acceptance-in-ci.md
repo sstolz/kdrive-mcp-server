@@ -17,7 +17,8 @@ v1; the current `boundary()` therefore throws after its first GET. V2 replaces
 that unsatisfiable completeness test, without claiming unmeasured identity or
 provider routes work. Owner decisions `87-decision-1/2/3-owner` remain in force:
 gating stays disabled until measured, ownership uses `created_by`, and B stays
-pending setup/deferred. Unattended full acceptance remains a later objective.
+pending setup with zero calls. Unattended full acceptance remains a later
+objective.
 
 This is security-sensitive: a public repository executes code with real account
 credentials. Strong spec approval and a strongest-tier decision pass precede
@@ -61,7 +62,7 @@ paths below are planned implementation contracts, not claims of completed work.
 | --- | --- | --- |
 | Main-only token-only boundary, marker and discovered setup | BR-460 v1, BR-461 v2, BR-462 v2, BR-465 v2, BR-472 v1 | AC-01–AC-03, AC-06 |
 | Dedicated dispatch-only qualification workflow and CI policy | BR-463 v1, BR-015 v9 | AC-01, AC-04 |
-| Bounded A-only direct provider qualification, cleanup and metrics | BR-464–467 v2, BR-468 v1 | AC-05–AC-09 |
+| Bounded A-only direct provider qualification, cleanup and metrics | BR-464–467 v2, BR-468 v1 | AC-05–AC-09, AC-14 |
 | Isolated sanitized evidence publication | BR-462 v2, BR-469 v2, BR-472 v1, BR-473 v1 | AC-03, AC-10, AC-13/14 |
 | Whole-procedure normal-PR-CI rehearsal | BR-470 v2, BR-015 v9 | AC-11 |
 | Phase-1 documentation, pending records and measured-result status | BR-471 v2 | AC-12 |
@@ -139,10 +140,11 @@ consumer scenario or qualify B-to-A sharing.
   No identity scope, token refresh, bearer-login or OAuth-callback secret is added.
   Missing A token refuses after BR-460's secret-free policy check. Expiry,
   revocation and rotation instructions stay in private owner setup records.
-  B is not provisioned or called by v2: absent B is exactly `pending setup`;
-  any legacy B-setup presence is reported `deferred` without loading its credential
-  or making B-dependent calls (including A-side B-share discovery). It cannot
-  enable B probing. A's inventory always includes every reachable drive.
+  B is not provisioned or called by v2: B-dependent items always report exactly
+  `pending setup`, including when legacy B setup is present, without loading its
+  credential or making any B-dependent calls (including A-side B-share discovery).
+  Legacy presence cannot enable B probing. A's inventory always includes every
+  reachable drive.
   The first unexpected 401 on a repository-observed method/route, including
   init, item reads and observed teardown routes, sets `tokenLost`, stops further
   calls without retry and emits only
@@ -202,7 +204,37 @@ consumer scenario or qualify B-to-A sharing.
   If that setter is not qualified, the skipped anchor probe reports `not run`,
   not `not qualified`; no anchor mutation occurs. No full fixture journal,
   baseline or product/client run is performed.
-  Verified by: AC-05; `TestBR464_v2_A_only_route_qualification`.
+
+  **Closed mutation alias table:** only the following method/template pairs are
+  admitted. `{d}` is the verified sole drive; `{f}` is the exact verified ID of
+  this run's disposable child or canonical anchor only where the row permits it.
+  Observed means repository-recorded; candidate means unrecorded, even after
+  double success. Templates follow `scripts/real-acceptance/provider.ts`,
+  `src/kdrive/routes.ts` and the recorded API observations. The new directory
+  alias exposes only the recorded directory route, not a general mutation API.
+
+  | Alias | Method | Template | Evidence class | Allowed target |
+  | --- | --- | --- | --- | --- |
+  | `directory` | POST | `/3/drive/{d}/files/{f}/directory` | observed | Create the fixed prefix only; `{f}` is the exact verified marker ID |
+  | `create` | POST | `/3/drive/{d}/upload?directory_id={p}&file_name={n}&total_size={s}&conflict=error` | observed | Create the canonical anchor or this run's single child only; `{p}` is the exact verified prefix ID and `{n}` is its journaled name |
+  | `upload` | POST | `/3/drive/{d}/upload?directory_id={p}&file_name={n}&total_size={s}&conflict=version` | observed | Exact verified child or anchor ID, selected by its verified prefix parent and exact name; read-back must preserve that ID |
+  | `timestamp` | POST | `/2/drive/{d}/files/{f}` | candidate | Exact verified child or anchor ID; anchor only after child setter qualification |
+  | `share` | POST | `/2/drive/{d}/files/{f}/link` | candidate | Exact verified ID of this run's child only |
+  | `share-delete` | DELETE | `/2/drive/{d}/files/{f}/link` | candidate | Exact verified ID of this run's child only, with proven share state |
+  | `version-delete` | DELETE | `/2/drive/{d}/files/{f}/versions/{v}` | candidate | Exact verified ID of this run's child only, and its exact verified version ID |
+  | `trash` | DELETE | `/2/drive/{d}/files/{f}` | observed | Exact verified ID of this run's child only |
+  | `trash-purge` | DELETE | `/2/drive/{d}/trash/{f}` | candidate | Exact verified ID of this run's child only, with proven trashed state |
+
+  The two create rows are the only exceptions to an existing child/anchor ID
+  target: their intent and exact read-back must prove the newly created ID under
+  BR-466. No other alias, method, template or target is admitted, including
+  rename, move, restore, marker mutation, prefix deletion, anchor purge/version
+  deletion and mutation of any prior-run child. Refuse before dispatch; an
+  allowed alias cannot authorize a different method or target. BR-465's identity
+  binding precedes every candidate mutation route. The read-only `trash-read`
+  inspection and its unfiltered fallback (BR-466) may run before binding, because
+  the binding create depends on them; no other candidate read precedes binding.
+  Verified by: AC-05, AC-14; `TestBR464_v2_A_only_route_qualification`.
 - **BR-465 v2** — Before any write, a complete token-reachable inventory contains
   exactly one drive. Look up `kdrive-mcp-acceptance-marker` among the direct
   children of drive root ID 1 and of root's direct child folder named exactly
@@ -259,28 +291,44 @@ consumer scenario or qualify B-to-A sharing.
   measured children pagination support this predicate; missing fields are
   `not qualified`, never inferred terminal from a short page.
 
-  **Identity:** at run start inspect `data.user.id` and optional `data.account.id`
-  from that same init response; scalar IDs are nonempty strings or positive
-  safe integers, normalized with `String()`. `data.user.id` is the required
-  actor identity; account ID is diagnostic only. These identity fields are not
-  in the recording: runtime qualifies their presence/shape without assuming
-  support, requesting extra scope, reading token claims or deriving the actor
-  from a target's `created_by`. Missing/invalid actor identity is `not qualified`
-  and blocks every write; independent bounded discovery reads can finish.
-  Verified by: AC-06; `TestBR465_v2_snapshot_marker_and_identity`.
+  **Identity:** inspect `data.user.id` and optional `data.account.id` from
+  the same init response; scalar IDs are nonempty strings or positive safe
+  integers, normalized with `String()`. Account ID is diagnostic only. No
+  recorded source establishes `data.user.id`: `docs/api-notes.md` records only
+  `drives` and `ips` in init data. When `data.user.id` is present, validate it
+  and require equality to the verified marker's normalized `created_by` before
+  any write; invalid or mismatched values refuse with zero writes, including
+  finalization. Presence with null/invalid value never enables fallback.
+  When `initUserId` is false, use `String(created_by)` of the verified marker
+  as the provisional actor; missing/invalid marker owner refuses before writes.
+  Bind the token to that actor by this run's first confined create: the prefix
+  at bootstrap, otherwise the single disposable child. Its exact read-back
+  `created_by` must equal the marker's before any anchor creation/mutation or
+  candidate route other than BR-466's read-only `trash-read` inspection. Only this bounded observed create is permitted while binding
+  is pending, after all applicable boundary, ancestry and capacity checks.
+  A mismatch is a contradiction: stop qualification, dispose only that proven
+  disposable child if one exists, report the contradiction and runtime failure;
+  never delete the persistent prefix or touch an anchor to recover. Unresolved
+  create/read-back leaves identity unqualified and allows only BR-466's bounded
+  read-only reconciliation and proven-child disposal. No extra scope, token
+  claim inspection or general inference of identity from target ownership is
+  admitted. Independent bounded discovery reads may finish.
+  Verified by: AC-06, AC-07; `TestBR465_v2_snapshot_marker_and_identity`.
 - **BR-466 v2** — Every write is confined to the verified marker's dedicated
   prefix and descendants, except creating that prefix directly under the marker.
   Fixed public names are `kdrive-mcp-acceptance-probe` (directory) and
   `kdrive-mcp-acceptance-anchor.txt` (file directly inside it). Before each write,
   verify exact target/parent IDs, drive, live type/status and the parent chain
-  through prefix and marker to root 1, without cycles or gaps. Marker, existing
+  through prefix and marker to root 1, without cycles or gaps. Terminate on
+  reaching ID 1, without reading its parent: the recorded root has `parent_id: 1`,
+  which is a valid boundary, not a cycle. Marker, existing
   prefix, anchor and disposable targets have `created_by`, normalized with
-  `String()`, equal to the actor discovered at run start; root 1 is only an
+  `String()`, equal to BR-465's marker-bound actor; root 1 is only an
   ancestry boundary, not an owned probe target; a selected `Private` folder is
   a verified ancestry segment, not a probe target. Missing actor/owner, mismatch or
   ambiguous ancestry blocks new writes. Teardown can use already proven
   probe-created targets within the same execution's journal; never adopt foreign
-  objects or infer identity from ownership.
+  objects; only BR-465's explicit first-create protocol binds a fallback actor.
 
   Create-or-find first completes the verified parent's listing: one exact-name
   match is validated, several or a wrong type refuses; zero permits one create
@@ -307,21 +355,34 @@ consumer scenario or qualify B-to-A sharing.
   proven timestamp setter, with exact content and metadata read-back before ACK.
   A later run accepts only the entire canonical state: different content,
   timestamp or metadata refuses mutations, never snapshots it as a new baseline
-  or repairs it. Interrupted bootstrap can therefore require separately reviewed
-  owner reconciliation. History/trash are excluded from canonical live state.
+  or repairs it. Interrupted bootstrap requires BR-471's owner recovery
+  procedure. History/trash are excluded from canonical live state.
 
   After create-or-find of the prefix, complete prefix and scoped-trash
   inspection before any dependent write: prefix has only the canonical anchor
   or is empty for bootstrap, no residual live child. The scoped-trash route is
   alias `trash-read`, `GET /3/drive/{d}/trash?directory_id={prefixId}&limit=50`;
   satisfiability of its scope/filter and terminal-page predicates is unmeasured.
-  Require one explicitly terminal page, at most 8 retained children with exact
-  prefix parent, matching owner, run-unique qualification name and
-  `status: trashed`, each confirmed at its exact reference. Unknown scope/filter
-  semantics, incomplete page or an otherwise unqualified result reports
-  `not qualified` and blocks all dependent writes, including when the prefix
-  was just created; a ninth child or unresolved prior intent also refuses.
-  Runtime qualifies these semantics rather than assuming the filter is honored.
+  On 4xx, except 429 (BR-467) or an unexpected observed-route 401
+  (BR-461), fall back once to unfiltered `GET /3/drive/{d}/trash?limit=50`, without retrying the
+  filtered request. Apply the same completeness predicate to either response:
+  one explicitly terminal page (`has_more: false`, no continuation cursor),
+  bounded valid entries with unique IDs. For either route, select entries by
+  the same exact prefix-parent predicate, then require at most 8 retained
+  children with matching owner, run-unique qualification name and
+  `status: trashed`, each confirmed at its exact reference. Unrelated entries
+  on the unfiltered page are never adopted or mutated. Malformed entries,
+  unknown scope/filter semantics, incomplete page or an otherwise unqualified
+  result reports `not qualified`, makes runtime unsuccessful and blocks dependent
+  writes, including when the prefix was just created; a ninth child or
+  unresolved prior intent also refuses. Never infer completeness from an empty
+  or short page. Runtime qualifies semantics rather than assuming a filter is
+  honored: after item-to-trash of this run's child, repeat `trash-read` as a
+  positive control. The selected entries must contain exactly one match for
+  that exact child ID with its verified parent, owner, name and trashed status
+  (other proven retained children may remain). Missing/duplicate/wrong child or
+  failed completeness means `not qualified` and runtime unsuccessful, even if an
+  exact-item trash GET succeeds. No purge precedes this positive control.
 
   A run creates at most one disposable child, reused for timestamp, version,
   share and trash qualification; persistent prefix/anchor are not disposable
@@ -341,7 +402,7 @@ consumer scenario or qualify B-to-A sharing.
   Exact verified trash disposal permits later runs within the retained bound;
   unverified disposal, runner loss or uncertain restore is unresolved, never
   clean. No broad purge, automatic repair or write replay on restart exists.
-  Verified by: AC-07; `TestBR466_v2_bootstrap_anchor_and_finalizer_reconciliation`.
+  Verified by: AC-06, AC-07; `TestBR466_v2_bootstrap_anchor_and_finalizer_reconciliation`.
 - **BR-467 v2** — The serial direct-call operator reserves counters and pace
   before each request attempt, including admission, redirects/storage hops,
   reconciliation and cleanup. Across admitted tokens combined it sends at most
@@ -446,14 +507,22 @@ consumer scenario or qualify B-to-A sharing.
   children, never the marker, prefix, anchor or unrelated items; if exact
   identification is unavailable, stop for owner reconciliation. A subsequent
   read-only inspection must verify capacity before writes resume.
+  Separately, after interrupted bootstrap, a changed anchor or token loss, the
+  owner signs in as account A and permanently deletes the dedicated prefix
+  including its anchor, disposable children and all of its trash entries,
+  preserving the marker and unrelated items. If the prefix or its trash entries
+  cannot be identified exactly, stop for owner reconciliation. This is owner
+  recovery only, never CI deletion or automatic repair. With a valid replacement
+  token when needed, the next run re-discovers the marker, verifies absence of
+  the old prefix/state and re-bootstraps under that marker using the same safety
+  and identity-binding checks.
   Unqualified scoped-trash inspection makes runtime unsuccessful and cannot
   be bypassed by a manual purge. Create `real-acceptance` explicitly with
   its main-only deployment policy before storing any secret; do not rely on
   implicit environment creation. Run the secret-free policy/admission dispatch
   of BR-460 before provisioning A. Qualification completion is distinct from
   full real acceptance: all supported A-only probe assertions and cleanup must
-  pass for runtime success; measured unsupported routes or B `pending setup` /
-  `deferred`
+  pass for runtime success; measured unsupported routes or B `pending setup`
   remain explicit and never count as qualified or full acceptance. Admission
   failure, contradiction/429, assertion failure, uncertainty, timeout or incomplete
   cleanup makes runtime unsuccessful; valid partial evidence remains publishable.
@@ -461,7 +530,8 @@ consumer scenario or qualify B-to-A sharing.
   qualification limitation rather than an assertion failure; the schema permits
   this single dependency skip in an otherwise successful run only with verified
   disposal/restoration, qualified boundary/identity and no other failure.
-  Identity unavailable, failed bootstrap, changed anchor or unproven boundary
+  Identity not bound under BR-465, failed bootstrap, changed anchor or unproven
+  boundary
   cannot produce success. No cold/warm or release-activation claim is emitted.
   Pending records link to
   phase-1 evidence; reusable measured facts are curated in a reviewed observation
@@ -542,8 +612,8 @@ is claimed by this draft. Fault injection occurs only on the double.
 - **AC-02 (BR-461 v2, BR-015 v9)** — Given token-only A setup, missing token,
   forbidden legacy setup references and expired tokens, When the actual launcher
   loads setup and dispatches observed/candidate calls, Then only A token is read,
-  absent A refuses after policy inspection, B remains pending setup/deferred with
-  zero calls, and all legacy setup dependencies are rejected. Observed-route
+  absent A refuses after policy inspection, B always remains `pending setup`,
+  including legacy B presence, with zero calls, and all legacy setup dependencies are rejected. Observed-route
   401 sets tokenLost and stops; candidate GET versions/link 401 yields not
   qualified without tokenLost, and known-target teardown is still attempted.
   Deliberate denials remain assertions. Verified by **Double**
@@ -576,27 +646,39 @@ is claimed by this draft. Fault injection occurs only on the double.
   results, with the setter-dependent skipped anchor exactly `not run`, without
   a fixture baseline or product process; version/share/trash probes use
   disposable children, never the anchor. Rehearsal asserts that
-  no route or predicate is read from secrets. No A result qualifies
+  no route or predicate is read from secrets, and BR-464's closed mutation
+  table permits only its exact alias/method/template/target combinations.
+  Exercise every row, wrong method/template/ID, anchor purge/version-delete,
+  prior-run child, marker and prefix deletion: every disallowed mutation sends
+  zero requests. Creation exceptions prove only their journaled new ID.
+  No A result qualifies
   B-to-A sharing. Verified by **Double** `TestBR464_v2_A_only_route_qualification`
   in `tests/real-acceptance/qualification.test.ts`; **Real** the same bounded
   A-only probe, publishing only fixed route aliases/results.
-- **AC-06 (BR-465 v2, BR-472 v1)** — Given the recorded init fixture, synthetic
+- **AC-06 (BR-465 v2, BR-466 v2, BR-472 v1)** — Given the recorded init fixture, synthetic
   one-drive snapshots, zero/multiple/duplicate drives, missing pagination fields,
   continuation/count contradictions and unknown init keys, marker matches on
   first/later pages under root, under `Private`, in both or in neither,
-  several `Private` folders, non-directory matches and missing/invalid actor
-  identity, When
+  several `Private` folders, non-directory matches, the recorded root with
+  `parent_id: 1`, absent/present/null/invalid init user ID and marker owners, When
   the double re-serializes the fixture JSON and recomputes Content-Length and
   production discovery predicates execute, Then recorded init parses as a complete
-  snapshot but refuses its multiple-drive boundary and unavailable identity;
+  snapshot but refuses its multiple-drive boundary;
   a complete one-drive snapshot needs no invented has_more. Unknown init keys
   set only `initUnknownKeys`, without refusing an otherwise valid snapshot.
   Complete root and optional `Private` traversal plus exactly one live directory
-  marker across both locations and qualified actor permits writes; both/neither,
+  marker across both locations permits only BR-465's identity-checked writes;
+  both/neither,
   several `Private` folders and any non-directory match refuse.
   Missing terminal children flags, repeated cursors, page/body bounds and any
-  unsafe case produce zero writes including bootstrap/finalizer. Missing identity
-  remains not qualified; created_by never supplies the actor. Verified by
+  unsafe boundary case produce zero writes including bootstrap/finalizer.
+  Present valid init user ID must match marker owner; mismatch/null/invalid
+  refuses before any write. Absent init user ID keeps `initUserId: false` and
+  uses marker owner provisionally: matching first-create read-back binds the
+  token; mismatching read-back is a contradiction and cannot reach any anchor
+  mutation or candidate mutation route. Missing/invalid marker owner refuses before any
+  write. Reaching root ID 1 terminates ancestry without reading its self-parent.
+  Verified by
   **Double** `TestBR465_v2_snapshot_marker_and_identity` in
   `tests/real-acceptance/qualification.test.ts` and
   `TestBR472_field_presence_schema_and_canaries` (its `initUnknownKeys` case); **Real** the same bounded
@@ -608,9 +690,17 @@ is claimed by this draft. Fault injection occurs only on the double.
   Then each missing fixed-name object gets at most one create after full safety
   proof; existing objects are exact-verified, never overwritten to initialize.
   A new anchor reaches fixed bytes/timestamp via qualified setter/read-back;
-  changed or incomplete existing state refuses without repair. Missing actor or
-  owner mismatch, including marker `created_by` belonging to another user, sends
-  zero writes including finalization. With an unqualified setter the anchor probe
+  changed or incomplete existing state refuses without repair. Missing/invalid
+  marker owner or present init user ID mismatching that owner sends zero writes
+  including finalization. With init user ID absent, verify binding on new prefix
+  at bootstrap and on this run's child for an existing prefix, before any anchor
+  creation/mutation or candidate route other than the read-only `trash-read`
+  inspection that precedes the binding create. A binding mismatch stops with a reported
+  contradiction/runtime failure, disposes only the proven disposable child if
+  present and retains prefix/anchor; uncertain read-back never authorizes
+  dependent writes. The recorded root `parent_id: 1` terminates without a parent
+  read or false cycle refusal; non-root cycles and gaps still refuse. With an
+  unqualified setter the anchor probe
   stays not run and existing anchor is unchanged. For lost creates, complete
   parent+name lookup gives one probe pass and, if unresolved, one cleanup-reserved
   finalizer pass; zero/multiple/incomplete/mismatched results never replay a
@@ -618,7 +708,14 @@ is claimed by this draft. Fault injection occurs only on the double.
   prefix/anchor are retained. Inject loss at each intent/dispatch/read-back/ACK
   boundary. Verify canonical restoration, unqualified `trash-read` immediately
   after prefix creation blocking all dependent writes with `not qualified`,
-  scoped trash bound/filter failure, at most one disposable child per run,
+  scoped trash bound/filter failure, filtered 4xx fallback to the unfiltered
+  route with identical per-entry/completeness predicates, BR-461's observed-401
+  stop and BR-467's 429 stop,
+  and the post-trash positive control with retained older children, empty,
+  missing, duplicate, wrong-ID/owner/parent/status and incomplete responses.
+  Only exactly one verified match for this run's child qualifies; failures are
+  `not qualified` and runtime unsuccessful, with no purge before control.
+  Verify at most one disposable child per run,
   eight fallback runs from empty trash and refusal of the ninth until owner
   purge, retained-disposal restart and refusal after unresolved state. Verified by
   **Double** `TestBR466_v2_bootstrap_anchor_and_finalizer_reconciliation` in
@@ -690,13 +787,17 @@ is claimed by this draft. Fault injection occurs only on the double.
   dispatch precede secret storage,
   docs/records include marker setup signed in as account A at the personal-space
   web UI top level, root/`Private` lookup, disposable-child/run limits, the
-  owner-side targeted purge and read-only reinspection, canonical anchor state,
+  owner-side targeted capacity purge and read-only reinspection, canonical
+  anchor state, and the separate recovery procedure after interrupted bootstrap,
+  changed anchor or token loss: signed in as A, permanently delete only the
+  prefix including all its trash entries, preserve the marker, then re-bootstrap
+  under it on the next run (replace an invalid token first),
   BR histories, pending
   capability/Unreleased lines, `>|`/brief-head and `set -o pipefail` learnings;
-  B-dependent items report `pending setup` when B is absent and
-  `deferred` when legacy B presence is detected (never success or B calls), and no result claims full
+  B-dependent items always report `pending setup`, even with legacy B presence
+  (never success or B calls), and no result claims full
   acceptance, #75/#87 closure or activation; setter-dependent anchor skipping is
-  not run and unavailable identity never permits success.
+  not run and unbound identity never permits success.
   Verified by **Double** `TestBR471_v2_records_and_result_status` in
   `tests/real-acceptance/records.test.ts`; **Real** sanitized actual-main
   qualification evidence and a reviewed dated observation update linked to it.
@@ -712,12 +813,16 @@ is claimed by this draft. Fault injection occurs only on the double.
   `tests/real-acceptance/evidence.test.ts` and
   `TestBR462_v2_secret_lifetime_and_evidence_canaries`; **Real** schema-validated
   field-presence summary from the bounded run.
-- **AC-14 (BR-473 v1)** — Given observed and candidate GET/POST/DELETE routes
+- **AC-14 (BR-473 v1, BR-464 v2)** — Given observed and candidate GET/POST/DELETE routes
   and API/storage hops, When the real provider adapter is driven against the
   network double, Then captured requests match product headers, DELETE body is
-  absent with no Content-Type, and storage has no bearer/Cookie. Verified by
+  absent with no Content-Type, and storage has no bearer/Cookie. Every mutation
+  matches BR-464's closed alias/method/template and exact verified target ID;
+  off-table combinations and anchor/prior-run purge or version-delete send zero
+  requests. Verified by
   **Double** `TestBR473_product_headers_and_bodyless_delete` in
-  `tests/real-acceptance/qualification.test.ts`; **Real** uses that adapter,
+  `tests/real-acceptance/qualification.test.ts` and
+  `TestBR464_v2_A_only_route_qualification`; **Real** uses that adapter,
   with no raw headers or traffic published.
 
 ## Decisions
@@ -775,7 +880,13 @@ is claimed by this draft. Fault injection occurs only on the double.
   secret allowlists. Reject one drive
   without a marker: accidental production-drive targeting lacks owner intent.
   Reject a marker file with secret content: it reintroduces secret provisioning
-  and content handling. Marker presence does not establish actor identity.
+  and content handling. When init user ID is present it must equal marker
+  owner before any write. When absent, marker `String(created_by)` supplies a
+  provisional actor; exact read-back of this run's first confined create (prefix
+  at bootstrap, otherwise its single disposable child) must match before anchor
+  mutation or any candidate route. A mismatch stops as a contradiction; only a
+  proven disposable child may be disposed, never prefix/anchor. Marker presence
+  alone does not bind the token.
 - **D8 — Separate observed snapshot and paginated lists.** Init uses its
   recorded projected non-paginated JSON, not its declared length or v1's
   impossible has_more requirement;
@@ -790,13 +901,14 @@ is claimed by this draft. Fault injection occurs only on the double.
   read-only, with one finalizer pass, never replay. Later changed anchor state
   refuses even if plausibly left by a prior run. Persistent prefix/anchor survive
   successful cleanup; only disposable children are removed. A failed bootstrap
-  may need separately reviewed reconciliation; automatic repair is excluded.
+  requires BR-471's owner prefix-and-trash recovery; automatic repair is excluded.
 - **D10 — Version and evidence migration.** BR-015 v8 → v9 and BR-461, BR-462,
   BR-464–467, BR-469–471 v1 → v2 retain their purposes; BR-460/463/468 remain v1.
   BR-472/473 are new, using the next free IDs in the current repository (recheck
   on main before freeze/PR). Implementation updates pending histories and tests;
   this draft changes only F-057. Summary schema v2 adds fixed presence booleans
-  and B `deferred`; older schema cannot attest v2. Historical stress-test entries
+  and B always `pending setup`; older schema cannot attest v2. Historical
+  stress-test entries
   below are preserved as v1 decisions, not exceptions to this v2 contract.
 
 ## Open questions
@@ -879,3 +991,11 @@ is claimed by this draft. Fault injection occurs only on the double.
 - 87-spec-review-12-opus F1 (minor) — retained — The traceability row and AC-06 "Verified by" now cite BR-472 v1 and `TestBR472_field_presence_schema_and_canaries` (`initUnknownKeys` case).
 - 87-spec-review-12-opus F2 (minor) — retained — BR-465 verifies the selected `Private` folder by an exact item GET (drive, parent 1, exact name, `dir`, live) before listing its children; otherwise refuse.
 - 87-spec-review-12-opus F3 (minor) — retained — BR-466 wording now says the run's single disposable child, matching the one-child-per-run cap.
+
+- 87-spec-decision-4-fable F1 (major) — retained — BR-465/466 and D7 bind an absent-init actor from marker ownership through the first confined create's exact read-back; present init identity must match before writes. AC-06/07 cover both branches, contradiction disposal and candidate/anchor ordering without inventing recorded identity support.
+- 87-spec-decision-4-fable F2 (minor) — retained — BR-466 and AC-07 require a post-trash positive control finding exactly this run's child and a bounded unfiltered fallback on filtered 4xx, preserving completeness and per-entry checks; failure is not qualified and runtime unsuccessful, with BR-461's observed-401 stop preserved.
+- 87-spec-decision-4-fable F3 (minor) — retained — BR-466 and AC-06/07 terminate ancestry at root ID 1 without reading its parent, accepting the recorded self-parent while still refusing non-root cycles.
+- 87-spec-decision-4-fable F4 (minor) — retained — BR-461, status assertions and D10 make B always pending setup with zero calls, including legacy presence; historical v1 decisions remain preserved.
+- 87-spec-decision-4-fable F5 (minor) — retained — BR-464 closes mutation aliases, methods, templates, evidence classes and exact targets, with only explicit journaled bootstrap/create exceptions; AC-05/14 reject off-table dispatch and confine purge/version-delete to this run's child.
+- 87-spec-decision-4-fable F6 (minor) — retained — BR-471, BR-466, D9 and AC-12 define owner recovery signed in as A: permanently delete the prefix including its trash entries after interrupted bootstrap, changed anchor or token loss, then re-bootstrap under the preserved marker.
+- Orchestrator (author report after 87-spec-decision-4-fable) — retained — Resolved the circularity where an existing-prefix binding needs the child create, whose capacity check needs the candidate `trash-read`: read-only `trash-read` and its unfiltered fallback may precede binding; every candidate mutation and any other candidate read still wait for it.
