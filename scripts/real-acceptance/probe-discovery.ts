@@ -906,6 +906,7 @@ export async function qualifyDiscovered(
       }
       anchorExpected = `${CONTENT}${childName}`;
       anchorChanged = true;
+      result.results.anchor = "not qualified";
       const answer = await upload(setup.anchor, anchorExpected);
       result.results.anchor = unsupported(answer)
         ? "not qualified"
@@ -947,7 +948,6 @@ export async function qualifyDiscovered(
     result.results.versionDelete = "not qualified";
     if (versions?.[0] !== undefined) {
       const version = versions[0];
-      journal.versions.add(version);
       const deletion = await mutate(
         "version-delete",
         { id: child, version },

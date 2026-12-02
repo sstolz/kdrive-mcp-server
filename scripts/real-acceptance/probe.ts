@@ -1,5 +1,5 @@
 import { qualifyDiscovered } from "./probe-discovery.ts";
-export { boundary, Journal, TOKEN_FAILURE } from "./probe-protocol.ts";
+export { Journal, TOKEN_FAILURE } from "./probe-protocol.ts";
 export type {
   Status,
   Setup,

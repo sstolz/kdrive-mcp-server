@@ -119,7 +119,7 @@ const contradictions = [
     candidate: "anchor",
     cleanup: "unresolved",
     changes: {
-      anchor: "not run",
+      anchor: "not qualified",
       versions: "not run",
       share: "not run",
       versionDelete: "not run",
@@ -330,8 +330,6 @@ import {
   recordedInit,
   jsonReply,
   anchorName,
-  canonical,
-  canonicalTime,
 } from "./v2-double.ts";
 import { productionProvider } from "../../scripts/real-acceptance/provider.ts";
 import { startUpstream, transport } from "../helpers/kdrive.ts";
@@ -773,7 +771,6 @@ it.each([
   },
 );
 
-import { write } from "../../scripts/real-acceptance/probe-protocol.ts";
 it.each([
   ...["trash-purge", "version-delete", "trash"].flatMap((route) =>
     [1, 3, 10, 11, 99].map((id) => ({ route, id })),
@@ -784,33 +781,41 @@ it.each([
   { route: "share-delete", id: 11 },
 ])("TestBR464_v2_A_only_route_qualification", async ({ route, id }) => {
   const c = v2Composition();
-  // Private discovered state, never caller-provided setup files. Supply valid
-  // ancestors so a refusal cannot pass merely because discovery is missing.
-  Object.assign(c.setup, {
-    drive: 101,
-    drives: [101],
-    identity: { user: "9", account: "8" },
-    prefix: 10,
-    anchor: 11,
-    anchorName,
-    initial: canonical,
-    modified: canonicalTime,
-  });
+  // Valid discovered ancestors and a distinct current-run child ensure these
+  // targets are refused by the v2 boundary before any provider dispatch.
   c.items.set(99, { ...c.items.get(11)!, id: 99, name: "prior-run-child" });
-  const before = c.writes.length;
-  await expect(
-    write(
-      c.setup,
-      c.provider,
-      c.operator,
-      c.journal,
-      route as Parameters<typeof write>[4],
-      { drive: 101, id, parent: 10, version: 1, name: anchorName },
+  const dispatch = async () => {
+    const params = {
+      drive: 101,
+      id,
+      parent: 10,
+      version: 1,
+      name: anchorName,
+    };
+    validateMutationAlias(route as Alias, params, {
+      marker: 3,
+      prefix: 10,
+      child: 20,
+      childName: "current-run-child",
+      childCreateAttempted: true,
+      anchor: 11,
+      setterQualified: true,
+    });
+    await c.provider.request(
+      route as Alias,
+      ["trash-purge", "version-delete", "trash", "share-delete"].includes(route)
+        ? "DELETE"
+        : "POST",
+      params,
       "private-value-canary",
-      () => Promise.resolve(),
-    ),
-  ).rejects.toThrow();
-  expect(c.writes.slice(before)).toEqual([]);
+      new AbortController().signal,
+      c.setup.token,
+    );
+  };
+  await expect(dispatch()).rejects.toThrow();
+  expect(c.calls).toEqual([]);
+  expect(c.writes).toEqual([]);
+  expect(c.journal.entries).toEqual([]);
 });
 
 it.each([null, "", false])(
