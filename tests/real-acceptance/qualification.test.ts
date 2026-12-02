@@ -792,15 +792,20 @@ it.each([
       version: 1,
       name: anchorName,
     };
-    validateMutationAlias(route as Alias, params, {
-      marker: 3,
-      prefix: 10,
-      child: 20,
-      childName: "current-run-child",
-      childCreateAttempted: true,
-      anchor: 11,
-      setterQualified: true,
-    });
+    try {
+      validateMutationAlias(route as Alias, params, {
+        marker: 3,
+        prefix: 10,
+        child: 20,
+        childName: "current-run-child",
+        childCreateAttempted: true,
+        anchor: 11,
+        setterQualified: true,
+      });
+    } catch (error) {
+      // Tag the v2 validator's refusal: a provider-side refusal must not pass.
+      throw new Error(`validator: ${(error as Error).message}`);
+    }
     await c.provider.request(
       route as Alias,
       ["trash-purge", "version-delete", "trash", "share-delete"].includes(route)
@@ -812,7 +817,7 @@ it.each([
       c.setup.token,
     );
   };
-  await expect(dispatch()).rejects.toThrow();
+  await expect(dispatch()).rejects.toThrow(/^validator: .*refused$/);
   expect(c.calls).toEqual([]);
   expect(c.writes).toEqual([]);
   expect(c.journal.entries).toEqual([]);
