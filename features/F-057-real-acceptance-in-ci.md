@@ -59,7 +59,7 @@ paths below are planned implementation contracts, not claims of completed work.
 
 | Deliverable | Rules | Acceptance |
 | --- | --- | --- |
-| Main-only token-only boundary, marker and discovered setup | BR-460 v1, BR-461 v2, BR-462 v2, BR-465 v2 | AC-01–AC-03, AC-06 |
+| Main-only token-only boundary, marker and discovered setup | BR-460 v1, BR-461 v2, BR-462 v2, BR-465 v2, BR-472 v1 | AC-01–AC-03, AC-06 |
 | Dedicated dispatch-only qualification workflow and CI policy | BR-463 v1, BR-015 v9 | AC-01, AC-04 |
 | Bounded A-only direct provider qualification, cleanup and metrics | BR-464–467 v2, BR-468 v1 | AC-05–AC-09 |
 | Isolated sanitized evidence publication | BR-462 v2, BR-469 v2, BR-472 v1, BR-473 v1 | AC-03, AC-10, AC-13/14 |
@@ -245,7 +245,8 @@ consumer scenario or qualify B-to-A sharing.
   **Folder completeness:** enumerate root children using observed
   `GET /3/drive/{d}/files/1/files?limit=50` and, if the unique `Private` folder
   exists, its direct children using the same route with its verified ID in
-  place of 1, with the product's reviewed listing query fields. Require explicit
+  place of 1 (verified first by an exact item GET showing the drive, parent 1,
+  the exact name `Private`, `dir` type and live status; otherwise refuse), with the product's reviewed listing query fields. Require explicit
   boolean `has_more` on every page, terminal
   false, and a nonempty unseen cursor of at most 1024 characters for each
   true page; maximum
@@ -334,7 +335,7 @@ consumer scenario or qualify B-to-A sharing.
   and exact read-back precede dependence. No uncertain write is replayed.
   Anchor mutation occurs only after setter qualification and cleanup reservation;
   finalization restores canonical bytes and timestamp using proven state only.
-  Share/version/trash probes use disposable children, never anchor history.
+  Share/version/trash probes use the run's single disposable child, never anchor history.
   Always-run cleanup removes qualified shares/versions/scoped trash or uses the
   observed item-to-trash fallback and reports retained history/trash separately.
   Exact verified trash disposal permits later runs within the retained bound;
@@ -597,7 +598,8 @@ is claimed by this draft. Fault injection occurs only on the double.
   unsafe case produce zero writes including bootstrap/finalizer. Missing identity
   remains not qualified; created_by never supplies the actor. Verified by
   **Double** `TestBR465_v2_snapshot_marker_and_identity` in
-  `tests/real-acceptance/qualification.test.ts`; **Real** the same bounded
+  `tests/real-acceptance/qualification.test.ts` and
+  `TestBR472_field_presence_schema_and_canaries` (its `initUnknownKeys` case); **Real** the same bounded
   discovery predicates and sanitized presence/results (no success assumed).
 - **AC-07 (BR-466 v2, BR-465 v2, BR-464 v2)** — Given absent/existing prefix
   and anchor, duplicates, wrong owner/type/ancestry, lost or colliding creates,
@@ -874,3 +876,6 @@ is claimed by this draft. Fault injection occurs only on the double.
 - 87-spec-review-11-opus F4 (minor) — retained — BR-466 names the `trash-read` scoped route and its unmeasured satisfiability; unqualified inspection after prefix creation reports `not qualified` and blocks dependent writes, covered by AC-07.
 - 87-spec-review-11-opus F5 (minor) — retained — BR-466 caps disposable children at one per run and reserves retained capacity, allowing eight fallback runs from empty trash; BR-471 and AC-12 require targeted owner-side purge guidance and reinspection; AC-07 covers capacity refusal.
 - 87-spec-review-11-opus F6 (minor) — retained — This review uses only `87-spec-review-11-opus` identifiers under v2; v1 entries remain unchanged to preserve evidence identity.
+- 87-spec-review-12-opus F1 (minor) — retained — The traceability row and AC-06 "Verified by" now cite BR-472 v1 and `TestBR472_field_presence_schema_and_canaries` (`initUnknownKeys` case).
+- 87-spec-review-12-opus F2 (minor) — retained — BR-465 verifies the selected `Private` folder by an exact item GET (drive, parent 1, exact name, `dir`, live) before listing its children; otherwise refuse.
+- 87-spec-review-12-opus F3 (minor) — retained — BR-466 wording now says the run's single disposable child, matching the one-child-per-run cap.
