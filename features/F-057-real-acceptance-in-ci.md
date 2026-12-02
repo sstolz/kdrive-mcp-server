@@ -302,17 +302,24 @@ consumer scenario or qualify B-to-A sharing.
   When `initUserId` is false, use `String(created_by)` of the verified marker
   as the provisional actor; missing/invalid marker owner refuses before writes.
   Bind the token to that actor by this run's first confined create: the prefix
-  at bootstrap, otherwise the single disposable child. Its exact read-back
+  at bootstrap, otherwise the single disposable child. Binding requires a
+  definite successful create response with a valid returned ID, followed by an
+  exact item read-back of that returned ID. Its read-back
   `created_by` must equal the marker's before any anchor creation/mutation or
-  candidate route other than BR-466's read-only `trash-read` inspection. Only this bounded observed create is permitted while binding
+  candidate route other than BR-466's read-only `trash-read` inspection and its
+  unfiltered fallback. Only this bounded observed create is permitted while binding
   is pending, after all applicable boundary, ancestry and capacity checks.
-  A mismatch is a contradiction: stop qualification, dispose only that proven
-  disposable child if one exists, report the contradiction and runtime failure;
+  A mismatched, missing, null or invalid read-back `created_by` is a
+  contradiction: stop qualification, dispose only that proven
+  disposable child if one exists, report `identityBinding: contradiction`
+  under BR-472 and runtime failure;
   never delete the persistent prefix or touch an anchor to recover. Unresolved
   create/read-back leaves identity unqualified and allows only BR-466's bounded
   read-only reconciliation and proven-child disposal. No extra scope, token
   claim inspection or general inference of identity from target ownership is
-  admitted. Independent bounded discovery reads may finish.
+  admitted. A prefix resolved only by fixed-name parent+name reconciliation
+  never binds the token: identity remains unqualified, stop qualification and
+  require BR-471 owner recovery. Independent bounded discovery reads may finish.
   Verified by: AC-06, AC-07; `TestBR465_v2_snapshot_marker_and_identity`.
 - **BR-466 v2** — Every write is confined to the verified marker's dedicated
   prefix and descendants, except creating that prefix directly under the marker.
@@ -344,6 +351,8 @@ consumer scenario or qualify B-to-A sharing.
   unresolved create gets exactly one further bounded read-only reconciliation
   pass in the finalizer, charged to cleanup reserve. Only a uniquely verified
   disposable child may then be disposed; prefix/anchor remain persistent.
+  Resolving a reference by reconciliation never substitutes for BR-465's
+  definite create response and returned-ID read-back for identity binding.
   Unresolved bootstrap intent never authorizes speculative repair or deletion.
 
   Anchor canonical state is fixed public UTF-8 bytes
@@ -363,8 +372,9 @@ consumer scenario or qualify B-to-A sharing.
   or is empty for bootstrap, no residual live child. The scoped-trash route is
   alias `trash-read`, `GET /3/drive/{d}/trash?directory_id={prefixId}&limit=50`;
   satisfiability of its scope/filter and terminal-page predicates is unmeasured.
-  On 4xx, except 429 (BR-467) or an unexpected observed-route 401
-  (BR-461), fall back once to unfiltered `GET /3/drive/{d}/trash?limit=50`, without retrying the
+  A 401 on either `trash-read` form is a candidate-route 401 under BR-461:
+  `not qualified`, no fallback and no `tokenLost`. On other 4xx, except 429
+  (BR-467), fall back once to unfiltered `GET /3/drive/{d}/trash?limit=50`, without retrying the
   filtered request. Apply the same completeness predicate to either response:
   one explicitly terminal page (`has_more: false`, no continuation cursor),
   bounded valid entries with unique IDs. For either route, select entries by
@@ -378,10 +388,15 @@ consumer scenario or qualify B-to-A sharing.
   unresolved prior intent also refuses. Never infer completeness from an empty
   or short page. Runtime qualifies semantics rather than assuming a filter is
   honored: after item-to-trash of this run's child, repeat `trash-read` as a
-  positive control. The selected entries must contain exactly one match for
+  positive control. If the filtered control misses this run's child, run
+  unfiltered `GET /3/drive/{d}/trash?limit=50` once as the control, applying the
+  same completeness and per-entry predicates; never repeat that unfiltered
+  control. The selected entries of the qualifying control must contain exactly
+  one match for
   that exact child ID with its verified parent, owner, name and trashed status
   (other proven retained children may remain). Missing/duplicate/wrong child or
-  failed completeness means `not qualified` and runtime unsuccessful, even if an
+  failed completeness in the final control means `not qualified` and runtime
+  unsuccessful, even if an
   exact-item trash GET succeeds. No purge precedes this positive control.
 
   A run creates at most one disposable child, reused for timestamp, version,
@@ -507,11 +522,17 @@ consumer scenario or qualify B-to-A sharing.
   children, never the marker, prefix, anchor or unrelated items; if exact
   identification is unavailable, stop for owner reconciliation. A subsequent
   read-only inspection must verify capacity before writes resume.
-  Separately, after interrupted bootstrap, a changed anchor, token loss or an
+  Separately, after interrupted bootstrap, a changed anchor, token loss, a
+  failed positive control or an
   identity-binding contradiction, the
   owner signs in as account A and permanently deletes the dedicated prefix
   including its anchor, disposable children and all of its trash entries,
-  preserving the marker and unrelated items. If the prefix or its trash entries
+  preserving the marker and unrelated items. For an identity-binding
+  contradiction, before deleting the prefix the owner first verifies that the
+  stored token belongs to account A and the marker was created signed in as A,
+  replacing the token or recreating the marker as needed. A repeat contradiction
+  after this verified recovery is a BR-468 measured contradiction for the next
+  F-057 version, not a new recovery cycle. If the prefix or its trash entries
   cannot be identified exactly, stop for owner reconciliation. This is owner
   recovery only, never CI deletion or automatic repair. With a valid replacement
   token when needed, the next run re-discovers the marker, verifies absence of
@@ -546,8 +567,18 @@ consumer scenario or qualify B-to-A sharing.
   learning (`>|` for existing output, check the brief/log head before running
   an author) and pipeline status learning (`set -o pipefail` before `| tail`).
 
-- **BR-472 v1** — Summary schema version 2 adds exactly one mandatory
-  `fieldPresence` object of boolean flags, never provider values. Fixed keys
+- **BR-472 v1** — Summary schema version 2 adds a mandatory
+  `identityBinding` enum and exactly one mandatory `fieldPresence` object of
+  boolean flags, never provider values. `identityBinding` accepts only
+  `init-match | first-create-bound | contradiction | unresolved | not-attempted`.
+  It starts `not-attempted`; `init-match` means valid init identity equals the
+  marker owner; `first-create-bound` means BR-465's definite create response and
+  returned-ID read-back bind the fallback actor; `contradiction` means an init
+  identity or first-create read-back contradicts BR-465 (including present
+  null/invalid init identity or missing/null/invalid read-back `created_by`);
+  `unresolved` means attempted binding remains unqualified, including a prefix
+  resolved only by fixed-name reconciliation. Contradiction takes precedence
+  over earlier binding success. No provider value accompanies the enum. Fixed keys
   and raw-field paths are:
 
   | Key | Field checked on the corresponding response |
@@ -576,10 +607,13 @@ consumer scenario or qualify B-to-A sharing.
   require at least one element with the property; empty arrays yield false.
   Absent/unvisited responses leave false; result enums distinguish not run from
   unavailable. Flags never substitute for validation, completeness or identity.
-  Sanitization emits all and only these keys, with strict booleans; missing/extra
-  keys, strings/numbers, dynamic field names and summaries over 64 KiB refuse.
+  Sanitization emits all and only these `fieldPresence` keys, with strict
+  booleans; missing/extra flag keys, string/number flags, dynamic field names
+  and summaries over 64 KiB refuse.
   Checkpoints and publisher use the same schema; rendering shows only fixed
-  labels and yes/no, no raw error or value. Verified by: AC-06, AC-13;
+  labels, yes/no flags and the closed identity-binding enum, no raw error or
+  value. Missing or unknown `identityBinding` values refuse validation; its
+  states and canaries are asserted by the BR-472 test. Verified by: AC-06, AC-13;
   `TestBR472_field_presence_schema_and_canaries`.
 - **BR-473 v1** — Direct requests reuse the product header set in
   `src/kdrive/transport.ts`: API JSON Accept where applicable, product User-Agent,
@@ -656,7 +690,7 @@ is claimed by this draft. Fault injection occurs only on the double.
   B-to-A sharing. Verified by **Double** `TestBR464_v2_A_only_route_qualification`
   in `tests/real-acceptance/qualification.test.ts`; **Real** the same bounded
   A-only probe, publishing only fixed route aliases/results.
-- **AC-06 (BR-465 v2, BR-466 v2, BR-472 v1)** — Given the recorded init fixture, synthetic
+- **AC-06 (BR-465 v2, BR-466 v2, BR-471 v2, BR-472 v1)** — Given the recorded init fixture, synthetic
   one-drive snapshots, zero/multiple/duplicate drives, missing pagination fields,
   continuation/count contradictions and unknown init keys, marker matches on
   first/later pages under root, under `Private`, in both or in neither,
@@ -675,16 +709,23 @@ is claimed by this draft. Fault injection occurs only on the double.
   unsafe boundary case produce zero writes including bootstrap/finalizer.
   Present valid init user ID must match marker owner; mismatch/null/invalid
   refuses before any write. Absent init user ID keeps `initUserId: false` and
-  uses marker owner provisionally: matching first-create read-back binds the
-  token; mismatching read-back is a contradiction and cannot reach any anchor
-  mutation or candidate mutation route. Missing/invalid marker owner refuses before any
+  uses marker owner provisionally: a definite successful create response with
+  valid returned ID and matching read-back of that ID binds the token;
+  mismatched/missing/null/invalid read-back `created_by` is a contradiction and
+  cannot reach any anchor mutation or candidate mutation route. A bootstrap
+  prefix resolved only by fixed-name parent+name reconciliation never binds:
+  stop with identity unqualified and require BR-471 recovery. Assert
+  `identityBinding` is `init-match`, `first-create-bound`, `contradiction`,
+  `unresolved` or `not-attempted` for the corresponding BR-472 cases, including
+  `unresolved` for that reconciled prefix. Missing/invalid marker owner refuses before any
   write. Reaching root ID 1 terminates ancestry without reading its self-parent.
   Verified by
   **Double** `TestBR465_v2_snapshot_marker_and_identity` in
   `tests/real-acceptance/qualification.test.ts` and
-  `TestBR472_field_presence_schema_and_canaries` (its `initUnknownKeys` case); **Real** the same bounded
+  `TestBR472_field_presence_schema_and_canaries` (its `initUnknownKeys` and
+  `identityBinding` cases); **Real** the same bounded
   discovery predicates and sanitized presence/results (no success assumed).
-- **AC-07 (BR-466 v2, BR-465 v2, BR-464 v2)** — Given absent/existing prefix
+- **AC-07 (BR-466 v2, BR-465 v2, BR-464 v2, BR-461 v2, BR-471 v2)** — Given absent/existing prefix
   and anchor, duplicates, wrong owner/type/ancestry, lost or colliding creates,
   canonical and changed anchor states, interrupted bootstrap and uncertain
   mutations, When `qualify` and its finalizer run and a restart is rehearsed,
@@ -696,7 +737,12 @@ is claimed by this draft. Fault injection occurs only on the double.
   including finalization. With init user ID absent, verify binding on new prefix
   at bootstrap and on this run's child for an existing prefix, before any anchor
   creation/mutation or candidate route other than the read-only `trash-read`
-  inspection that precedes the binding create. A binding mismatch stops with a reported
+  inspection and its unfiltered fallback that precede the binding create.
+  Binding requires a definite successful create response with valid returned ID
+  and exact read-back of that ID; a prefix resolved only by fixed-name
+  parent+name reconciliation remains identity unqualified, stops qualification
+  and requires BR-471 recovery. A binding mismatch or missing/null/invalid
+  read-back `created_by` stops with a reported
   contradiction/runtime failure, disposes only the proven disposable child if
   present and retains prefix/anchor; uncertain read-back never authorizes
   dependent writes. The recorded root `parent_id: 1` terminates without a parent
@@ -710,18 +756,25 @@ is claimed by this draft. Fault injection occurs only on the double.
   boundary. Verify canonical restoration, unqualified `trash-read` immediately
   after prefix creation blocking all dependent writes with `not qualified`,
   scoped trash bound/filter failure, filtered 4xx fallback to the unfiltered
-  route with identical per-entry/completeness predicates, BR-461's observed-401
-  stop and BR-467's 429 stop,
+  route with identical per-entry/completeness predicates, a candidate 401 on
+  either `trash-read` form giving `not qualified`, no fallback and no
+  `tokenLost`, BR-461's observed-route 401 stop on other applicable routes,
+  and BR-467's 429 stop,
   and the post-trash positive control with retained older children, empty,
   missing, duplicate, wrong-ID/owner/parent/status and incomplete responses.
-  Only exactly one verified match for this run's child qualifies; failures are
+  When the filtered control misses this run's child, assert exactly one
+  unfiltered control with the same predicates, covering both finding the child
+  and still missing it. Only exactly one verified match for this run's child
+  in the qualifying control qualifies; final control failures are
   `not qualified` and runtime unsuccessful, with no purge before control.
   Verify at most one disposable child per run,
   eight fallback runs from empty trash and refusal of the ninth until owner
   purge, retained-disposal restart and refusal after unresolved state. Verified by
   **Double** `TestBR466_v2_bootstrap_anchor_and_finalizer_reconciliation` in
   `tests/real-acceptance/cleanup.test.ts` and
-  `TestBR464_v2_A_only_route_qualification`; **Real** bounded bootstrap,
+  `TestBR464_v2_A_only_route_qualification` and
+  `TestBR461_v2_token_only_and_candidate_401` (both `trash-read` forms);
+  **Real** bounded bootstrap,
   canonical-state checks and qualified cleanup or explicit unresolved outcome.
 - **AC-08 (BR-467 v2)** — Given virtual time, redirects, timeout/429, counter N+1
   and insufficient remaining time for a write plus cleanup, When direct-call
@@ -780,7 +833,7 @@ is claimed by this draft. Fault injection occurs only on the double.
   `TestBR015_v9_acceptance_secret_policy`. **Real:** real Compose execution is
   exercised only on Real; successful PR-CI rehearsal is required before requesting
   the real phase-1 procedure.
-- **AC-12 (BR-471 v2)** — Given phase-1 docs, pending records and supported,
+- **AC-12 (BR-471 v2, BR-468 v1)** — Given phase-1 docs, pending records and supported,
   unsupported, B-absent and B-present, contradictory and uncertain outcomes, When content
   checks and status rendering run, Then BR histories/test references match this
   version, docs cover setup/bounds/safe recovery, status preserves measured
@@ -790,9 +843,16 @@ is claimed by this draft. Fault injection occurs only on the double.
   web UI top level, root/`Private` lookup, disposable-child/run limits, the
   owner-side targeted capacity purge and read-only reinspection, canonical
   anchor state, and the separate recovery procedure after interrupted bootstrap,
-  changed anchor, token loss or identity-binding contradiction: signed in as A, permanently delete only the
+  changed anchor, token loss, failed positive control or identity-binding
+  contradiction: signed in as A, permanently delete only the
   prefix including all its trash entries, preserve the marker, then re-bootstrap
-  under it on the next run (replace an invalid token first),
+  under it on the next run (replace an invalid token first). For the
+  identity-binding-contradiction trigger, first verify that the stored token is
+  account A's and the marker was created signed in as A, replace the token or
+  recreate the marker as needed, then delete the prefix. A repeat contradiction
+  after this verified recovery is a BR-468 measured contradiction for the next
+  F-057 version, never a new recovery cycle. Checks assert both the ordering
+  and the repeat-contradiction outcome. Also verify
   BR histories, pending
   capability/Unreleased lines, `>|`/brief-head and `set -o pipefail` learnings;
   B-dependent items always report `pending setup`, even with legacy B presence
@@ -804,12 +864,16 @@ is claimed by this draft. Fault injection occurs only on the double.
   qualification evidence and a reviewed dated observation update linked to it.
 
 - **AC-13 (BR-472 v1, BR-462 v2, BR-469 v2)** — Given every listed field
-  present/absent/null/invalid, empty arrays, unvisited routes and private canaries,
+  present/absent/null/invalid, empty arrays, unvisited routes, all five
+  `identityBinding` states and private canaries,
   When raw response sanitization, checkpoint validation and publication run,
   Then all fixed flags, including unknown init keys with null/invalid values,
   reflect property presence only and rendering emits yes/no
   without any value; missing/extra/dynamic keys, nonbooleans and oversized
-  summaries refuse. Presence never qualifies an invalid field. Verified by
+  summaries refuse. Assert `identityBinding` matches each BR-472 state through
+  sanitization, checkpoints and rendering; missing, null, nonstring, unknown or
+  canary enum values refuse without disclosure. Presence never qualifies an
+  invalid field. Verified by
   **Double** `TestBR472_field_presence_schema_and_canaries` in
   `tests/real-acceptance/evidence.test.ts` and
   `TestBR462_v2_secret_lifetime_and_evidence_canaries`; **Real** schema-validated
@@ -883,10 +947,13 @@ is claimed by this draft. Fault injection occurs only on the double.
   Reject a marker file with secret content: it reintroduces secret provisioning
   and content handling. When init user ID is present it must equal marker
   owner before any write. When absent, marker `String(created_by)` supplies a
-  provisional actor; exact read-back of this run's first confined create (prefix
-  at bootstrap, otherwise its single disposable child) must match before any anchor
+  provisional actor; a definite successful response to this run's first confined
+  create (prefix at bootstrap, otherwise its single disposable child) and exact
+  read-back of its returned ID must match before any anchor
   creation/mutation or candidate route other than BR-466's read-only `trash-read`
-  inspection and its unfiltered fallback. A mismatch stops as a contradiction; only a
+  inspection and its unfiltered fallback. A mismatched/missing/null/invalid
+  read-back owner stops as a contradiction; fixed-name prefix reconciliation
+  never binds and requires BR-471 owner recovery. Only a
   proven disposable child may be disposed, never prefix/anchor. Marker presence
   alone does not bind the token.
 - **D8 — Separate observed snapshot and paginated lists.** Init uses its
@@ -908,7 +975,8 @@ is claimed by this draft. Fault injection occurs only on the double.
   BR-464–467, BR-469–471 v1 → v2 retain their purposes; BR-460/463/468 remain v1.
   BR-472/473 are new, using the next free IDs in the current repository (recheck
   on main before freeze/PR). Implementation updates pending histories and tests;
-  this draft changes only F-057. Summary schema v2 adds fixed presence booleans
+  this draft changes only F-057. Summary schema v2 adds the closed
+  `identityBinding` enum, fixed presence booleans
   and B always `pending setup`; older schema cannot attest v2. Historical
   stress-test entries
   below are preserved as v1 decisions, not exceptions to this v2 contract.
@@ -1003,3 +1071,8 @@ is claimed by this draft. Fault injection occurs only on the double.
 - Orchestrator (author report after 87-spec-decision-4-fable) — retained — Resolved the circularity where an existing-prefix binding needs the child create, whose capacity check needs the candidate `trash-read`: read-only `trash-read` and its unfiltered fallback may precede binding; every candidate mutation and any other candidate read still wait for it.
 - 87-spec-review-13-opus F1 (minor) — retained — D7 now states the same binding exception as BR-464/BR-465/AC-07: before any anchor creation/mutation or candidate route other than the read-only `trash-read` inspection and its fallback.
 - 87-spec-review-13-opus F2 (minor) — retained — BR-471 and AC-12 add the identity-binding contradiction (kept prefix whose owner mismatches) to the owner recovery triggers.
+- 87-spec-decision-5-fable F1 (minor) — retained — BR-466 and AC-07 add one unfiltered positive control when the filtered control misses this run's child, using identical predicates; BR-471 and AC-12 add failed positive control to owner recovery triggers.
+- 87-spec-decision-5-fable F2 (minor) — retained — BR-465/466 and AC-06/07 require a definite successful create response and exact returned-ID read-back for binding; fixed-name prefix reconciliation stays unqualified and requires owner recovery, while missing/null/invalid read-back created_by is a contradiction.
+- 87-spec-decision-5-fable F3 (minor) — retained — BR-466 and AC-07 classify 401 on either trash-read form as candidate not qualified with no fallback or tokenLost, covered by the named BR-461 test.
+- 87-spec-decision-5-fable F4 (minor) — retained — BR-471 and AC-12 require verifying A's token and marker, correcting either as needed before prefix deletion; a repeat contradiction after verified recovery is a BR-468 measured contradiction for the next F-057 version, never another recovery cycle.
+- 87-spec-decision-5-fable F5 (minor) — retained — BR-472 adds the mandatory closed identityBinding enum with AC-06/13 and named-test assertions; BR-465 reports contradictions through it, and BR-465/AC-07 explicitly include the unfiltered read-only fallback before binding.
