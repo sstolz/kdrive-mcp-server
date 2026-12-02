@@ -204,7 +204,7 @@ it.each(casesWithB)(
   },
 );
 
-it("TestBR471_v2_records_and_result_status", () => {
+it("TestBR471_v2_records_and_result_status retained capacity documentation", () => {
   const docs = readFileSync("docs/real-acceptance.md", "utf8");
   expect(docs).toContain("at most 8 retained children");
   expect(docs).toContain(
@@ -218,7 +218,7 @@ it("TestBR471_v2_records_and_result_status", () => {
   );
 });
 
-it("TestBR471_v2_records_and_result_status", () => {
+it("TestBR471_v2_records_and_result_status token-only recovery documentation", () => {
   const docs = readFileSync("docs/real-acceptance.md", "utf8");
   for (const phrase of ["ACCEPTANCE_A_TOKEN", "kdrive-mcp-acceptance-marker", "Private", "created_by", "1700000000", "kdrive-mcp-acceptance-anchor-v2", "positive control", "identity", "recovery", "eight", "one disposable", "read-only"]) expect(docs).toContain(phrase);
   expect(docs).toMatch(/signed in as (?:account )?A/u);
@@ -235,7 +235,7 @@ it("TestBR471_v2_records_and_result_status", () => {
 });
 
 import { v2Composition } from "./v2-double.ts";
-it("TestBR471_v2_records_and_result_status", async () => {
+it("TestBR471_v2_records_and_result_status successful unavailable setter status", async () => {
   const c = v2Composition({ setter: 405 });
   const summary = await c.summary();
   expect(summary).toMatchObject({ success: true, identityBinding: "first-create-bound", results: { anchor: "not run", timestamp: "not qualified", identity: "qualified", inventory: "qualified", B: "pending setup" } });

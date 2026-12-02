@@ -103,7 +103,7 @@ async function qualifyLegacy(
       }),
     );
     const residualTrash = array(trash.data);
-    if (trash.has_more !== false || residualTrash.length > 8)
+    if (trash.has_more !== false || residualTrash.length >= 8)
       throw new Error("trash unresolved");
     for (const raw of residualTrash) {
       const item = owned(raw, setup, numeric(object(raw).id), setup.prefix);
@@ -266,6 +266,7 @@ async function qualifyLegacy(
       throw new Error("metadata cleanup residual");
   }
   async function probeAnchor() {
+    result.results.anchor = "not qualified";
     anchorChanged = true;
     const marker = `${setup.initial}\n${runName}`;
     anchorExpected = marker;

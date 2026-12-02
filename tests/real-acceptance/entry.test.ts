@@ -222,11 +222,13 @@ it.each([
         return Promise.resolve([{ address: "127.0.0.1", family: 4 }]);
       },
     });
+    const mutationMethod = ["timestamp", "share"].includes(route) ? "POST" : "DELETE";
+    const method = route === "versions" ? "GET" : mutationMethod;
     for (const id of [undefined, 0, -1, 1.5, Number.NaN]) {
       await expect(
         provider.request(
           route,
-          route === "versions" ? "GET" : "DELETE",
+          method,
           { drive: 101, version: 1, ...(id === undefined ? {} : { id }) },
           undefined,
           new AbortController().signal,
@@ -333,7 +335,7 @@ it.each(["init", "item", "trash"] as const)("TestBR461_v2_token_only_and_candida
   expect(summary.failure).toBe("token invalid or access lost");
 });
 
-it("TestBR461_v2_token_only_and_candidate_401", async () => {
+it("TestBR461_v2_token_only_and_candidate_401 legacy B is never loaded", async () => {
   const c = v2Composition();
   let BRead = false;
   Object.defineProperty(c.setup, "B", { get() { BRead = true; throw new Error("must not load legacy B"); } });

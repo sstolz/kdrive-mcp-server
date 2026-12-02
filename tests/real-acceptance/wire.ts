@@ -36,6 +36,12 @@ function fileRoute(segments: string[], method: Method, params: Params): Alias {
   if (method === "GET") return "item";
   return method === "DELETE" ? "trash" : "timestamp";
 }
+function uploadRoute(request: Seen, params: Params, anchorName: string): Alias {
+  params.parent = Number(request.query.get("directory_id"));
+  params.name = request.query.get("file_name") ?? "";
+  params.id = params.name === anchorName ? 11 : 12;
+  return request.query.get("conflict") === "error" ? "create" : "upload";
+}
 function decodeRoute(request: Seen, params: Params, anchorName: string): Alias {
   const segments = request.path.split("/");
   const last = segments.at(-1);
@@ -45,10 +51,7 @@ function decodeRoute(request: Seen, params: Params, anchorName: string): Alias {
     return "init";
   }
   if (last === "upload") {
-    params.parent = Number(request.query.get("directory_id"));
-    params.name = request.query.get("file_name") ?? "";
-    params.id = params.name === anchorName ? 11 : 12;
-    return request.query.get("conflict") === "error" ? "create" : "upload";
+    return uploadRoute(request, params, anchorName);
   }
   if (segments[4] === "trash") {
     if (segments.length === 5) {

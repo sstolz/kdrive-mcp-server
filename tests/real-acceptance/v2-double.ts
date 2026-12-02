@@ -69,33 +69,29 @@ export function v2Composition(options: { bootstrap?: boolean; privateMarker?: bo
   const pages = new Map<string, RawPage>();
   const faults: ((call: Exchange, reply: Reply) => Reply | undefined)[] = [];
   const before: ((call: Exchange) => Reply | undefined)[] = [];
-  function respond(call: Exchange): Reply {
-    const { route, method, params, body } = call;
-    if (method === "GET") {
-      switch (route) {
-        case "init": return jsonReply(init);
-        case "item": return items.has(params.id!) ? jsonReply({ result: "success", data: items.get(params.id!) }) : { status: 404 };
-        case "children": {
-          const page = pages.get(`${params.id}:${params.cursor ?? ""}`);
-          return jsonReply(page ?? { result: "success", data: [...items.values()].filter((entry) => entry.parent_id === params.id && entry.id !== params.id && entry.status === "ok"), has_more: false });
-        }
-        case "download": return { status: 200, content: content.get(params.id!) ?? "" };
-        case "versions": return jsonReply({ result: "success", data: version ? [{ id: 1 }] : [] });
-        case "share": return jsonReply({ result: "success", data: { enabled: shared } });
-        case "trash-read": return jsonReply({ result: "success", data: params.id === undefined ? [...items.values()].filter((entry) => entry.status === "trashed" && (params.parent === undefined || entry.parent_id === params.parent)) : items.get(params.id), has_more: false });
-        default: return { status: 405 };
+  function trashResponse(params: Params): Reply {
+    if (params.id !== undefined && !items.has(params.id)) return { status: 404 };
+    return jsonReply({ result: "success", data: params.id === undefined ? [...items.values()].filter((entry) => entry.status === "trashed" && (params.parent === undefined || entry.parent_id === params.parent)) : items.get(params.id), has_more: false });
+  }
+  function readResponse(route: Alias, params: Params): Reply {
+    switch (route) {
+      case "init": return jsonReply(init);
+      case "item": return items.has(params.id!) ? jsonReply({ result: "success", data: items.get(params.id!) }) : { status: 404 };
+      case "children": {
+        const page = pages.get(`${params.id}:${params.cursor ?? ""}`);
+        return jsonReply(page ?? { result: "success", data: [...items.values()].filter((entry) => entry.parent_id === params.id && entry.id !== params.id && entry.status === "ok"), has_more: false });
       }
+      case "download": return { status: 200, content: content.get(params.id!) ?? "" };
+      case "versions": return jsonReply({ result: "success", data: version ? [{ id: 1 }] : [] });
+      case "share": return jsonReply({ result: "success", data: { enabled: shared } });
+      case "trash-read":
+        return trashResponse(params);
+      default: return { status: 405 };
     }
-    if (route === "directory" || route === "create") {
-      const id = nextId++;
-      items.set(id, { ...item(id, params.parent ?? params.id!, params.name!, route === "directory" ? "dir" : "file"), last_modified_at: canonicalTime });
-      content.set(id, typeof body === "string" ? body : "");
-      return jsonReply({ result: "success", data: { id } });
-    }
-    if (route === "timestamp") {
-      if (options.setter) return { status: options.setter };
-      Object.assign(items.get(params.id!)!, body);
-    } else if (route === "upload") {
+  }
+  function modifyResponse(call: Exchange): Reply {
+    const { route, params, body } = call;
+    if (route === "upload") {
       content.set(params.id!, String(body));
       items.get(params.id!)!.last_modified_at = canonicalTime + 1;
       version = true;
@@ -107,6 +103,21 @@ export function v2Composition(options: { bootstrap?: boolean; privateMarker?: bo
       if (options.purge) return { status: options.purge };
       items.delete(params.id!);
     } else return { status: 405 };
+    return jsonReply({ result: "success", data: items.get(params.id!) });
+  }
+  function respond(call: Exchange): Reply {
+    const { route, method, params, body } = call;
+    if (method === "GET") return readResponse(route, params);
+    if (route === "directory" || route === "create") {
+      const id = nextId++;
+      items.set(id, { ...item(id, params.parent ?? params.id!, params.name!, route === "directory" ? "dir" : "file"), last_modified_at: canonicalTime });
+      content.set(id, typeof body === "string" ? body : "");
+      return jsonReply({ result: "success", data: { id } });
+    }
+    if (route === "timestamp") {
+      if (options.setter) return { status: options.setter };
+      Object.assign(items.get(params.id!)!, body);
+    } else return modifyResponse(call);
     return jsonReply({ result: "success", data: items.get(params.id!) });
   }
   const provider: Provider = {

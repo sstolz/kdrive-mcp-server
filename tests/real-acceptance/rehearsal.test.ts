@@ -84,6 +84,7 @@ function temporaryCheckout(directory: string) {
     "compose.real-acceptance.yaml",
     "package.json",
     "dist",
+    "tests/fixtures/kdrive",
   ]) {
     cpSync(resolve(name), join(checkout, name), { recursive: true });
   }
@@ -194,11 +195,12 @@ const expectedResults: Record<string, Record<string, string>> = {
     ...notRun,
     identity: "not qualified",
     trash: "qualified",
+    trashPurge: "not qualified",
   },
   cleanup: { ...supported, trash: "not run" },
   cancel: { B: "pending setup" },
   timeout: { B: "pending setup" },
-  restart: notRun,
+  restart: { ...notRun, identity: "not qualified" },
 };
 const outcomes = [
   {
@@ -353,7 +355,7 @@ it.each(outcomes)(
     expect(summary.version).toBe(2);
     expect(summary).toHaveProperty("fieldPresence");
     expect(summary).toHaveProperty("identityBinding");
-    expect(summary.results).toMatchObject(expectedResults[outcome.scenario]);
+    expect(summary.results).toMatchObject(expectedResults[outcome.scenario]!);
     if (outcome.scenario === "success") expect(summary.identityBinding).toBe("first-create-bound");
     if (outcome.scenario === "observed-init") expect(summary.identityBinding).toBe("not-attempted");
     const finalizer = runTarget(

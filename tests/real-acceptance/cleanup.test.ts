@@ -602,9 +602,13 @@ it.each(["content", "timestamp", "owner", "type", "parent", "cycle", "gap", "dup
   if (variant === "timestamp") c.items.get(11)!.last_modified_at = canonicalTime + 1;
   if (variant === "owner") c.items.get(10)!.created_by = 88;
   if (variant === "type") c.items.get(10)!.type = "file";
-  if (variant === "parent") c.items.get(11)!.parent_id = 1;
-  if (variant === "cycle") c.items.get(10)!.parent_id = 10;
-  if (variant === "gap") c.items.get(10)!.parent_id = 99;
+  if (["parent", "cycle", "gap"].includes(variant)) {
+    const id = variant === "parent" ? 11 : 10;
+    const parents: Record<string, number> = { parent: 1, cycle: 10, gap: 99 };
+    const parent = parents[variant];
+    c.faults.push((call, reply) => call.route === "item" && call.params.id === id
+      ? { ...reply, data: { ...(reply.data as object), parent_id: parent } } : undefined);
+  }
   if (variant.startsWith("duplicate")) {
     const original = c.items.get(variant === "duplicate-prefix" ? 10 : 11)!;
     c.items.set(99, { ...original, id: 99 });
@@ -620,7 +624,7 @@ it.each(["missing", "null", "invalid", "foreign"])("TestBR466_v2_bootstrap_ancho
     const c = v2Composition({ bootstrap });
     let created: number | undefined;
     c.faults.push((call, reply) => {
-      if ((call.route === "directory" || call.route === "create") && call.method === "POST") created = Number((reply.data as { id: number }).id);
+      if ((call.route === "directory" || call.route === "create") && call.method === "POST") created = (reply.data as { id: number }).id;
       if (call.route === "item" && call.params.id === created) {
         const data = { ...(reply.data as Record<string, unknown>) };
         if (variant === "missing") delete data.created_by;
@@ -725,7 +729,7 @@ it.each(["valid", "empty", "duplicate", "wrong-id", "owner", "parent", "status",
     if (["empty", "fallback-found", "fallback-missing"].includes(variant)) data = [retained(100)];
     if (variant === "duplicate") data.push(child);
     if (variant === "wrong-id") data = [retained(100), { ...child, id: 999 }];
-    if (["owner", "parent", "status"].includes(variant)) data = [retained(100), { ...child, [variant === "owner" ? "created_by" : variant === "parent" ? "parent_id" : "status"]: variant === "status" ? "ok" : 99 }];
+    if (["owner", "parent", "status"].includes(variant)) data = [retained(100), { ...child, [({ owner: "created_by", parent: "parent_id", status: "status" } as Record<string, string>)[variant]!]: ({ owner: 99, parent: 99, status: "ok" } as Record<string, unknown>)[variant] }];
     return { ...reply, data, has_more: variant === "incomplete" };
   });
   const result = await c.run();

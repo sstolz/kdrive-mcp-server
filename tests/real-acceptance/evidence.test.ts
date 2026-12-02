@@ -141,7 +141,7 @@ it("TestBR472_field_presence_schema_and_canaries", async () => {
   }
 });
 
-it("TestBR472_field_presence_schema_and_canaries", async () => {
+it("TestBR472_field_presence_schema_and_canaries unknown fields expose presence only", async () => {
   const c = v2Composition();
   c.init.privateUnknown = "private-envelope-canary";
   (c.init.data as Record<string, unknown>).privateUnknown = null;
@@ -195,7 +195,7 @@ it.each(propertyPaths)("TestBR472_field_presence_schema_and_canaries", ({ route,
     segments.slice(0, -1).forEach((part, index) => {
       const next = segments[index + 1] === "0" ? [] : {};
       target[part] = next;
-      target = next as unknown as Record<string, unknown>;
+      target = next as Record<string, unknown>;
     });
     target[segments.at(-1)!] = value;
     presence.observe(route, raw);

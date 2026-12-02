@@ -16,7 +16,6 @@ import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { withinDeadline } from "../deadline.ts";
 import {
-  object,
   REPOSITORY,
   type Api,
   type Admission,

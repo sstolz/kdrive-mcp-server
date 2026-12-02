@@ -42,7 +42,8 @@ export async function qualifyDiscovered(input: Setup, provider: Provider, operat
   let marker = 0, markerParent = 1, child = 0, childName = "", anchorChanged = false;
   let shareReadUnavailable = false, shareAttempted = false, disposed = false, complete = false, safe = false;
   let pending = undefined as { intent: Intent; parent: number; name: string; type: string; content?: string } | undefined;
-  let trashFallback = false;
+  let trashFallback = false as boolean;
+  const hasPending = () => pending !== undefined;
   let anchorExpected = CONTENT;
   const read = async (route: Alias, params: Partial<Params> = {}, method: Method = "GET", body?: unknown) => {
     const reply = await call(setup, provider, operator, route, method, params, body);
@@ -92,36 +93,62 @@ export async function qualifyDiscovered(input: Setup, provider: Provider, operat
     if (setup.prefix) await exact(setup.prefix, marker, PREFIX, "dir");
     // Root is an ancestry boundary: its self-parent is never followed.
   };
-  const mutate = async (route: Alias, params: Partial<Params>, body: unknown, verify: (reply: Reply) => Promise<void>, bootstrap = false) => {
-    operator.reserve(route === "directory" || route === "create" ? 24 : 12, 48);
-    await ancestry();
-    if (!safe) throw new Error("boundary unavailable");
+  const validateAlias = (route: Alias, params: Partial<Params>, childTarget: boolean, anchorTarget: boolean) => {
+    if (route === "directory") {
+      if (params.parent !== marker || params.name !== PREFIX || setup.prefix !== 0) throw new Error("directory target refused");
+      return;
+    }
+    if (route === "create") {
+      if (params.parent !== setup.prefix || ![childName, ANCHOR].includes(params.name ?? "")) throw new Error("create target refused");
+      return;
+    }
+    const writable = ["upload", "timestamp"].includes(route) && (childTarget || anchorTarget);
+    const disposable = ["share", "share-delete", "version-delete", "trash", "trash-purge"].includes(route) && childTarget;
+    if (!writable && !disposable) throw new Error("target refused");
+  };
+  const verifyMutationTarget = async (route: Alias, params: Partial<Params>, bootstrap: boolean) => {
     const childTarget = params.id === child && child !== 0;
     const anchorTarget = params.id === setup.anchor && setup.anchor !== 0;
     const create = route === "directory" || route === "create";
-    if (create) {
-      if (route === "directory" && !(params.parent === marker && params.name === PREFIX && !setup.prefix)) throw new Error("directory target refused");
-      if (route === "create" && !(params.parent === setup.prefix && (params.name === childName || params.name === ANCHOR))) throw new Error("create target refused");
-    } else if (!((route === "upload" || route === "timestamp") && (childTarget || anchorTarget)) &&
-      !(["share", "share-delete", "version-delete", "trash", "trash-purge"].includes(route) && childTarget)) throw new Error("target refused");
+    validateAlias(route, params, childTarget, anchorTarget);
     if (!bootstrap && !["init-match", "first-create-bound"].includes(binding) && route !== "trash") throw new Error("identity unbound");
     if (!create) {
       if (route === "trash-purge") await trashExact(child);
       else await exact(numeric(params.id), setup.prefix, childTarget ? childName : ANCHOR, "file");
     }
+  };
+  const settleUnavailable = (reply: Reply, route: Alias, params: Partial<Params>, intent: Intent) => {
+    if (reply.status === 429) {
+      if (route === "upload" && params.id === setup.anchor) {
+        anchorChanged = false;
+      }
+      intent.state = "ack";
+      journal.record(intent);
+      throw new Error("rate limited");
+    }
+    if (unsupported(reply)) {
+      if (operator.tokenLost) good(reply);
+      intent.state = "ack";
+      journal.record(intent);
+      pending = undefined;
+      return true;
+    }
+    return false;
+  };
+  const mutate = async (route: Alias, params: Partial<Params>, body: unknown, verify: (reply: Reply) => Promise<void>, bootstrap = false) => {
+    operator.reserve(route === "directory" || route === "create" ? 24 : 12, 48);
+    await ancestry();
+    if (!safe) throw new Error("boundary unavailable");
+    await verifyMutationTarget(route, params, bootstrap);
+    const create = route === "directory" || route === "create";
     const intent: Intent = { route, params: { drive: setup.drive, ...params }, expected: body, state: "intent" };
     journal.record(intent);
     if (create) pending = { intent, parent: numeric(params.parent), name: String(params.name), type: route === "directory" ? "dir" : "file", ...(typeof body === "string" ? { content: body } : {}) };
     intent.state = "dispatched"; journal.record(intent);
-    if (bootstrap && binding !== "init-match") binding = "unresolved";
+    if (bootstrap && binding !== "init-match") { binding = "unresolved"; }
     try {
       const reply = await read(route, params, ["trash", "share-delete", "version-delete", "trash-purge"].includes(route) ? "DELETE" : "POST", body);
-      if (reply.status === 429) { if (route === "upload" && params.id === setup.anchor) anchorChanged = false; intent.state = "ack"; journal.record(intent); throw new Error("rate limited"); }
-      if (unsupported(reply)) {
-        if (operator.tokenLost) good(reply);
-        intent.state = "ack"; journal.record(intent); pending = undefined;
-        return reply;
-      }
+      if (settleUnavailable(reply, route, params, intent)) return reply;
       good(reply);
       await verify(reply);
       intent.state = "ack"; journal.record(intent); pending = undefined;
@@ -177,18 +204,7 @@ export async function qualifyDiscovered(input: Setup, provider: Provider, operat
     if (item.id !== id || item.drive_id !== setup.drive || item.parent_id !== setup.prefix || actor(item.created_by) !== setup.identity.user || item.status !== "trashed" || typeof item.name !== "string" || !/^qualification-[a-f0-9]{32}$/u.test(item.name)) throw new Error("trash contradiction");
     return item;
   };
-  const trashPage = async (filtered: boolean, control = false): Promise<Record<string, unknown>[]> => {
-    const reply = await read("trash-read", filtered ? { parent: setup.prefix } : {});
-    if (reply.status === 401 || reply.status === 429) throw new Error("trash unavailable");
-    if (filtered && reply.status >= 400 && reply.status < 500) { trashFallback = true; return trashPage(false, control); }
-    good(reply); terminal(reply);
-    const values = array(reply.data), ids = new Set<number>(), selected: Record<string, unknown>[] = [];
-    if (values.length > 400) throw new Error("trash bound");
-    if (control && filtered && !trashFallback && !values.some((value) => object(value).id === child)) {
-      const fallback = await trashPage(false, true);
-      if (fallback.some((item) => item.id === child && item.name === childName)) disposed = true;
-      throw new Error("filter contradiction");
-    }
+  const selectTrash = async (values: unknown[], ids: Set<number>, selected: Record<string, unknown>[]) => {
     for (const value of values) {
       const item = object(value), id = numeric(item.id);
       if (ids.has(id) || !Number.isSafeInteger(item.parent_id) || typeof item.name !== "string" || typeof item.status !== "string" || !["file", "dir"].includes(String(item.type)) || item.drive_id !== setup.drive) throw new Error("trash malformed");
@@ -199,6 +215,20 @@ export async function qualifyDiscovered(input: Setup, provider: Provider, operat
       if (exactItem.name !== item.name) throw new Error("trash contradiction");
       selected.push(item);
     }
+  };
+  const trashPage = async (filtered: boolean, control = false): Promise<Record<string, unknown>[]> => {
+    const reply = await read("trash-read", filtered ? { parent: setup.prefix } : {});
+    if (reply.status === 401 || reply.status === 429) { throw new Error("trash unavailable"); }
+    if (filtered && reply.status >= 400 && reply.status < 500) { trashFallback = true; return trashPage(false, control); }
+    good(reply); terminal(reply);
+    const values = array(reply.data), ids = new Set<number>(), selected: Record<string, unknown>[] = [];
+    if (values.length > 400) throw new Error("trash bound");
+    if (control && filtered && !trashFallback && !values.some((value) => object(value).id === child)) {
+      const fallback = await trashPage(false, true);
+      if (fallback.some((item) => item.id === child && item.name === childName)) disposed = true;
+      throw new Error("filter contradiction");
+    }
+    await selectTrash(values, ids, selected);
     return selected;
   };
   const dispose = async (allowCandidates: boolean) => {
@@ -229,7 +259,71 @@ export async function qualifyDiscovered(input: Setup, provider: Provider, operat
   const upload = async (id: number, bytes: string) => mutate("upload", { id, parent: setup.prefix, name: id === child ? childName : ANCHOR, conflict: "version" }, bytes, async (reply) => {
     if (numeric(object(reply.data).id) !== id || await content(id) !== bytes) throw new Error("upload contradiction");
   });
-  try {
+  const guard = async (action: () => Promise<void>) => {
+    try {
+      await action();
+      return true;
+    } catch {
+      result.failure = operator.tokenLost ? "token invalid or access lost" : "probe failed";
+      return false;
+    }
+  };
+  const cleanupChild = async (bound: boolean) => {
+    let shareClean = true;
+    if (child) {
+      result.cleanup = "unresolved";
+      if (shareAttempted && bound) shareClean = await guard(async () => {
+        if (shareReadUnavailable) throw new Error("share read unavailable");
+        const check = await read("share", { id: child });
+        if (check.status === 404) return;
+        if (unsupported(check)) throw new Error("share unresolved");
+        const enabled = providerChecks.share(good(check));
+        if (enabled === false) return;
+        if (enabled !== true) throw new Error("share unresolved");
+        const removal = await mutate("share-delete", { id: child }, undefined, async () => {
+          const reply = await read("share", { id: child });
+          if (reply.status !== 404 && (unsupported(reply) || providerChecks.share(good(reply)) !== false)) throw new Error("share unresolved");
+        });
+        if (unsupported(removal)) { result.results.share = "not qualified"; throw new Error("share unresolved"); }
+      });
+      await guard(() => dispose(bound));
+    }
+    return shareClean;
+  };
+  const restoreAnchor = async (bound: boolean) => {
+    let restored = true;
+    if (anchorChanged && bound) restored = await guard(async () => {
+      const current = await content(setup.anchor);
+      if (current !== anchorExpected && current !== CONTENT) throw new Error("anchor unresolved");
+      if (unsupported(await upload(setup.anchor, CONTENT)) || unsupported(await stamp(setup.anchor, MODIFIED))) throw new Error("restore unavailable");
+      await verifyAnchor(CONTENT, true);
+    });
+    return restored;
+  };
+  const verifyFinalState = async (shareClean: boolean, restored: boolean) => {
+    if (child && disposed && shareClean && restored && !hasPending()) {
+      const verified = await guard(async () => {
+        const remaining = await list(setup.prefix);
+        if (remaining.length !== (setup.anchor ? 1 : 0) || (setup.anchor && remaining[0]?.id !== setup.anchor)) throw new Error("cleanup residual");
+        if (setup.anchor) await verifyAnchor(CONTENT, true);
+      });
+      if (verified) { result.cleanup = result.results.trashPurge === "qualified" ? "clean" : "retained trash/history"; journal.unresolved = false; }
+    } else if (pending) result.cleanup = "unresolved";
+  };
+  const finalize = async () => {
+    await operator.cleanup();
+    if (pending && !operator.tokenLost) await guard(reconcile);
+    const bound = binding === "init-match" || binding === "first-create-bound";
+    const shareClean = await cleanupChild(bound);
+    const restored = await restoreAnchor(bound);
+    await verifyFinalState(shareClean, restored);
+    if (operator.rateLimited) result.cleanup = "unresolved";
+    if (result.cleanup === "unresolved") journal.unresolved = true;
+    if (operator.tokenLost) result.failure = "token invalid or access lost";
+    result.success = complete && bound && result.failure === "none" && !operator.rateLimited && !journal.unresolved && result.cleanup !== "unresolved";
+    result.fieldPresence = presence.snapshot(); result.identityBinding = binding;
+  };
+  const discoverInventory = async () => {
     const init = good(await read("init"));
     if (init.status !== 200) throw new Error("snapshot unavailable");
     const data = object(init.data), drives = array(data.drives);
@@ -237,10 +331,26 @@ export async function qualifyDiscovered(input: Setup, provider: Provider, operat
     if (drives.length > 32) throw new Error("drive bound");
     snapshot(init.raw ?? Object.fromEntries(Object.entries(init).filter(([key]) => !["status", "headers"].includes(key))), drives.length);
     snapshot(data, drives.length);
-    const ids = drives.map((value) => { const drive = object(value); if (typeof drive.role !== "string" || !drive.role) throw new Error("drive role unavailable"); return numeric(drive.id); });
+    const ids = drives.map((value) => {
+      const drive = object(value);
+      if (typeof drive.role !== "string" || !drive.role) {
+        throw new Error("drive role unavailable");
+      }
+      return numeric(drive.id);
+    });
     if (ids.length !== 1 || new Set(ids).size !== ids.length) throw new Error("sole drive required");
     setup.drive = numeric(ids[0]); setup.drives = ids;
     result.results.inventory = "qualified";
+    return data;
+  };
+  const bindInitIdentity = (data: Record<string, unknown>) => {
+    if (data.user !== undefined && data.user !== null && typeof data.user === "object" && Object.hasOwn(data.user, "id")) {
+      try { if (actor(object(data.user).id) !== setup.identity.user) throw new Error("identity contradiction"); }
+      catch (error) { binding = "contradiction"; throw error; }
+      binding = "init-match"; result.results.identity = "qualified";
+    } else result.results.identity = "not qualified";
+  };
+  const discoverMarker = async (data: Record<string, unknown>) => {
     const root = await list(1), privateMatches = root.filter((item) => item.name === "Private");
     if (privateMatches.length > 1) throw new Error("Private ambiguous");
     let personal: Record<string, unknown>[] = [];
@@ -255,11 +365,9 @@ export async function qualifyDiscovered(input: Setup, provider: Provider, operat
     marker = numeric(selectedMarker.id); markerParent = numeric(selectedMarker.parent_id);
     const markerItem = await exact(marker, markerParent, MARKER, "dir", false);
     setup.identity.user = actor(markerItem.created_by);
-    if (data.user !== undefined && data.user !== null && typeof data.user === "object" && Object.hasOwn(data.user, "id")) {
-      try { if (actor(object(data.user).id) !== setup.identity.user) throw new Error("identity contradiction"); }
-      catch (error) { binding = "contradiction"; throw error; }
-      binding = "init-match"; result.results.identity = "qualified";
-    } else result.results.identity = "not qualified";
+    bindInitIdentity(data);
+  };
+  const preparePrefix = async () => {
     safe = true;
     if (journal.unresolved) throw new Error("prior intent unresolved");
     setup.prefix = await find(marker, PREFIX, "dir");
@@ -275,15 +383,16 @@ export async function qualifyDiscovered(input: Setup, provider: Provider, operat
       setup.anchor = numeric(anchors[0].id);
       await verifyAnchor(CONTENT, true);
     }
+  };
+  const prepareCapacity = async () => {
     let selected: Record<string, unknown>[];
     try {
       selected = await trashPage(true);
       const all = trashFallback ? selected : await trashPage(false);
       if (selected.some((item) => !all.some((entry) => entry.id === item.id)) || all.length >= 8) throw new Error("trash capacity");
     } catch (error) { result.results.trash = "not qualified"; throw error; }
-    operator.reserve(64, 48);
-    childName = runName();
-    child = await create(false, setup.prefix, childName, "qualification", binding !== "init-match" && binding !== "first-create-bound");
+  };
+  const probeAnchor = async () => {
     const setter = await stamp(child, MODIFIED + 1);
     result.results.timestamp = unsupported(setter) ? "not qualified" : "qualified";
     if (!unsupported(setter)) {
@@ -297,6 +406,8 @@ export async function qualifyDiscovered(input: Setup, provider: Provider, operat
       result.results.anchor = unsupported(answer) ? "not qualified" : "qualified";
       if (unsupported(answer)) { anchorChanged = false; throw new Error("anchor unavailable"); }
     }
+  };
+  const probeVersionsAndShare = async () => {
     await upload(child, "qualification-version");
     const versionReply = await read("versions", { id: child });
     const versions = unsupported(versionReply) ? undefined : providerChecks.versions(good(versionReply));
@@ -319,56 +430,23 @@ export async function qualifyDiscovered(input: Setup, provider: Provider, operat
       });
       result.results.versionDelete = unsupported(deletion) ? "not qualified" : "qualified";
     }
+  };
+  try {
+    const data = await discoverInventory();
+    await discoverMarker(data);
+    await preparePrefix();
+    await prepareCapacity();
+    operator.reserve(64, 48);
+    childName = runName();
+    child = await create(false, setup.prefix, childName, "qualification", binding !== "init-match" && binding !== "first-create-bound");
+    await probeAnchor();
+    await probeVersionsAndShare();
     complete = true;
   } catch {
     result.failure = operator.tokenLost ? "token invalid or access lost" : "probe failed";
     if (pending && !operator.tokenLost && !operator.rateLimited) { try { await reconcile(); } catch { /* One final bounded pass remains. */ } }
   } finally {
-    await operator.cleanup();
-    const guard = async (action: () => Promise<void>) => {
-      try { await action(); return true; } catch { result.failure = operator.tokenLost ? "token invalid or access lost" : "probe failed"; return false; }
-    };
-    if (pending && !operator.tokenLost) await guard(reconcile);
-    const bound = binding === "init-match" || binding === "first-create-bound";
-    let shareClean = true;
-    if (child) {
-      result.cleanup = "unresolved";
-      if (shareAttempted && bound) shareClean = await guard(async () => {
-        if (shareReadUnavailable) throw new Error("share read unavailable");
-        const check = await read("share", { id: child });
-        if (check.status === 404) return;
-        if (unsupported(check)) throw new Error("share unresolved");
-        const enabled = providerChecks.share(good(check));
-        if (enabled === false) return;
-        if (enabled !== true) throw new Error("share unresolved");
-        const removal = await mutate("share-delete", { id: child }, undefined, async () => {
-          const reply = await read("share", { id: child });
-          if (reply.status !== 404 && (unsupported(reply) || providerChecks.share(good(reply)) !== false)) throw new Error("share unresolved");
-        });
-        if (unsupported(removal)) { result.results.share = "not qualified"; throw new Error("share unresolved"); }
-      });
-      await guard(() => dispose(bound));
-    }
-    let restored = true;
-    if (anchorChanged && bound) restored = await guard(async () => {
-      const current = await content(setup.anchor);
-      if (current !== anchorExpected && current !== CONTENT) throw new Error("anchor unresolved");
-      if (unsupported(await upload(setup.anchor, CONTENT)) || unsupported(await stamp(setup.anchor, MODIFIED))) throw new Error("restore unavailable");
-      await verifyAnchor(CONTENT, true);
-    });
-    if (child && disposed && shareClean && restored && !pending) {
-      const verified = await guard(async () => {
-        const remaining = await list(setup.prefix);
-        if (remaining.length !== (setup.anchor ? 1 : 0) || (setup.anchor && remaining[0]?.id !== setup.anchor)) throw new Error("cleanup residual");
-        if (setup.anchor) await verifyAnchor(CONTENT, true);
-      });
-      if (verified) { result.cleanup = result.results.trashPurge === "qualified" ? "clean" : "retained trash/history"; journal.unresolved = false; }
-    } else if (pending) result.cleanup = "unresolved";
-    if (operator.rateLimited) result.cleanup = "unresolved";
-    if (result.cleanup === "unresolved") journal.unresolved = true;
-    if (operator.tokenLost) result.failure = "token invalid or access lost";
-    result.success = complete && bound && result.failure === "none" && !operator.rateLimited && !journal.unresolved && result.cleanup !== "unresolved";
-    result.fieldPresence = presence.snapshot(); result.identityBinding = binding;
+    await finalize();
   }
   return result;
 }

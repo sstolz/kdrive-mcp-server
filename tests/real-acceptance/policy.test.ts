@@ -250,5 +250,5 @@ it.each([
   const provision = steps.find((step) => JSON.stringify(step).includes("secrets.ACCEPTANCE_A_TOKEN"));
   expect(provision).toBeDefined();
   provision!.env = { ...object(provision!.env), LEGACY: "${{ secrets." + secret + " }}" };
-  expect(() => validatePolicy({ "real-acceptance.yml": parsed })).toThrow();
+  expect(() => { validatePolicy({ "real-acceptance.yml": parsed }); }).toThrow();
 });

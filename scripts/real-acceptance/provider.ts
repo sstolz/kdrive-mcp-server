@@ -64,13 +64,15 @@ export async function productionProvider(
         return routes.download(params.drive, Number(id(params.id)));
       case "trash":
         return mutationRoutes.trash(params.drive, Number(id(params.id)));
-      case "trash-read":
+      case "trash-read": {
+        const trashFilter = params.parent === undefined ? "" : "directory_id=" + id(params.parent) + "&";
         return params.id === undefined
           ? {
               template: "/3/drive/{d}/trash",
-              target: `/3/drive/${driveId}/trash?${params.parent === undefined ? "" : `directory_id=${id(params.parent)}&`}limit=50`,
+              target: `/3/drive/${driveId}/trash?${trashFilter}limit=50`,
             }
           : routes.trash(params.drive, Number(id(params.id)));
+      }
       case "create":
       case "upload": {
         const bytes = typeof body === "string" ? body : "qualification";
@@ -211,7 +213,7 @@ export async function productionProvider(
   }
   return {
     async request(alias, method, params, body, signal, token) {
-      if (!methods[alias]?.includes(method)) throw new Error("method refused");
+      if (!methods[alias].includes(method)) throw new Error("method refused");
       const resolvedRoute = route(alias, params, method, body);
       if (method === "GET") {
         const reply = await get(
@@ -235,9 +237,8 @@ export async function productionProvider(
       });
       const upload = alias === "upload" || alias === "create";
       const uploadBody = typeof body === "string" ? body : "qualification";
-      const bytes = method === "DELETE" ? undefined : Buffer.from(
-        upload ? uploadBody : JSON.stringify(body ?? {}),
-      );
+      const payload = upload ? uploadBody : JSON.stringify(body ?? {});
+      const bytes = method === "DELETE" ? undefined : Buffer.from(payload);
       const reply = await withinDeadline(5000, () =>
         transport.mutate(
           {

@@ -145,7 +145,7 @@ const contradictions = [
     candidate: "timestamp",
     cleanup: "clean",
     changes: {
-      anchor: "not qualified",
+      anchor: "not run",
       timestamp: "not run",
       versions: "not run",
       share: "not run",
@@ -412,12 +412,13 @@ const unsafeSnapshots: { label: string; mutate(c: ReturnType<typeof v2Compositio
   { label: "duplicate Private", mutate: (c) => { for (const id of [2, 4]) c.items.set(id, { ...c.items.get(3)!, id, name: "Private" }); } },
   { label: "Private file", mutate: (c) => { c.items.set(2, { ...c.items.get(3)!, id: 2, name: "Private", type: "file" }); } },
   { label: "Private exact mismatch", mutate: (c) => { c.items.set(2, { ...c.items.get(3)!, id: 2, name: "Private" }); c.faults.push((call, reply) => call.route === "item" && call.params.id === 2 ? { ...reply, data: { ...(reply.data as object), parent_id: 99 } } : undefined); } },
-  ...[undefined, null, {}, "", 0, -1].map((owner) => ({ label: `invalid marker owner ${String(owner)}`, mutate(c: ReturnType<typeof v2Composition>) { c.items.get(3)!.created_by = owner; } })),
-  ...[null, {}, "", 0, -1, "other"].map((id) => ({ label: `invalid init identity ${String(id)}`, mutate(c: ReturnType<typeof v2Composition>) { (c.init.data as Record<string, unknown>).user = { id }; } })),
+  ...[undefined, null, {}, "", 0, -1].map((owner, index) => ({ label: `invalid marker owner ${index}`, mutate(c: ReturnType<typeof v2Composition>) { c.items.get(3)!.created_by = owner; } })),
+  ...[null, {}, "", 0, -1, "other"].map((id, index) => ({ label: `invalid init identity ${index}`, mutate(c: ReturnType<typeof v2Composition>) { (c.init.data as Record<string, unknown>).user = { id }; } })),
 ];
-it.each(unsafeSnapshots)("TestBR465_v2_snapshot_marker_and_identity", async ({ label, mutate }) => {
+it.each(unsafeSnapshots)("TestBR465_v2_snapshot_marker_and_identity", async (snapshot) => {
+  const { label } = snapshot;
   const c = v2Composition({ bootstrap: true });
-  mutate(c);
+  snapshot.mutate(c);
   const result = await c.run();
   expect(result.success, label).toBe(false);
   expect(c.writes, label).toEqual([]); // Includes bootstrap and finalization.
@@ -473,7 +474,7 @@ it("TestBR473_product_headers_and_bodyless_delete", async () => {
       "DELETE /2/drive/101/files/20/link",
       "DELETE /2/drive/101/files/20/versions/1",
       "DELETE /2/drive/101/trash/20",
-      "GET /2/drive/101/files/20",
+      "GET /3/drive/101/files/20",
     ]);
     for (const request of seen) {
       expect(request.headers.authorization).toBe("Bearer private-canary");

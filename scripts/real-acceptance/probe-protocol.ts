@@ -200,20 +200,25 @@ export function collectDrives(
     found.add(id);
   }
 }
+function verifySnapshotEnvelope(envelope: Record<string, unknown>, length: number) {
+  for (const key of ["cursor", "next", "next_cursor", "next_page"])
+    if (envelope[key] !== undefined && envelope[key] !== null && envelope[key] !== "") throw new Error("inventory not qualified");
+  for (const key of ["has_more", "truncated", "incomplete"])
+    if (Object.hasOwn(envelope, key) && envelope[key] !== false) throw new Error("inventory not qualified");
+  for (const key of ["total", "total_count"])
+    if (Object.hasOwn(envelope, key) && (!Number.isSafeInteger(envelope[key]) || envelope[key] !== length)) throw new Error("inventory not qualified");
+}
+function verifySnapshot(raw: Record<string, unknown>, data: Record<string, unknown>, length: number) {
+  verifySnapshotEnvelope(raw, length);
+  verifySnapshotEnvelope(data, length);
+}
 /** Fixed non-paginated init snapshot; discovery binds identity through the marker. */
 export async function boundary(setup: ResolvedSetup, provider: Provider, operator: Operator) {
   const reply = good(await call(setup, provider, operator, "init"));
   const data = object(reply.data), drives = array(data.drives);
   if (reply.status !== 200 || drives.length > 32) throw new Error("inventory not qualified");
   const raw = reply.raw ?? Object.fromEntries(Object.entries(reply).filter(([key]) => !["status", "headers"].includes(key)));
-  for (const envelope of [raw, data]) {
-    for (const key of ["cursor", "next", "next_cursor", "next_page"])
-      if (envelope[key] !== undefined && envelope[key] !== null && envelope[key] !== "") throw new Error("inventory not qualified");
-    for (const key of ["has_more", "truncated", "incomplete"])
-      if (Object.hasOwn(envelope, key) && envelope[key] !== false) throw new Error("inventory not qualified");
-    for (const key of ["total", "total_count"])
-      if (Object.hasOwn(envelope, key) && (!Number.isSafeInteger(envelope[key]) || envelope[key] !== drives.length)) throw new Error("inventory not qualified");
-  }
+  verifySnapshot(raw, data, drives.length);
   const found = new Set<number>();
   for (const value of drives) {
     const drive = object(value), id = numeric(drive.id);
@@ -236,7 +241,9 @@ export const providerChecks = {
     return reply.data.map((value) => numeric(object(value).id));
   },
 };
-export type ProbeChecks = typeof providerChecks;
+export type ProbeChecks = Omit<typeof providerChecks, "boundary"> & {
+  boundary(setup: ResolvedSetup, provider: Provider, operator: Operator): Promise<{ identity: "qualified" | "not qualified"; inventory: "qualified" }>;
+};
 export async function children(
   setup: ResolvedSetup,
   provider: Provider,
@@ -267,6 +274,17 @@ export async function children(
   }
   throw new Error("prefix incomplete");
 }
+function verifyWriteTarget(setup: ResolvedSetup, journal: Journal, route: Alias, params: Partial<Params>) {
+  if (!journal.legacy) {
+    const child = params.id !== undefined && journal.targets.has(params.id);
+    const anchor = params.id === setup.anchor && journal.anchors.has(setup.anchor);
+    if (!((route === "upload" || route === "timestamp") && (child || anchor)) &&
+        !(["share", "share-delete", "trash", "trash-purge", "version-delete"].includes(route) && child))
+      throw new Error("mutation target refused");
+    if (route === "version-delete" && !journal.versions.has(params.version ?? 0))
+      throw new Error("version target refused");
+  }
+}
 /** Every mutation is journalled before dispatch. No automatic replay. */
 export async function write(
   setup: Setup,
@@ -280,19 +298,11 @@ export async function write(
   expectedAccess = !exploratory(route),
 ) {
   if (!("drive" in setup)) throw new Error("undiscovered target");
-  if (!journal.legacy) {
-    const child = params.id !== undefined && journal.targets.has(params.id);
-    const anchor = params.id === setup.anchor && journal.anchors.has(setup.anchor);
-    if (!((route === "upload" || route === "timestamp") && (child || anchor)) &&
-        !(["share", "share-delete", "trash", "trash-purge", "version-delete"].includes(route) && child))
-      throw new Error("mutation target refused");
-    if (route === "version-delete" && !journal.versions.has(params.version ?? 0))
-      throw new Error("version target refused");
-  }
+  verifyWriteTarget(setup, journal, route, params);
   operator.reserve(12, 24);
   const intent: Intent = {
     route,
-    params: { drive: "drive" in setup ? setup.drive : 0, ...params },
+    params: { drive: setup.drive, ...params },
     expected,
     state: "intent",
   };
