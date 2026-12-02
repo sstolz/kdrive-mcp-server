@@ -10,7 +10,7 @@ version: 2
 
 F-057 v2 revises frozen v1 under the owner go of 2026-12-01 and binding
 `87-decision-4-owner` (2026-12-02). Maintainers need a token-only protected
-qualification setup with an owner-created root marker, measured provider fields
+qualification setup with an owner-created marker, measured provider fields
 and usable fail-closed discovery. Contributors retain a secret-free rehearsal.
 The recorded init response lacks the pagination and identity fields assumed by
 v1; the current `boundary()` therefore throws after its first GET. V2 replaces
@@ -204,29 +204,36 @@ consumer scenario or qualify B-to-A sharing.
   baseline or product/client run is performed.
   Verified by: AC-05; `TestBR464_v2_A_only_route_qualification`.
 - **BR-465 v2** — Before any write, a complete token-reachable inventory contains
-  exactly one drive and its complete root listing contains exactly one exact-name
-  `kdrive-mcp-acceptance-marker` match, of type `dir`, live, on that drive and
-  directly under root ID 1 (`status: ok`, as recorded). The owner creates this
-  public-name marker once in the web interface; CI never creates, renames, repairs or deletes it. A same-name
-  file, zero/multiple matches or drives, malformed/incomplete/truncated inventory
-  refuses before any write, including bootstrap and teardown. Discovery reads
-  needed to prove this boundary are permitted; no content download precedes it.
+  exactly one drive. Look up `kdrive-mcp-acceptance-marker` among the direct
+  children of drive root ID 1 and of root's direct child folder named exactly
+  `Private`, if present. Require exactly one exact-name match across both
+  locations, of type `dir`, live, on that drive (`status: ok`, as recorded).
+  The owner creates the marker once at the top level of the personal files
+  space in the web UI, signed in as account A. The API's hidden `Private`
+  segment is measured in [API observations](../docs/observations/kdrive-api.md)
+  (2026-11-17). CI never creates, renames, repairs or deletes the marker.
+  Zero or several matches (including one in each location), any non-directory
+  marker match, several root children named `Private`, a non-directory `Private`
+  match, zero/multiple drives or malformed/incomplete inventory refuses before
+  any write, including bootstrap and teardown. Discovery reads needed to prove
+  this boundary are permitted; no content download precedes it.
 
   **Drive completeness:** `GET /2/drive/init?with=drives` is the recorded
   non-paginated snapshot route. Accept one terminal HTTP 200, fully received,
   bounded, valid JSON `result: success` / object `data` / array `data.drives`,
   with at most 32 entries, each a unique positive safe-integer `id` and nonempty
-  string `role`. Reject body truncation, framing/declared-length mismatch,
-  overflow and duplicate IDs. In both envelope and data, `cursor`, `next`,
-  `next_cursor` and `next_page` must be absent/null/empty; `has_more`, `truncated`
-  and `incomplete` must be absent or false; `total` and `total_count`, if present,
-  must be safe integers equal to the array length. A new unrecognized pagination
-  shape is not qualified and requires reviewed predicate changes, never guessing.
-  To enforce this, init envelope keys are limited to `result`, `data`,
-  `response_at` and the continuation/count keys just listed; data keys to
-  `drives`, `ips`, `user`, `account` and those continuation/count keys. Unknown
-  envelope/data keys fail closed. These are conservative probe restrictions,
-  not claims that the provider emits those optional fields.
+  string `role`. Reject overflow and duplicate IDs. In both envelope and
+  data, `cursor`, `next`, `next_cursor` and `next_page` must be absent/null/empty;
+  `has_more`, `truncated` and `incomplete` must be absent or false; `total` and
+  `total_count`, if present, must be safe integers equal to the array length.
+  These explicit continuation/count-key checks are the completeness predicate;
+  unknown envelope/data keys do not refuse init. The fixture is a projection:
+  its declared Content-Length is 1833 while its projected JSON is approximately
+  185 bytes, and item hops are likewise projected. Its recorded declared length
+  or framing therefore supplies no init rejection predicate. BR-472 records
+  unknown-key presence without publishing keys or values. These optional
+  continuation/count fields are conservative checks, not claims that the
+  provider emits them.
   Absence of `has_more` and `cursor` is valid for this snapshot, not for folder lists. Do not invent cursor requests on init.
   Basis: [recorded init](../tests/fixtures/kdrive/recorded-20261109095250.json)
   has the `{result, data}` shape; the dated init observations describe
@@ -236,13 +243,16 @@ consumer scenario or qualify B-to-A sharing.
   detected contradiction rather than claiming an exhaustive provider guarantee.
 
   **Folder completeness:** enumerate root children using observed
-  `GET /3/drive/{d}/files/1/files?limit=50` with the product's reviewed listing
-  query fields. Require explicit boolean `has_more` on every page, terminal
+  `GET /3/drive/{d}/files/1/files?limit=50` and, if the unique `Private` folder
+  exists, its direct children using the same route with its verified ID in
+  place of 1, with the product's reviewed listing query fields. Require explicit
+  boolean `has_more` on every page, terminal
   false, and a nonempty unseen cursor of at most 1024 characters for each
   true page; maximum
   8 pages / 400 entries, unique IDs, no malformed records, cycles or bound
   exhaustion. Scan all pages before deciding marker uniqueness, never stop at
-  the first match. Apply the same predicate to prefix/anchor name lookup and
+  the first match, and finish both locations before deciding uniqueness. Both
+  lookups use this same predicate. Apply it also to prefix/anchor name lookup and
   lost-create reconciliation. Exact item GET confirms drive, parent, name,
   live status and type of every selected match. Recorded list envelopes and
   measured children pagination support this predicate; missing fields are
@@ -265,7 +275,8 @@ consumer scenario or qualify B-to-A sharing.
   through prefix and marker to root 1, without cycles or gaps. Marker, existing
   prefix, anchor and disposable targets have `created_by`, normalized with
   `String()`, equal to the actor discovered at run start; root 1 is only an
-  ancestry boundary, not an owned probe target. Missing actor/owner, mismatch or
+  ancestry boundary, not an owned probe target; a selected `Private` folder is
+  a verified ancestry segment, not a probe target. Missing actor/owner, mismatch or
   ambiguous ancestry blocks new writes. Teardown can use already proven
   probe-created targets within the same execution's journal; never adopt foreign
   objects or infer identity from ownership.
@@ -298,15 +309,26 @@ consumer scenario or qualify B-to-A sharing.
   or repairs it. Interrupted bootstrap can therefore require separately reviewed
   owner reconciliation. History/trash are excluded from canonical live state.
 
-  Before any new run's writes, complete prefix and scoped-trash inspection:
-  prefix has only the canonical anchor or is empty for bootstrap, no residual
-  live child; scoped trash has one explicitly terminal page, at most 8 retained
-  children with exact prefix parent, matching owner, run-unique qualification
-  name and `status: trashed`, each confirmed at its exact reference. Unknown
-  scope/filter semantics, incomplete page, ninth child or unresolved prior
-  intent refuses. Runtime qualifies unobserved scoped-list semantics rather
-  than assuming the directory filter is honored. An empty newly created prefix
-  still requires this check before dependent writes.
+  After create-or-find of the prefix, complete prefix and scoped-trash
+  inspection before any dependent write: prefix has only the canonical anchor
+  or is empty for bootstrap, no residual live child. The scoped-trash route is
+  alias `trash-read`, `GET /3/drive/{d}/trash?directory_id={prefixId}&limit=50`;
+  satisfiability of its scope/filter and terminal-page predicates is unmeasured.
+  Require one explicitly terminal page, at most 8 retained children with exact
+  prefix parent, matching owner, run-unique qualification name and
+  `status: trashed`, each confirmed at its exact reference. Unknown scope/filter
+  semantics, incomplete page or an otherwise unqualified result reports
+  `not qualified` and blocks all dependent writes, including when the prefix
+  was just created; a ninth child or unresolved prior intent also refuses.
+  Runtime qualifies these semantics rather than assuming the filter is honored.
+
+  A run creates at most one disposable child, reused for timestamp, version,
+  share and trash qualification; persistent prefix/anchor are not disposable
+  children. Reserve one available retained-child slot before creating it, so
+  eight retained children permit inspection but no new disposable-child write.
+  Starting with empty scoped trash, item-to-trash fallback permits at most
+  eight such runs, one retained child per run; the ninth requires an owner-side
+  purge. BR-471 docs give the purge step; CI never performs a broad purge.
 
   Every mutation has bounded private intent/dispatch/ACK state; definite result
   and exact read-back precede dependence. No uncertain write is replayed.
@@ -412,9 +434,19 @@ consumer scenario or qualify B-to-A sharing.
   does not satisfy rehearsal. Verified by: AC-11;
   `TestBR470_v2_whole_qualification_procedure_rehearsal`.
 - **BR-471 v2** — V2 docs replace legacy setup with the sole A token,
-  owner-created root marker, runtime identity/drive discovery and fixed-name
+  owner-created marker, runtime identity/drive discovery and fixed-name
   bootstrap/canonical state, bounds, presence schema and safe
-  failure/reconciliation instructions. Create `real-acceptance` explicitly with
+  failure/reconciliation instructions. Tell the owner to create the marker at
+  the top level of the personal files space in the web UI, signed in as
+  account A, and explain root/hidden-`Private` discovery. Document the maximum
+  one disposable child per run and eight fallback runs from empty scoped trash.
+  At capacity, the owner identifies only verified disposable qualification
+  children of this prefix in the web UI trash and permanently deletes those
+  children, never the marker, prefix, anchor or unrelated items; if exact
+  identification is unavailable, stop for owner reconciliation. A subsequent
+  read-only inspection must verify capacity before writes resume.
+  Unqualified scoped-trash inspection makes runtime unsuccessful and cannot
+  be bypassed by a manual purge. Create `real-acceptance` explicitly with
   its main-only deployment policy before storing any secret; do not rely on
   implicit environment creation. Run the secret-free policy/admission dispatch
   of BR-460 before provisioning A. Qualification completion is distinct from
@@ -452,6 +484,7 @@ consumer scenario or qualify B-to-A sharing.
   | `initDriveId`, `initDriveRole` | init `data.drives[].id`, `.role` |
   | `initUserId`, `initAccountId` | init `data.user.id`, `data.account.id` |
   | `initHasMore`, `initCursor` | init envelope `has_more`, `cursor` |
+  | `initUnknownKeys` | any init envelope key outside `result`, `data`, `response_at`, or data key outside `drives`, `ips`, `user`, `account`, excluding BR-465's listed continuation/count keys in both objects |
   | `childrenHasMore`, `childrenCursor` | children envelope `has_more`, `cursor` |
   | `itemId`, `itemDriveId`, `itemParentId`, `itemName`, `itemType` | item `data.id`, `.drive_id`, `.parent_id`, `.name`, `.type` |
   | `itemStatus`, `itemCreatedBy`, `itemLastModifiedAt` | item `data.status`, `.created_by`, `.last_modified_at` |
@@ -462,14 +495,19 @@ consumer scenario or qualify B-to-A sharing.
 
   A flag starts false and becomes true only when its own raw JSON property is
   present in at least one bounded successfully parsed response in this run;
-  null/invalid values still mean present, not qualified. Array-element flags
+  null/invalid values still mean present, not qualified. `initUnknownKeys` is
+  the field-presence exception for a fixed class of keys: it becomes true if
+  any such unknown property is present, regardless of value, and otherwise
+  stays false. The fixture's projection status is the basis for observing these
+  keys rather than rejecting them; no unknown key name or value is emitted.
+  Array-element flags
   require at least one element with the property; empty arrays yield false.
   Absent/unvisited responses leave false; result enums distinguish not run from
   unavailable. Flags never substitute for validation, completeness or identity.
   Sanitization emits all and only these keys, with strict booleans; missing/extra
   keys, strings/numbers, dynamic field names and summaries over 64 KiB refuse.
   Checkpoints and publisher use the same schema; rendering shows only fixed
-  labels and yes/no, no raw error or value. Verified by: AC-13;
+  labels and yes/no, no raw error or value. Verified by: AC-06, AC-13;
   `TestBR472_field_presence_schema_and_canaries`.
 - **BR-473 v1** — Direct requests reuse the product header set in
   `src/kdrive/transport.ts`: API JSON Accept where applicable, product User-Agent,
@@ -541,14 +579,20 @@ is claimed by this draft. Fault injection occurs only on the double.
   B-to-A sharing. Verified by **Double** `TestBR464_v2_A_only_route_qualification`
   in `tests/real-acceptance/qualification.test.ts`; **Real** the same bounded
   A-only probe, publishing only fixed route aliases/results.
-- **AC-06 (BR-465 v2)** — Given the unchanged recorded init fixture, synthetic
+- **AC-06 (BR-465 v2, BR-472 v1)** — Given the recorded init fixture, synthetic
   one-drive snapshots, zero/multiple/duplicate drives, missing pagination fields,
-  truncation/continuation/count contradictions, root matches on first/later pages,
-  wrong-type/missing/duplicate marker and missing/invalid actor identity, When
+  continuation/count contradictions and unknown init keys, marker matches on
+  first/later pages under root, under `Private`, in both or in neither,
+  several `Private` folders, non-directory matches and missing/invalid actor
+  identity, When
+  the double re-serializes the fixture JSON and recomputes Content-Length and
   production discovery predicates execute, Then recorded init parses as a complete
   snapshot but refuses its multiple-drive boundary and unavailable identity;
-  a complete one-drive snapshot needs no invented has_more. Only complete root
-  traversal plus one exact live marker and qualified actor permits writes.
+  a complete one-drive snapshot needs no invented has_more. Unknown init keys
+  set only `initUnknownKeys`, without refusing an otherwise valid snapshot.
+  Complete root and optional `Private` traversal plus exactly one live directory
+  marker across both locations and qualified actor permits writes; both/neither,
+  several `Private` folders and any non-directory match refuse.
   Missing terminal children flags, repeated cursors, page/body bounds and any
   unsafe case produce zero writes including bootstrap/finalizer. Missing identity
   remains not qualified; created_by never supplies the actor. Verified by
@@ -563,14 +607,18 @@ is claimed by this draft. Fault injection occurs only on the double.
   proof; existing objects are exact-verified, never overwritten to initialize.
   A new anchor reaches fixed bytes/timestamp via qualified setter/read-back;
   changed or incomplete existing state refuses without repair. Missing actor or
-  owner mismatch sends zero writes. With an unqualified setter the anchor probe
+  owner mismatch, including marker `created_by` belonging to another user, sends
+  zero writes including finalization. With an unqualified setter the anchor probe
   stays not run and existing anchor is unchanged. For lost creates, complete
   parent+name lookup gives one probe pass and, if unresolved, one cleanup-reserved
   finalizer pass; zero/multiple/incomplete/mismatched results never replay a
   create or claim clean. A uniquely reconciled child is safely disposed; permanent
   prefix/anchor are retained. Inject loss at each intent/dispatch/read-back/ACK
-  boundary. Verify canonical restoration, scoped trash bound/filter failure,
-  retained-disposal restart and refusal after unresolved state. Verified by
+  boundary. Verify canonical restoration, unqualified `trash-read` immediately
+  after prefix creation blocking all dependent writes with `not qualified`,
+  scoped trash bound/filter failure, at most one disposable child per run,
+  eight fallback runs from empty trash and refusal of the ninth until owner
+  purge, retained-disposal restart and refusal after unresolved state. Verified by
   **Double** `TestBR466_v2_bootstrap_anchor_and_finalizer_reconciliation` in
   `tests/real-acceptance/cleanup.test.ts` and
   `TestBR464_v2_A_only_route_qualification`; **Real** bounded bootstrap,
@@ -638,7 +686,10 @@ is claimed by this draft. Fault injection occurs only on the double.
   version, docs cover setup/bounds/safe recovery, status preserves measured
   limitations, environment creation/main-only policy and a secret-free admission
   dispatch precede secret storage,
-  docs/records include marker setup, canonical anchor state, BR histories, pending
+  docs/records include marker setup signed in as account A at the personal-space
+  web UI top level, root/`Private` lookup, disposable-child/run limits, the
+  owner-side targeted purge and read-only reinspection, canonical anchor state,
+  BR histories, pending
   capability/Unreleased lines, `>|`/brief-head and `set -o pipefail` learnings;
   B-dependent items report `pending setup` when B is absent and
   `deferred` when legacy B presence is detected (never success or B calls), and no result claims full
@@ -651,7 +702,8 @@ is claimed by this draft. Fault injection occurs only on the double.
 - **AC-13 (BR-472 v1, BR-462 v2, BR-469 v2)** — Given every listed field
   present/absent/null/invalid, empty arrays, unvisited routes and private canaries,
   When raw response sanitization, checkpoint validation and publication run,
-  Then all fixed flags reflect property presence only and rendering emits yes/no
+  Then all fixed flags, including unknown init keys with null/invalid values,
+  reflect property presence only and rendering emits yes/no
   without any value; missing/extra/dynamic keys, nonbooleans and oversized
   summaries refuse. Presence never qualifies an invalid field. Verified by
   **Double** `TestBR472_field_presence_schema_and_canaries` in
@@ -703,7 +755,7 @@ is claimed by this draft. Fault injection occurs only on the double.
   disabled before secret admission. Validate pristine selected code/configuration
   before materialization. No runtime install/pull, shared runtime cache or
   published SDK dependency resolution is needed. A dedicated identity, exactly
-  one reachable drive and the owner-created root marker bound trusted runtime
+  one reachable drive and the owner-created marker bound trusted runtime
   exposure.
 - **D6 — Deferred beyond v2, to settle from measured facts.** A later reviewed/frozen
   F-057 version must choose fixture/journal protocols, cleanup/restart semantics,
@@ -716,13 +768,15 @@ is claimed by this draft. Fault injection occurs only on the double.
   result silently authorizes those later operations or reuses old budget arithmetic.
 
 - **D7 — Token-only marker boundary (87-decision-4-owner, 2026-12-02).**
-  Exactly one reachable drive plus one owner-created root folder named
-  `kdrive-mcp-acceptance-marker` replaces secret allowlists. Reject one drive
+  Exactly one reachable drive plus one owner-created folder named
+  `kdrive-mcp-acceptance-marker` across root and optional `Private` replaces
+  secret allowlists. Reject one drive
   without a marker: accidental production-drive targeting lacks owner intent.
   Reject a marker file with secret content: it reintroduces secret provisioning
   and content handling. Marker presence does not establish actor identity.
 - **D8 — Separate observed snapshot and paginated lists.** Init uses its
-  recorded non-paginated envelope, not v1's impossible has_more requirement;
+  recorded projected non-paginated JSON, not its declared length or v1's
+  impossible has_more requirement;
   folder lookup uses observed explicit terminal-page semantics. No search-based
   uniqueness or short-page inference is admitted. Root visibility, marker
   ownership/ancestry, missing identity and unobserved scoped-trash semantics
@@ -813,3 +867,10 @@ is claimed by this draft. Fault injection occurs only on the double.
 - 87-spec-review-10-opus F2 (minor, optional) — rejected — descendants are already covered by the BR-466 ancestry check; no change.
 
 ### v2
+
+- 87-spec-review-11-opus F1 (major) — retained — BR-465 removes unknown-key and recorded declared-length/framing refusal for projected init, retaining explicit continuation/count completeness checks; BR-472 adds `initUnknownKeys`; AC-06 re-serializes fixture JSON and recomputes Content-Length.
+- 87-spec-review-11-opus F2 (major) — retained — BR-465 looks up direct children of root and its unique optional `Private` folder with the same completeness predicate and one directory marker across both; BR-471 documents personal-space web UI setup; AC-06 covers root, Private, both and neither.
+- 87-spec-review-11-opus F3 (minor) — retained — Marker setup explicitly requires signing in as account A; AC-07 asserts zero writes, including finalization, for another user's marker `created_by`.
+- 87-spec-review-11-opus F4 (minor) — retained — BR-466 names the `trash-read` scoped route and its unmeasured satisfiability; unqualified inspection after prefix creation reports `not qualified` and blocks dependent writes, covered by AC-07.
+- 87-spec-review-11-opus F5 (minor) — retained — BR-466 caps disposable children at one per run and reserves retained capacity, allowing eight fallback runs from empty trash; BR-471 and AC-12 require targeted owner-side purge guidance and reinspection; AC-07 covers capacity refusal.
+- 87-spec-review-11-opus F6 (minor) — retained — This review uses only `87-spec-review-11-opus` identifiers under v2; v1 entries remain unchanged to preserve evidence identity.
