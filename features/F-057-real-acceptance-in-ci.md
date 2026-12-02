@@ -507,7 +507,8 @@ consumer scenario or qualify B-to-A sharing.
   children, never the marker, prefix, anchor or unrelated items; if exact
   identification is unavailable, stop for owner reconciliation. A subsequent
   read-only inspection must verify capacity before writes resume.
-  Separately, after interrupted bootstrap, a changed anchor or token loss, the
+  Separately, after interrupted bootstrap, a changed anchor, token loss or an
+  identity-binding contradiction, the
   owner signs in as account A and permanently deletes the dedicated prefix
   including its anchor, disposable children and all of its trash entries,
   preserving the marker and unrelated items. If the prefix or its trash entries
@@ -789,7 +790,7 @@ is claimed by this draft. Fault injection occurs only on the double.
   web UI top level, root/`Private` lookup, disposable-child/run limits, the
   owner-side targeted capacity purge and read-only reinspection, canonical
   anchor state, and the separate recovery procedure after interrupted bootstrap,
-  changed anchor or token loss: signed in as A, permanently delete only the
+  changed anchor, token loss or identity-binding contradiction: signed in as A, permanently delete only the
   prefix including all its trash entries, preserve the marker, then re-bootstrap
   under it on the next run (replace an invalid token first),
   BR histories, pending
@@ -883,8 +884,9 @@ is claimed by this draft. Fault injection occurs only on the double.
   and content handling. When init user ID is present it must equal marker
   owner before any write. When absent, marker `String(created_by)` supplies a
   provisional actor; exact read-back of this run's first confined create (prefix
-  at bootstrap, otherwise its single disposable child) must match before anchor
-  mutation or any candidate route. A mismatch stops as a contradiction; only a
+  at bootstrap, otherwise its single disposable child) must match before any anchor
+  creation/mutation or candidate route other than BR-466's read-only `trash-read`
+  inspection and its unfiltered fallback. A mismatch stops as a contradiction; only a
   proven disposable child may be disposed, never prefix/anchor. Marker presence
   alone does not bind the token.
 - **D8 — Separate observed snapshot and paginated lists.** Init uses its
@@ -999,3 +1001,5 @@ is claimed by this draft. Fault injection occurs only on the double.
 - 87-spec-decision-4-fable F5 (minor) — retained — BR-464 closes mutation aliases, methods, templates, evidence classes and exact targets, with only explicit journaled bootstrap/create exceptions; AC-05/14 reject off-table dispatch and confine purge/version-delete to this run's child.
 - 87-spec-decision-4-fable F6 (minor) — retained — BR-471, BR-466, D9 and AC-12 define owner recovery signed in as A: permanently delete the prefix including its trash entries after interrupted bootstrap, changed anchor or token loss, then re-bootstrap under the preserved marker.
 - Orchestrator (author report after 87-spec-decision-4-fable) — retained — Resolved the circularity where an existing-prefix binding needs the child create, whose capacity check needs the candidate `trash-read`: read-only `trash-read` and its unfiltered fallback may precede binding; every candidate mutation and any other candidate read still wait for it.
+- 87-spec-review-13-opus F1 (minor) — retained — D7 now states the same binding exception as BR-464/BR-465/AC-07: before any anchor creation/mutation or candidate route other than the read-only `trash-read` inspection and its fallback.
+- 87-spec-review-13-opus F2 (minor) — retained — BR-471 and AC-12 add the identity-binding contradiction (kept prefix whose owner mismatches) to the owner recovery triggers.
