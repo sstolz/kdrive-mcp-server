@@ -8,6 +8,7 @@ export const ROUTES = [
   "storage",
   "upload",
   "create",
+  "directory",
   "versions",
   "version-delete",
   "share",
@@ -18,15 +19,14 @@ export const ROUTES = [
   "timestamp",
 ] as const;
 export type Alias = (typeof ROUTES)[number];
-/** BR-461: exploratory denials do not establish token loss. */
-export function exploratory(route: Alias) {
-  return [
-    "share",
-    "share-delete",
-    "version-delete",
-    "trash-purge",
-    "timestamp",
-  ].includes(route);
+/** BR-461 v2: fixed repository-observed method/route classification.
+ * Trash collection reads are candidates; exact trash reads are selected in call(). */
+export function exploratory(route: Alias, method?: Method) {
+  const observed: Partial<Record<Alias, Method>> = {
+    init: "GET", item: "GET", children: "GET", download: "GET",
+    directory: "POST", create: "POST", upload: "POST", trash: "DELETE",
+  };
+  return observed[route] === undefined || (method !== undefined && observed[route] !== method);
 }
 export type Method = "GET" | "POST" | "DELETE";
 export interface Clock {
@@ -129,7 +129,7 @@ export class Operator {
     route: Alias,
     method: Method,
     send: (signal: AbortSignal) => Promise<T>,
-    expectedAccess = method === "GET" || !exploratory(route),
+    expectedAccess = !exploratory(route, method),
   ): Promise<T> {
     this.reserve(1, this.finalizing ? 0 : 48);
     const now = this.time.now();
@@ -191,6 +191,7 @@ export class Operator {
       storage: ["GET"],
       upload: ["POST"],
       create: ["POST"],
+      directory: ["POST"],
       versions: ["GET"],
       "version-delete": ["DELETE"],
       share: ["GET", "POST"],

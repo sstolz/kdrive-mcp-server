@@ -16,7 +16,6 @@ import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { withinDeadline } from "../deadline.ts";
 import {
-  array,
   object,
   REPOSITORY,
   type Api,
@@ -123,72 +122,12 @@ export function loadSetup(directory: string): Setup {
     resolve(directory).startsWith(`${process.cwd()}/`)
   )
     throw new Error("private directory refused");
-  const text = (name: string) => guardedFile(directory, name);
-  const account = (prefix: string) => {
-    const token = text(`${prefix}-token`);
-    if (!/^[\x21-\x7e]{1,8192}$/u.test(token))
-      throw new Error("credential refused");
-    const identity = object(JSON.parse(text(`${prefix}-identity`)) as unknown);
-    if (
-      typeof identity.account !== "string" ||
-      typeof identity.user !== "string" ||
-      !identity.account ||
-      !identity.user ||
-      Object.keys(identity).length !== 2
-    )
-      throw new Error("identity refused");
-    const drives = array(JSON.parse(text(`${prefix}-drives`)) as unknown);
-    if (
-      !drives.length ||
-      drives.length > 32 ||
-      drives.some((n) => !Number.isSafeInteger(n) || Number(n) < 1) ||
-      new Set(drives).size !== drives.length
-    )
-      throw new Error("drives refused");
-    return {
-      token,
-      identity: { account: identity.account, user: identity.user },
-      drives: drives as number[],
-    };
-  };
-  const accountA = account("a");
-  const probe = object(JSON.parse(text("probe")) as unknown);
-  for (const key of ["drive", "prefix", "anchor"])
-    if (!Number.isSafeInteger(probe[key]) || Number(probe[key]) < 1)
-      throw new Error("probe refused");
-  if (
-    !accountA.drives.includes(Number(probe.drive)) ||
-    typeof probe.anchorName !== "string" ||
-    !probe.anchorName ||
-    typeof probe.initial !== "string" ||
-    probe.initial.length > 4096 ||
-    !Number.isSafeInteger(probe.modified) ||
-    Number(probe.modified) < 0 ||
-    Number(probe.anchor) === Number(probe.prefix) ||
-    Object.keys(probe).some(
-      (key) =>
-        ![
-          "drive",
-          "prefix",
-          "anchor",
-          "anchorName",
-          "initial",
-          "modified",
-        ].includes(key),
-    )
-  )
-    throw new Error("probe refused");
-  const result: Setup = {
-    ...accountA,
-    drive: Number(probe.drive),
-    prefix: Number(probe.prefix),
-    anchor: Number(probe.anchor),
-    anchorName: probe.anchorName,
-    initial: probe.initial,
-    modified: Number(probe.modified),
-  };
-  if (text("b-token")) result.B = { ...result, ...account("b") };
-  return result;
+  // Legacy B presence is ignored without opening or dereferencing any B file.
+  if (readdirSync(directory).some((name) => name !== "a-token" && !name.startsWith("b-")))
+    throw new Error("legacy setup refused");
+  const token = guardedFile(directory, "a-token");
+  if (!/^[\x21-\x7e]{1,8192}$/u.test(token)) throw new Error("credential refused");
+  return { token };
 }
 function context(): Provenance {
   return {

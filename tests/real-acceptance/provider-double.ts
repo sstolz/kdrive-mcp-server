@@ -4,7 +4,7 @@ import type {
   Provider,
   Params,
   Reply,
-  Setup,
+  ResolvedSetup as Setup,
 } from "../../scripts/real-acceptance/probe.ts";
 import type { Options } from "./support.ts";
 export function providerDouble(setup: Setup, options: Options) {

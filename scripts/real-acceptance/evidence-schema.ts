@@ -1,3 +1,4 @@
+import { PRESENCE_FIELDS } from "./presence.ts";
 import { object, array } from "./admission.ts";
 import { ROUTES } from "./operator.ts";
 import type { Summary } from "./runtime.ts";
@@ -159,8 +160,10 @@ function validateSuccess(
       summary.localState !== "removed" ||
       results.inventory !== "qualified" ||
       Object.keys(results).length !== 10 ||
-      Object.values(results).some((value) =>
-        ["not run", "failed"].includes(String(value)),
+      results.identity !== "qualified" ||
+      !["init-match", "first-create-bound"].includes(String(summary.identityBinding)) ||
+      Object.entries(results).some(([key, value]) =>
+        value === "failed" || (value === "not run" && !(key === "anchor" && results.timestamp === "not qualified")),
       )
     )
       throw new Error("status contradiction");
@@ -171,6 +174,8 @@ export function validateSummary(input: unknown): Summary {
     throw new Error("schema size");
   const summary = object(input);
   keys(summary, [
+    "identityBinding",
+    "fieldPresence",
     "version",
     "mode",
     "sha",
@@ -187,7 +192,12 @@ export function validateSummary(input: unknown): Summary {
     "pacingWait",
     "localState",
   ]);
-  one(summary.version, [1]);
+  one(summary.version, [2]);
+  one(summary.identityBinding, ["init-match", "first-create-bound", "contradiction", "unresolved", "not-attempted"]);
+  const presence = object(summary.fieldPresence);
+  keys(presence, [...PRESENCE_FIELDS]);
+  if (Object.keys(presence).length !== PRESENCE_FIELDS.length) throw new Error("presence keys");
+  for (const field of PRESENCE_FIELDS) one(presence[field], [true, false]);
   one(summary.mode, ["qualification"]);
   one(summary.success, [true, false]);
   validateProvenance(summary);
@@ -224,7 +234,7 @@ export function validateSummary(input: unknown): Summary {
     one(
       status,
       key === "B"
-        ? ["pending setup", "deferred in v1"]
+        ? ["pending setup"]
         : ["qualified", "not qualified", "failed", "not run"],
     );
   }

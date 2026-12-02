@@ -1,12 +1,21 @@
 # Capability map
 
-## Provisional — Protected phase-1 provider qualification
+## Provisional — Protected token-only phase-1 provider qualification
 
-[F-057 v1](features/F-057-real-acceptance-in-ci.md), [BR-460 v1](business-rules/BR-460.md), [BR-461 v1](business-rules/BR-461.md), [BR-462 v1](business-rules/BR-462.md), [BR-463 v1](business-rules/BR-463.md), [BR-464 v1](business-rules/BR-464.md), [BR-465 v1](business-rules/BR-465.md), [BR-466 v1](business-rules/BR-466.md), [BR-467 v1](business-rules/BR-467.md), [BR-468 v1](business-rules/BR-468.md), [BR-469 v1](business-rules/BR-469.md), [BR-470 v1](business-rules/BR-470.md), [BR-471 v1](business-rules/BR-471.md) and [BR-015 v8](business-rules/BR-015.md) are pending acceptance.
-Dispatch-only A-only qualification measures fixed provider routes within explicit
-request/time limits, verifies cleanup, and publishes sanitized provenance-checked
-evidence. B-dependent work remains pending setup or deferred in v1. This grants
-no full-acceptance, #75/#87 closure or release activation claim.
+[F-057 v2](features/F-057-real-acceptance-in-ci.md), [BR-015 v9](business-rules/BR-015.md),
+[BR-460 v1](business-rules/BR-460.md), [BR-461 v2](business-rules/BR-461.md),
+[BR-462 v2](business-rules/BR-462.md), [BR-463 v1](business-rules/BR-463.md),
+[BR-464 v2](business-rules/BR-464.md), [BR-465 v2](business-rules/BR-465.md),
+[BR-466 v2](business-rules/BR-466.md), [BR-467 v2](business-rules/BR-467.md),
+[BR-468 v1](business-rules/BR-468.md), [BR-469 v2](business-rules/BR-469.md),
+[BR-470 v2](business-rules/BR-470.md), [BR-471 v2](business-rules/BR-471.md),
+[BR-472 v1](business-rules/BR-472.md) and [BR-473 v1](business-rules/BR-473.md)
+are pending acceptance. Token-only setup discovers a sole reachable drive and
+an owner-created marker, binds identity before dependent writes, and qualifies
+bounded A-only routes with canonical anchor restoration and explicit retained
+trash capacity. Sanitized schema-v2 evidence includes fixed presence flags and
+identity-binding status. B remains pending setup with zero calls.
+This grants no full-acceptance, #75/#87 closure or release activation claim.
 Actual-main/Real evidence will be linked in [#87](https://github.com/sstolz/kdrive-mcp-server/issues/87).
 
 ## Accepted — Content consumption bounds and failure classification

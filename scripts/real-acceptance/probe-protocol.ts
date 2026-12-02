@@ -1,3 +1,4 @@
+export { Presence } from "./presence.ts";
 import { appendFileSync, fsyncSync, openSync, closeSync } from "node:fs";
 import { object, array } from "./admission.ts";
 import {
@@ -12,10 +13,10 @@ export type Status =
   | "qualified"
   | "not qualified"
   | "pending setup"
-  | "deferred in v1"
   | "failed"
   | "not run";
-export interface Setup {
+export type Setup = { token: string } | ResolvedSetup;
+export interface ResolvedSetup {
   token: string;
   identity: { account: string; user: string };
   drives: number[];
@@ -25,7 +26,7 @@ export interface Setup {
   anchorName: string;
   initial: string;
   modified: number;
-  B?: Omit<Setup, "B">;
+  B?: Omit<ResolvedSetup, "B">;
 }
 export interface Params {
   drive: number;
@@ -39,6 +40,9 @@ export interface Params {
 }
 export interface Reply {
   status: number;
+  raw?: Record<string, unknown>;
+  headers?: Record<string, string>;
+  result?: unknown;
   data?: unknown;
   has_more?: unknown;
   cursor?: unknown;
@@ -65,6 +69,10 @@ export interface Intent {
 export class Journal {
   readonly entries: Intent[] = [];
   unresolved = false;
+  readonly targets = new Set<number>();
+  readonly anchors = new Set<number>();
+  readonly versions = new Set<number>();
+  legacy = false;
   private readonly file: string | undefined;
   constructor(file?: string) {
     this.file = file;
@@ -83,7 +91,10 @@ export class Journal {
     }
   }
 }
+export type IdentityBinding = "init-match" | "first-create-bound" | "contradiction" | "unresolved" | "not-attempted";
 export interface ProbeResult {
+  fieldPresence?: import("./presence.ts").FieldPresence;
+  identityBinding?: IdentityBinding;
   success: boolean;
   results: Record<string, Status>;
   cleanup: "clean" | "retained trash/history" | "unresolved" | "not needed";
@@ -109,7 +120,7 @@ export function identity(value: unknown): string {
 }
 export function owned(
   item: unknown,
-  setup: Setup,
+  setup: ResolvedSetup,
   id: number,
   parent?: number,
 ) {
@@ -130,7 +141,7 @@ export async function call(
   method: Method = "GET",
   params: Partial<Params> = {},
   body?: unknown,
-  expectedAccess = method === "GET" || !exploratory(route),
+  expectedAccess = route === "trash-read" ? params.id !== undefined : !exploratory(route, method),
 ) {
   operator.reserve(route === "download" ? 2 : 1, 24);
   const reply = await operator.call(
@@ -140,7 +151,7 @@ export async function call(
       provider.request(
         route,
         method,
-        { drive: setup.drive, ...params },
+        { drive: "drive" in setup ? setup.drive : 0, ...params },
         body,
         signal,
         setup.token,
@@ -157,24 +168,10 @@ export async function call(
   }
   return reply;
 }
-function identityField(raw: unknown) {
-  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
-  const value = object(raw).id;
-  return typeof value === "string" || typeof value === "number"
-    ? identity(value)
-    : undefined;
-}
-function qualifyIdentity(data: Record<string, unknown>, setup: Setup) {
-  return qualifyIdentityValues(
-    identityField(data.account),
-    identityField(data.user),
-    setup.identity,
-  );
-}
 export function qualifyIdentityValues(
   account: string | undefined,
   user: string | undefined,
-  expected: Setup["identity"],
+  expected: ResolvedSetup["identity"],
 ) {
   if (
     (account !== undefined && account !== expected.account) ||
@@ -193,20 +190,6 @@ export function verifyInventory(found: Set<number>, expected: number[]) {
     throw new Error("inventory contradiction");
   }
 }
-function verifyCursor(
-  reply: Reply,
-  seen: Set<string>,
-): asserts reply is Reply & { cursor: string } {
-  if (
-    reply.has_more !== true ||
-    typeof reply.cursor !== "string" ||
-    !reply.cursor ||
-    reply.cursor.length > 1024 ||
-    seen.has(reply.cursor)
-  ) {
-    throw new Error("inventory not qualified");
-  }
-}
 export function collectDrives(
   data: Record<string, unknown>,
   found: Set<number>,
@@ -217,44 +200,28 @@ export function collectDrives(
     found.add(id);
   }
 }
-/** Fixed init route; explicit terminal-page proof, duplicate/cursor bounds, exact set equality. */
-export async function boundary(
-  setup: Setup,
-  provider: Provider,
-  operator: Operator,
-) {
-  const found = new Set<number>(),
-    cursors = new Set<string>();
-  let cursor: string | undefined;
-  let qualifiedIdentity = false;
-  for (let page = 0; page < 8; page++) {
-    const reply = good(
-      await call(
-        setup,
-        provider,
-        operator,
-        "init",
-        "GET",
-        cursor ? { cursor } : {},
-      ),
-    );
-    const data = object(reply.data);
-    if (qualifyIdentity(data, setup)) qualifiedIdentity = true;
-    collectDrives(data, found);
-    if (reply.has_more === false) {
-      verifyInventory(found, setup.drives);
-      return {
-        identity: qualifiedIdentity
-          ? ("qualified" as const)
-          : ("not qualified" as const),
-        inventory: "qualified" as const,
-      };
-    }
-    verifyCursor(reply, cursors);
-    cursor = reply.cursor;
-    cursors.add(cursor);
+/** Fixed non-paginated init snapshot; discovery binds identity through the marker. */
+export async function boundary(setup: ResolvedSetup, provider: Provider, operator: Operator) {
+  const reply = good(await call(setup, provider, operator, "init"));
+  const data = object(reply.data), drives = array(data.drives);
+  if (reply.status !== 200 || drives.length > 32) throw new Error("inventory not qualified");
+  const raw = reply.raw ?? Object.fromEntries(Object.entries(reply).filter(([key]) => !["status", "headers"].includes(key)));
+  for (const envelope of [raw, data]) {
+    for (const key of ["cursor", "next", "next_cursor", "next_page"])
+      if (envelope[key] !== undefined && envelope[key] !== null && envelope[key] !== "") throw new Error("inventory not qualified");
+    for (const key of ["has_more", "truncated", "incomplete"])
+      if (Object.hasOwn(envelope, key) && envelope[key] !== false) throw new Error("inventory not qualified");
+    for (const key of ["total", "total_count"])
+      if (Object.hasOwn(envelope, key) && (!Number.isSafeInteger(envelope[key]) || envelope[key] !== drives.length)) throw new Error("inventory not qualified");
   }
-  throw new Error("inventory not qualified");
+  const found = new Set<number>();
+  for (const value of drives) {
+    const drive = object(value), id = numeric(drive.id);
+    if (found.has(id) || typeof drive.role !== "string" || !drive.role) throw new Error("inventory not qualified");
+    found.add(id);
+  }
+  if (found.size !== 1) throw new Error("sole drive required");
+  return { identity: "not qualified" as const, inventory: "qualified" as const };
 }
 /** Injectable protocol decisions keep synthetic state-machine tests separate from
  * observed provider response shapes. Production always uses these fail-closed checks. */
@@ -271,7 +238,7 @@ export const providerChecks = {
 };
 export type ProbeChecks = typeof providerChecks;
 export async function children(
-  setup: Setup,
+  setup: ResolvedSetup,
   provider: Provider,
   operator: Operator,
 ) {
@@ -312,10 +279,20 @@ export async function write(
   verify: (reply: Reply) => Promise<void>,
   expectedAccess = !exploratory(route),
 ) {
+  if (!("drive" in setup)) throw new Error("undiscovered target");
+  if (!journal.legacy) {
+    const child = params.id !== undefined && journal.targets.has(params.id);
+    const anchor = params.id === setup.anchor && journal.anchors.has(setup.anchor);
+    if (!((route === "upload" || route === "timestamp") && (child || anchor)) &&
+        !(["share", "share-delete", "trash", "trash-purge", "version-delete"].includes(route) && child))
+      throw new Error("mutation target refused");
+    if (route === "version-delete" && !journal.versions.has(params.version ?? 0))
+      throw new Error("version target refused");
+  }
   operator.reserve(12, 24);
   const intent: Intent = {
     route,
-    params: { drive: setup.drive, ...params },
+    params: { drive: "drive" in setup ? setup.drive : 0, ...params },
     expected,
     state: "intent",
   };

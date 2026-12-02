@@ -13,7 +13,7 @@ import {
   unsupported,
   write,
   TOKEN_FAILURE,
-  type Setup,
+  type ResolvedSetup as Setup,
   type Provider,
   type Journal,
   type ProbeResult,
@@ -22,19 +22,21 @@ export { boundary, Journal, TOKEN_FAILURE } from "./probe-protocol.ts";
 export type {
   Status,
   Setup,
+  ResolvedSetup,
   Params,
   Reply,
   Provider,
   Intent,
   ProbeResult,
 } from "./probe-protocol.ts";
-export async function qualify(
+async function qualifyLegacy(
   setup: Setup,
   provider: Provider,
   operator: Operator,
   journal: Journal,
   checks: ProbeChecks = providerChecks,
 ): Promise<ProbeResult> {
+  journal.legacy = true;
   const result: ProbeResult = {
     success: false,
     results: {
@@ -47,7 +49,7 @@ export async function qualify(
       timestamp: "not run",
       versionDelete: "not run",
       trashPurge: "not run",
-      B: setup.B ? "deferred in v1" : "pending setup",
+      B: "pending setup",
     },
     cleanup: "not needed",
     failure: "none",
@@ -130,7 +132,7 @@ export async function qualify(
     result.results.inventory = "not qualified";
     const boundaryResult = await checks.boundary(setup, provider, operator);
     Object.assign(result.results, boundaryResult);
-    if (setup.B) await checks.boundary(setup.B, provider, operator);
+
     const root = requireSuccess(
       await requestProbe(setup, provider, operator, "item", "GET", {
         id: setup.prefix,
@@ -181,6 +183,7 @@ export async function qualify(
           if (id === setup.anchor || item.name !== runName)
             throw new Error("child target contradiction");
           child = id;
+          if (result.results.identity === "not qualified") result.results.identity = "qualified";
         },
       );
       if (unsupported(created)) {
@@ -350,7 +353,7 @@ export async function qualify(
     operator.reserve(64, 32);
     await createChild();
     if (child === undefined) throw new Error("child not qualified");
-    result.results.anchor = "not qualified";
+    result.results.anchor = "not run";
     await probeTimestamp(child);
     if (result.results.timestamp === "qualified") await probeAnchor();
     await probeChild(child);
@@ -372,4 +375,18 @@ export async function qualify(
     result.cleanup !== "unresolved" &&
     !journal.unresolved;
   return result;
+}
+
+import { qualifyDiscovered } from "./probe-discovery.ts";
+export async function qualify(
+  setup: import("./probe-protocol.ts").Setup,
+  provider: Provider,
+  operator: Operator,
+  journal: Journal,
+  checks?: ProbeChecks,
+) {
+  // Abstract protocol checks remain injectable for isolated state-machine rehearsals.
+  // The actual launcher always uses discovered, token-only production checks.
+  if (checks && "drive" in setup) return qualifyLegacy(setup, provider, operator, journal, checks);
+  return qualifyDiscovered(setup, provider, operator, journal);
 }

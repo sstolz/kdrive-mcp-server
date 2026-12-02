@@ -33,6 +33,8 @@ export function render(summary: Summary) {
     `Actual-main SHA: \`${summary.sha}\``,
     `Run: ${summary.run}; attempt: ${String(summary.attempt)}`,
     `Runtime: ${summary.success ? "qualification complete" : "unsuccessful"}; policy: ${summary.policy}; cleanup: ${summary.cleanup}; local state: ${summary.localState}; failure: ${summary.failure}.`,
+    `identityBinding: ${summary.identityBinding}`,
+    ...Object.entries(summary.fieldPresence).map(([key, present]) => `${key}: ${present ? "yes" : "no"}`),
     ...Object.entries(summary.results).map(
       ([key, value]) => `${key}: ${value}`,
     ),

@@ -1,198 +1,195 @@
-# Protected real-acceptance qualification — phase 1
+# Protected phase-1 real qualification
 
-F-057 v1 / #87 delivers qualification only. It does not complete real acceptance,
-close #75 or #87, activate a release or measure #77 product traffic. The product's
-5,000 ms deadline is unchanged. Normal PR CI rehearses the entire procedure with
-synthetic credentials and services; successful rehearsal and code review precede
-any owner-run Real dispatch. Never put private setup values in this public tree,
-workflow inputs, repository variables, issue comments, screenshots or artifacts.
+F-057 v2 (#87) is token-only A-only qualification. Release gating remains disabled.
+It does not establish full real acceptance, #75/#87 closure, a fixture baseline,
+product latency, client compatibility or activation. All records remain pending
+acceptance until actual-main evidence is recorded in #87.
 
-## One-time owner setup (in this order)
+## Owner setup
 
-1. Explicitly create the `real-acceptance` environment in the canonical repository.
-   Set **Selected branches and tags**, with exactly one **branch** policy `main`
-   (main-only, no wildcard/tag policy); disable required reviewers/per-run approval.
-   Do this **before storing any secret**. Do not rely on implicit creation.
-2. Dispatch `.github/workflows/real-acceptance.yml` on main with the sole mode
-   `qualification`, still secret-free. Inspect the sanitized environment policy
-   outcome from `make real-acceptance-admit`. The environment and deployment-branch
-   endpoints must both be readable with the job token. Failure stops here; never
-   add a broader fallback credential. A missing A setup subsequently refuses and
-   is expected; this is not successful qualification.
-3. Prepare a dedicated synthetic account A, with only disposable test drives
-   accessible, including intentionally received test drives. Issue a token with
-   product-wide **drive** scope only; do not add identity/OpenID scopes. Scope
-   alone does not constrain drives. Privately record expiry, revocation and
-   rotation instructions. Never refresh the token in CI. Replace it in this
-   environment and update the private expiry record when needed.
-4. Provision an A-owned, dedicated, fixed prefix root and a disposable journal
-   anchor file directly inside it, with known initial content/name/live timestamp.
-   The prefix has no other live items. Anchor history and scoped trash are excluded
-   from the known initial state; ordinary data never belongs here. Obtain the
-   exact account/user and complete drive set privately. Store only the following
-   environment secrets (all values below are placeholders):
+1. Explicitly create the `real-acceptance` environment with a main-only custom
+   deployment policy for exactly branch `main`, without wildcard admission or
+   per-run approval, **before storing** any secret. The job token must be able
+   to read the environment and deployment-branch-policy endpoints. There is no
+   fallback credential.
+2. Dispatch the secret-free policy/admission check on canonical current main,
+   mode `qualification`, before provisioning A. Inspect the sanitized policy
+   result. Missing A then refuses qualification; this is expected, not success.
+3. Prepare dedicated synthetic account A with exactly one reachable test drive.
+   The complete inventory includes received drives; extra reachable drives refuse
+   before any write. Issue a token with product-wide `drive` scope only. Store
+   only `ACCEPTANCE_A_TOKEN` in the protected environment. Keep expiry, revocation
+   and rotation instructions in private owner setup records. Replace the token
+   and update that expiry record when needed; CI never refreshes it.
+4. Create `kdrive-mcp-acceptance-marker` once as a directory, signed in as account A,
+   at the top level of the personal files space in the web UI. The API can expose
+   that location below its hidden `Private` folder. Discovery examines direct
+   children of root ID 1 and its unique optional direct child folder `Private`;
+   exactly one marker across both locations is required. CI never creates,
+   repairs, renames or deletes the marker. Do not pre-create the prefix or anchor.
+5. Supply no private identity, drive allowlist/selector, prefix, anchor or initial
+   state through secrets, inputs, variables or files. B is not provisioned or
+   called in v2. Every B-dependent item remains exactly `pending setup`, even
+   when legacy B setup exists; its credential is never loaded.
 
-| Environment secret      | Private format                                                                                                                                                                     |
-| ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `ACCEPTANCE_A_TOKEN`    | `<A_TOKEN>`                                                                                                                                                                        |
-| `ACCEPTANCE_A_IDENTITY` | JSON object with exactly `account: "<ACCOUNT>"`, `user: "<USER>"`                                                                                                                  |
-| `ACCEPTANCE_A_DRIVES`   | JSON array of positive numeric test-drive selectors, `<DRIVE_ALLOWLIST>`                                                                                                           |
-| `ACCEPTANCE_PROBE`      | JSON object with exactly `drive`, `prefix`, `anchor` (positive numeric references), `anchorName`, `initial` (known text, at most 4096 characters), `modified` (whole Unix seconds) |
-| `ACCEPTANCE_B_TOKEN`    | Optional `<B_TOKEN>`                                                                                                                                                               |
-| `ACCEPTANCE_B_IDENTITY` | Optional exact identity object, same shape as A                                                                                                                                    |
-| `ACCEPTANCE_B_DRIVES`   | Optional exact reachable-drive array, same shape as A                                                                                                                              |
+## Discovery and binding
 
-5. B may be provisioned later, with its own dedicated synthetic identity and
-   test-drive-only reachability. B absence yields exactly `pending setup` on all
-   B-dependent items and makes zero B-share/received-discovery calls. B presence
-   yields exactly `deferred in v1`, with only its independent identity/drive
-   boundary checked; no B-dependent probe or mutation is enabled. A always
-   enumerates its complete reachable drives, including received test drives.
+The fixed non-paginated `GET /2/drive/init?with=drives` snapshot must be terminal
+HTTP 200 with a bounded valid success envelope and unique drive IDs/roles.
+Explicit continuation and count contradictions refuse; unknown envelope/data
+keys only set `initUnknownKeys`. Projected recording Content-Length values are
+not provider framing predicates. Folder lists require explicit `has_more`,
+unseen bounded cursors, and terminal false within eight pages/400 entries.
+Both marker locations are completely scanned before uniqueness is decided.
+Every selected object is confirmed by an exact item read.
 
-## Run and boundary
+Ownership uses normalized `created_by`. A present init `data.user.id` must be
+valid and match the marker owner before any write. When absent, that owner is
+provisional. A definite successful first confined create and exact returned-ID
+read-back must bind the token to that owner: prefix creation at bootstrap,
+otherwise creation of the run's one disposable child. Reconciliation cannot
+bind identity. Missing, invalid or mismatched create ownership is a contradiction.
+No candidate route except read-only trash inspection/fallback/cross-check, and
+no anchor create or mutation, precedes binding. Root ID 1 terminates ancestry;
+its recorded self-parent is valid and is never followed.
 
-Dispatch on current canonical main, mode `qualification`. The launcher verifies
-canonical repository/event/ref, a clean selected SHA equal to freshly fetched
-canonical main, and exact readable environment policy before materializing any
-private file. Install/build run first without account secrets (`npm ci
---ignore-scripts` through Docker-only Make preparation). Runtime uses the prepared
-local image without pulls, dependency installs or shared runtime caches. The
-private mount is read-only and outside checkout/build contexts; the owner-only
-intent/ACK journal is private ephemeral state. Host finalization removes secret
-files while execution remains available. A lost runner cannot claim cleanup. Before any provider work, runtime writes a
-sanitized unsuccessful checkpoint with unresolved cleanup; final verified output
-replaces it only after local finalization. A cancelled/lost runtime therefore
-cannot leave behind a successful cleanup claim.
-
-The fixed `GET /2/drive/init?with=drives` probes account/user fields without extra
-scope and an explicit terminal-page/completeness predicate. Every page contributes
-to exact drive-set equality; duplicates, extra/missing drives, truncated pages or
-unqualified completeness block dependent access. Unavailable identity reports
-`not qualified`; available identity must match. When identity is not qualified,
-both prefix-root and anchor provider owner fields must match the protected A
-user before any write, including teardown; missing/mismatched owner gives
-read-only probes only. Setup assertions never substitute for enumeration.
-
-Only fixed public-code route candidates/predicates are executed. Unsupported
-provider response shapes and explicit unsupported routes remain `not qualified`,
-never guessed success. Anchor upload/exact content read-back and restoration are
-separate from disposable-child version, timestamp and share probes. Child
-item-to-trash disposal uses the observed route; newly qualified deletion/purge
-is never required to restore the anchor. Retained history/scoped trash is explicit.
-No whole-drive purge, fixture baseline, product/client or cold/warm run occurs.
-
-`make real-acceptance MODE=qualification` is the actual prepared-image launcher;
-`make real-acceptance-evidence` is the isolated built-ins-only publisher.
-The workflow serializes `real-acceptance-fixtures` with cancel-in-progress false.
-A replaced pending execution is cancelled/blocked, never success.
-
-## Binding bounds
-
-The serial operator owns one ledger across A, B and storage hops. It starts with
-60 seconds quiet and waits at least 1,200 ms after each attempt terminates, with
-at most 50 attempts in any rolling 60 seconds. Each attempt reserves 6,200 ms
-(1,200 spacing plus 5,000 deadline), including redirects and pre-send failures.
-Unknown/unbounded routes are refused. Whole multi-attempt actions include bounded
-reconciliation and cleanup in their reservation before dispatch.
-
-| Allocation                     | Attempts | Elapsed limit                    |
-| ------------------------------ | -------- | -------------------------------- |
-| Boundary/probes/reconciliation | 128      | 900,000 ms including quiet start |
-| Cleanup/final verification     | 48       | 600,000 ms                       |
-| Whole operator                 | 176      | 1,500,000 ms                     |
-
-Preparation has 10 minutes, runtime finalization 5 minutes, overhead 5 minutes;
-runtime job has 45 minutes and isolated evidence 5 minutes. Unused cleanup reserve
-does not enlarge probes. A 429 stops qualification without retry; cleanup first
-spends 60 quiet seconds from its reserve. A cleanup 429 is definite non-execution.
-No provider ceiling is sought; the cap does not demonstrate achieved throughput.
-
-## Failure, uncertainty and recovery
+CI creates or finds `kdrive-mcp-acceptance-probe` directly under the marker.
+The canonical file `kdrive-mcp-acceptance-anchor.txt` directly inside it contains
+exact UTF-8 bytes `kdrive-mcp-acceptance-anchor-v2\n` and whole Unix timestamp
+`1700000000`. Every target/parent and its chain through prefix and marker is
+reverified before mutation. The persistent prefix/anchor are never disposal
+or purge targets. Existing canonical state must match entirely; CI never adopts
+a changed baseline or repairs it.
 
 The probe first creates a disposable child and qualifies its timestamp setter.
-Only a qualified setter permits writing the run marker to the anchor. A
-residual live probe or unexpected anchor blocks later mutation. Every write has
-a flushed private intent before dispatch and an ACK only after
-its definite result and exact read-back. Lost creates are searched read-only by
-verified parent plus the intent's run-unique name; no uncertain write is replayed.
-Other uncertain writes are reconciled only at their exact target. Contradictions,
-unresolved state or insufficient bounds stop dependent mutations. Always-run
-cleanup uses only proven targets and reserved bounds. Unsupported removal falls
-back to verified child trashing and reports retained history/trash. Proven child
-trash disposal permits a later run within the retained-trash bound; unknown
-disposal never does. Before writing, v1 requires one explicitly complete scoped
-trash page containing at most 8 retained children. Each must have an exact
-prefix parent, matching `created_by`, a run-unique qualification name and
-`status === "trashed"`, confirmed by an exact-reference read. A ninth retained
-child or an incomplete page refuses all new writes. When purge is not qualified,
+Only a qualified setter permits writing the run marker to the anchor.
+An unavailable setter leaves the anchor probe `not run`; a missing anchor stays
+absent. A qualified setter allows bootstrap and exact canonical read-back.
+The same one disposable child is reused for timestamp, version, share and trash
+qualification. Unsupported routes remain independently `not qualified`.
+
+## Run, private state and bounds
+
+Dispatch only on canonical current main with mode `qualification`. The launcher
+verifies the clean selected SHA against freshly fetched canonical main and reads
+policy before materializing credentials. Install/build run without provider
+secrets. Make/Compose use the prepared image, with no runtime install, shared
+cache or Docker socket. Secrets are read-only outside checkout/build contexts;
+private intent/dispatch/ACK state is owner-only and flushed before dependence.
+Runtime writes an unsuccessful unresolved checkpoint before provider work.
+Always-run finalization removes local credentials/state while execution remains
+available; runner loss never proves provider cleanup.
+
+The serial ledger covers every direct call, including storage hops and cleanup:
+60-second quiet start, at least 1,200 ms after the preceding terminal attempt,
+at most 50 attempts per rolling 60 seconds. Each attempt reserves 6,200 ms,
+including its complete 5,000 ms upload/body deadline. Reserve each whole bounded
+action and cleanup before dispatch; unknown/unbounded routes refuse.
+
+| Allocation | Attempts | Elapsed limit |
+| --- | --- | --- |
+| Boundary/probes/reconciliation | 128 | 900,000 ms, including quiet start |
+| Cleanup/final verification | 48 | 600,000 ms |
+| Whole operator | 176 | 1,500,000 ms |
+
+Preparation has 10 minutes, runtime finalization 5 and overhead 5; runtime job
+has 45 minutes and isolated evidence 5. Unused cleanup reserve never enlarges
+probes. A 429 stops qualification without retry; cleanup first spends 60 quiet
+seconds from its reserve. A cleanup 429 is definite non-execution, never clean.
+Pacing never changes the product deadline or introduces product-request waits.
+
+## Disposal, capacity and owner recovery
+
+Before dependent writes, inspect the complete live prefix and scoped trash.
+Require at most 8 retained children, each with exact prefix parent, matching
+owner, run-unique qualification name and trashed status, confirmed by exact
+reference. Malformed/incomplete inspection refuses even after prefix bootstrap.
+A filtered 4xx other than 401/429 permits one bounded unfiltered fallback.
+Before every disposable create, always cross-check the unfiltered page; a
+fallback already performed supplies that cross-check. Filtered entries missing
+from it refuse; capacity is measured from the unfiltered selection. Eight
+retained children permit inspection but reserve no new child slot.
+
+After item-to-trash, a positive control must find exactly this run's child
+under the same predicates before any purge. If the filtered control misses it,
+one unfiltered control is permitted. Finding it only there proves disposal but
+makes filter semantics `not qualified` and runtime unsuccessful. An exact trash
+GET alone cannot substitute for the control. Candidate 401 on either trash list
+is `not qualified` with no fallback and no tokenLost.
+
+A run creates at most one disposable child. From empty scoped trash, fallback
+allows eight runs, retaining one child per run; the ninth refuses. At capacity,
 the owner must manually purge only the verified disposable qualification children
-in the provider interface before restarting, bringing retained trash back to at
-most 8. Do not purge the anchor or unrelated items. This manual action is outside
-the probe; v1 does not page the trash listing.
+in the provider interface, signed in as A. Identify each exact prefix parent,
+owner, run-unique name and trashed status. Preserve marker, prefix, anchor and
+unrelated items. If exact identification is unavailable, stop for owner
+reconciliation. A subsequent read-only inspection must verify capacity before
+writes resume. Manual purge cannot bypass an unqualified trash inspection.
 
-A later invocation first reads the fixed prefix, scoped trash and known anchor
-state. Residual live data, ambiguous ownership, unresolved trash or changed anchor
-state refuses mutations, without automatic repair. Do not restart an unresolved
-execution to retry its writes. Preserve the private state with the operator if
-execution is lost; obtain a separately reviewed read-only reconciliation and
-recovery procedure. This v1 does not implement that future recovery operator.
-Provider runner-loss consequences remain unresolved until explicitly reconciled.
+For interrupted bootstrap, a changed anchor, token loss, a failed positive control
+or an identity-binding contradiction, use owner recovery rather than replaying
+writes. For an identity contradiction, verify the stored token belongs to A
+and the marker was created signed in as A **before deleting** the prefix;
+replace the token or recreate the marker as needed. Then, signed in as A,
+permanently delete only the exactly identified dedicated prefix, including its
+anchor, disposable children and all its trash entries, preserving the marker
+and unrelated items. If the prefix or its trash cannot be identified exactly,
+stop for owner reconciliation. This is owner recovery, never CI deletion or
+automatic repair. With a valid replacement token when necessary, the next run
+rediscovers the marker, verifies absence of old state and re-bootstraps using
+the same boundary and binding checks. A repeat contradiction after verified
+recovery is a BR-468 measured contradiction for the next F-057 version; do not
+start another recovery cycle.
 
-The first unexpected 401 on boundary or expected access stops with:
+Lost creates receive bounded parent/name reconciliation, never another create.
+An unresolved probe create gets exactly one further bounded read-only finalizer
+pass; only a uniquely verified disposable child may then be disposed. Persistent
+bootstrap objects remain. Other uncertain writes use exact proven references.
+Unknown disposal/restore or runner loss stays unresolved.
+
+The first unexpected 401 on a repository-observed method/route stops further
+calls without retry and emits only:
 
 ```text
 ACCEPTANCE_TOKEN_INVALID_OR_ACCESS_LOST: token invalid or access lost; verify test-drive access or replace the affected account token in the protected real-acceptance environment and update its expiry setup record
 ```
 
-Exploratory candidate-route 401 responses are `not qualified` and do not stop
-known-target teardown. Deliberate denial assertions are exempt. No raw provider error is printed.
+Unobserved candidate routes, including GET versions/link and trash lists, remain
+exploratory after synthetic success: their 401 is `not qualified`, never token
+loss. Known-target teardown stays bounded; deliberate denial assertions are exempt.
 
 ## Public evidence and interpretation
 
-Only `real-acceptance-summary-<run_id>-<run_attempt>-<SHA>/summary.json` is uploaded,
-retained 30 days. The strict 64 KiB v1 schema contains version/mode, date, SHA,
-run/attempt, enum policy/failure/cleanup/local-state and fixed result keys, bounded
-per-route counts/distributions, maximum rolling request count and separate pacing
-waits. It rejects extra keys and free-form public strings. Metrics use terminal
-attempt duration after pacing, nearest-rank p50/p95/p99, arithmetic mean/min/max,
-six fixed buckets and maximum-rank `lowSample` flags; timeout samples are censored.
-No-sample distributions say `not measured`. No latency pass threshold exists.
+Only `real-acceptance-summary-<run_id>-<run_attempt>-<SHA>/summary.json` is uploaded
+for 30 days. Schema version 2 is bounded to 64 KiB with only fixed enums, numbers,
+SHA/run/attempt/date and exactly the BR-472 boolean presence fields. Its mandatory
+`identityBinding` is `init-match`, `first-create-bound`, `contradiction`,
+`unresolved` or `not-attempted`. Presence means a raw property exists, including
+null/invalid values; it never establishes qualification or publishes a provider
+value, dynamic key, identifier, URL, content or raw error. Fixed rendering shows
+presence as yes/no. Checkpoints use the same schema.
 
-The separate publisher has no account secrets or environment and no dependency
-install. Actions metadata must independently establish canonical repo, workflow,
-event/main, current run/attempt/job and head SHA; ancestry must prove the SHA
-reachable from current main. API artifact creation time must belong to exactly
-one complete runtime-job window across attempts and that attempt must be current.
-Missing, ambiguous or unreadable provenance fails publication. Artifact JSON/name
-alone never attests provenance. Downloaded artifacts are never executed.
+Metrics exclude pacing, include terminal body completion, use nearest-rank
+percentiles and six fixed buckets, mark maximum-rank estimates low sample and
+censor timeouts. No-sample routes are `not measured`; there is no latency pass
+threshold. The maximum rolling count is not achieved throughput or a #77
+product-traffic measurement. API requests use product headers and API-only bearer;
+storage has no bearer/Cookie. DELETE has no body or Content-Type.
 
-Fixed rendering writes the workflow summary and comments only on open #87. Closed
-#87 gets summary only; unreadable ticket/publish failures fail evidence completion.
-The record identifier is exactly
+The isolated built-ins-only publisher uses no account secret/environment and
+executes no artifact content. Actions metadata independently binds canonical
+repository/workflow/main-dispatch, runtime job, run/attempt and head SHA. Artifact
+creation must lie in exactly one complete runtime-job window, belonging to this
+attempt. Compare `<SHA>...main` must be `identical` or `ahead`. Missing, ambiguous
+or unreadable provenance refuses publication. Fixed rendering writes workflow
+summary and only open #87, identified by
 `87-qualification-<run_id>.<run_attempt>-real-acceptance-workflow`.
-Valid partial evidence can accompany a failed runtime; publication never changes
-that failure into success or retries provider writes. Qualified A-only assertions
-and cleanup are required for runtime success; `not qualified`, `pending setup`
-and `deferred in v1` remain explicit limitations. Curate reusable measured facts
-in a separately reviewed dated `docs/observations/kdrive-api.md` update linked to
-that evidence; no per-run output is committed. BRs/capabilities remain pending
-until acceptance on the actual main SHA is recorded in #87.
 
-## Observed response limits in phase 1
-
-The recorded init response contains `data.drives[].id` and `role`, but no
-`data.account.id`, `data.user.id`, `has_more` or `cursor`. The current boundary
-therefore refuses writes without terminal inventory proof; protected setup
-cannot replace that proof. Item ownership uses observed `created_by`, normalized
-with `String()` and compared exactly to the protected A user identifier. Disposal
-uses observed `status === "trashed"` and the former `parent_id`.
-
-The candidate link response's `data.enabled` and version-list entries' `id`
-have not been observed on those routes either. Their production checks remain
-fail-closed. Unit state-machine tests inject abstract qualification decisions for
-these unavailable contracts; the doubles do not manufacture those response
-fields. Launcher rehearsals exercise both the recorded-init refusal with the
-production checks and downstream supported/unsupported scenarios with explicit
-synthetic protocol decisions. Those decisions are no provider qualification or
-Real evidence. Timestamp setter read-back uses observed item `last_modified_at`;
-whether the candidate route can set it remains to be qualified.
+Supported A-only assertions, bound identity and verified cleanup must pass for
+runtime success. B pending setup and measured unsupported routes remain explicit.
+The sole successful dependency skip is anchor `not run` with timestamp
+`not qualified` and verified disposal/restoration. Contradictions, uncertainty,
+429, assertion failures and incomplete cleanup make runtime unsuccessful.
+Valid partial evidence remains publishable without changing runtime failure.
+Curate reusable measured facts into a reviewed observation update linked to
+#87 evidence; never add per-run files or claim full acceptance/activation.

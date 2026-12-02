@@ -103,3 +103,6 @@ development archive, not in this repository (PROJECT.md, History).
 - 2026-11-28 — `docker compose` failed with 'all predefined address pools have been fully subnetted' after many worktrees each left a `<worktree>_default` network (#74) — Check `docker network ls` and prune unused networks with the owner's go before blaming the daemon.
 - 2026-11-29 — A `codex exec` brief that only describes findings and dispositions can end with Codex reading the session-start files and changing nothing (#101) — Open every authoring brief with an explicit "TASK: edit <files> now; do not stop after reading" line.
 - 2026-11-29 — vitest's default reporter in `make check` prints only slow tests, so a passing test name may not appear in its output (#101) — For per-AC acceptance evidence, rerun the relevant files with `--reporter=verbose` and match each test name.
+
+- 2026-12-02 — zsh `noclobber` refuses `>` on existing output files — Use `>|` for existing output and check the brief and log head before running the author.
+- 2026-12-02 — `| tail` masks the left command's exit code — Use `set -o pipefail` before piping a gate or author command through `tail`.

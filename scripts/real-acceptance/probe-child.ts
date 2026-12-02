@@ -7,8 +7,7 @@ import {
   owned,
   unsupported,
   write,
-  TOKEN_FAILURE,
-  type Setup,
+  type ResolvedSetup as Setup,
   type Provider,
   type Journal,
   type Reply,
@@ -133,7 +132,6 @@ export function childProbes(
     const version = await call(setup, provider, operator, "versions", "GET", {
       id: childId,
     });
-    if (version.status === 401) throw new Error(TOKEN_FAILURE);
     if (!unsupported(version)) good(version);
     result.results.versions =
       !unsupported(version) && checks.versions(version) !== undefined
