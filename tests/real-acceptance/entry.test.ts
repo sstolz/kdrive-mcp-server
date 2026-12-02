@@ -222,7 +222,9 @@ it.each([
         return Promise.resolve([{ address: "127.0.0.1", family: 4 }]);
       },
     });
-    const mutationMethod = ["timestamp", "share"].includes(route) ? "POST" : "DELETE";
+    const mutationMethod = ["timestamp", "share"].includes(route)
+      ? "POST"
+      : "DELETE";
     const method = route === "versions" ? "GET" : mutationMethod;
     for (const id of [undefined, 0, -1, 1.5, Number.NaN]) {
       await expect(
@@ -284,80 +286,148 @@ it("TestBR461_v2_token_only_and_candidate_401", () => {
   expect(loadSetup(directory)).toEqual({ token: "private-canary" });
   // B presence never causes B credential loading. A symlink/invalid B file
   // must not be dereferenced, parsed or promoted into setup.
-  writeFileSync(join(directory, "b-token"), "private-B-canary", { mode: 0o600 });
+  writeFileSync(join(directory, "b-token"), "private-B-canary", {
+    mode: 0o600,
+  });
   expect(loadSetup(directory)).toEqual({ token: "private-canary" });
-  for (const name of ["a-identity", "a-drives", "probe", "prefix", "anchor", "initial"]) {
+  for (const name of [
+    "a-identity",
+    "a-drives",
+    "probe",
+    "prefix",
+    "anchor",
+    "initial",
+  ]) {
     const isolated = mkdtempSync(join(tmpdir(), "qualification-legacy-"));
     writeFileSync(join(isolated, "a-token"), "private-canary", { mode: 0o600 });
-    writeFileSync(join(isolated, name), "private-legacy-canary", { mode: 0o600 });
+    writeFileSync(join(isolated, name), "private-legacy-canary", {
+      mode: 0o600,
+    });
     expect(() => loadSetup(isolated), name).toThrow();
   }
 });
 
-it.each(["versions", "share", "trash-filtered", "trash-unfiltered"] as const)("TestBR461_v2_token_only_and_candidate_401", async (candidate) => {
-  const c = v2Composition();
-  let denials = 0;
-  let afterDenial = false;
-  let fallbackAfterDenial = 0;
-  c.before.push((request) => {
-    const denied = request.method === "GET" && (request.route === candidate || (candidate.startsWith("trash-") && request.route === "trash-read" && request.params.id === undefined && (candidate === "trash-filtered" ? request.params.parent !== undefined : request.params.parent === undefined)));
-    if (afterDenial && request.route === "trash-read" && request.params.id === undefined) fallbackAfterDenial++;
-    if (!denied) return undefined;
-    denials++;
-    afterDenial = true;
-    return { status: 401 };
-  });
-  const summary = await c.summary();
-  expect(denials).toBe(1);
-  expect(c.operator.tokenLost).toBe(false);
-  expect(summary.failure).not.toBe("token invalid or access lost");
-  if (candidate.startsWith("trash-")) {
-    expect(summary.success).toBe(false);
-    expect(c.writes).toEqual([]);
-    expect(fallbackAfterDenial).toBe(0);
-  } else {
-    expect(summary.results[candidate]).toBe("not qualified");
-    expect(c.writes.some((request) => request.route === "trash")).toBe(true);
-  }
-});
+it.each(["versions", "share", "trash-filtered", "trash-unfiltered"] as const)(
+  "TestBR461_v2_token_only_and_candidate_401",
+  async (candidate) => {
+    const c = v2Composition();
+    let denials = 0;
+    let afterDenial = false;
+    let fallbackAfterDenial = 0;
+    c.before.push((request) => {
+      const denied =
+        request.method === "GET" &&
+        (request.route === candidate ||
+          (candidate.startsWith("trash-") &&
+            request.route === "trash-read" &&
+            request.params.id === undefined &&
+            (candidate === "trash-filtered"
+              ? request.params.parent !== undefined
+              : request.params.parent === undefined)));
+      if (
+        afterDenial &&
+        request.route === "trash-read" &&
+        request.params.id === undefined
+      )
+        fallbackAfterDenial++;
+      if (!denied) return undefined;
+      denials++;
+      afterDenial = true;
+      return { status: 401 };
+    });
+    const summary = await c.summary();
+    expect(denials).toBe(1);
+    expect(c.operator.tokenLost).toBe(false);
+    expect(summary.failure).not.toBe("token invalid or access lost");
+    if (candidate.startsWith("trash-")) {
+      expect(summary.success).toBe(false);
+      expect(c.writes).toEqual([]);
+      expect(fallbackAfterDenial).toBe(0);
+    } else {
+      expect(summary.results[candidate]).toBe("not qualified");
+      expect(c.writes.some((request) => request.route === "trash")).toBe(true);
+    }
+  },
+);
 
-it.each(["init", "item", "trash"] as const)("TestBR461_v2_token_only_and_candidate_401", async (route) => {
-  const c = v2Composition();
-  let deniedAt = -1;
-  c.before.push((request) => {
-    if (request.route === route) { deniedAt = c.calls.length; return { status: 401 }; }
-    return undefined;
-  });
-  const summary = await c.summary();
-  expect(deniedAt).toBeGreaterThan(0);
-  expect(c.calls).toHaveLength(deniedAt);
-  expect(c.operator.tokenLost).toBe(true);
-  expect(summary.failure).toBe("token invalid or access lost");
-});
+it.each(["init", "item", "trash"] as const)(
+  "TestBR461_v2_token_only_and_candidate_401",
+  async (route) => {
+    const c = v2Composition();
+    let deniedAt = -1;
+    c.before.push((request) => {
+      if (request.route === route) {
+        deniedAt = c.calls.length;
+        return { status: 401 };
+      }
+      return undefined;
+    });
+    const summary = await c.summary();
+    expect(deniedAt).toBeGreaterThan(0);
+    expect(c.calls).toHaveLength(deniedAt);
+    expect(c.operator.tokenLost).toBe(true);
+    expect(summary.failure).toBe("token invalid or access lost");
+  },
+);
 
 it("TestBR461_v2_token_only_and_candidate_401 legacy B is never loaded", async () => {
   const c = v2Composition();
   let BRead = false;
-  Object.defineProperty(c.setup, "B", { get() { BRead = true; throw new Error("must not load legacy B"); } });
+  Object.defineProperty(c.setup, "B", {
+    get() {
+      BRead = true;
+      throw new Error("must not load legacy B");
+    },
+  });
   const summary = await c.summary();
   expect(summary.success).toBe(true);
   expect(summary.results.B).toBe("pending setup");
   expect(BRead).toBe(false);
-  expect(c.calls.every((request) => request.token === "private-canary")).toBe(true);
+  expect(c.calls.every((request) => request.token === "private-canary")).toBe(
+    true,
+  );
   const deliberate = v2Composition();
   deliberate.before.push(() => ({ status: 401 }));
-  expect(await call(deliberate.setup, deliberate.provider, deliberate.operator, "item", "GET", { drive: 101, id: 3 }, undefined, false)).toEqual({ status: 401 });
+  expect(
+    await call(
+      deliberate.setup,
+      deliberate.provider,
+      deliberate.operator,
+      "item",
+      "GET",
+      { drive: 101, id: 3 },
+      undefined,
+      false,
+    ),
+  ).toEqual({ status: 401 });
   expect(deliberate.operator.tokenLost).toBe(false);
 });
 
 it("TestBR462_v2_secret_lifetime_and_evidence_canaries", async () => {
   const c = v2Composition();
   const checkpoints: unknown[] = [];
-  c.deps.checkpoint = (summary) => { checkpoints.push(validateSummary(summary)); };
+  c.deps.checkpoint = (summary) => {
+    checkpoints.push(validateSummary(summary));
+  };
   let removed = false;
-  c.deps.remove = () => { removed = true; };
-  c.init.privateUnknown = { credential: "private-canary", cursor: "private-cursor-canary", etag: "private-etag-canary", cookie: "private-cookie-canary" };
-  c.faults.push((request, reply) => request.route === "share" ? jsonReply({ result: "success", data: { enabled: false, privateUrl: "private-url-canary" }, privateError: "private-error-canary" }) : reply);
+  c.deps.remove = () => {
+    removed = true;
+  };
+  c.init.privateUnknown = {
+    credential: "private-canary",
+    cursor: "private-cursor-canary",
+    etag: "private-etag-canary",
+    cookie: "private-cookie-canary",
+  };
+  c.faults.push((request, reply) =>
+    request.route === "share"
+      ? jsonReply({
+          result: "success",
+          data: { enabled: false, privateUrl: "private-url-canary" },
+          privateError: "private-error-canary",
+        })
+      : reply,
+  );
   const summary = await c.summary();
   expect(removed).toBe(true);
   for (const output of [...checkpoints, validateSummary(summary)]) {
@@ -373,11 +443,28 @@ it("TestBR462_v2_secret_lifetime_and_evidence_canaries", async () => {
   expect(readdirSync(directory)).toEqual(["a-token"]);
 });
 
-it.each(["versions", "share"] as const)("TestBR461_v2_token_only_and_candidate_401", async (route) => {
-  const c = v2Composition();
-  expect((await c.run()).success).toBe(true);
-  expect(await call(c.setup, c.provider, c.operator, route, "GET", { drive: 101, id: 20 })).toMatchObject({ status: 200 });
-  c.before.push((request) => request.route === route && request.method === "GET" ? { status: 401 } : undefined);
-  expect(await call(c.setup, c.provider, c.operator, route, "GET", { drive: 101, id: 20 })).toEqual({ status: 401 });
-  expect(c.operator.tokenLost).toBe(false);
-});
+it.each(["versions", "share"] as const)(
+  "TestBR461_v2_token_only_and_candidate_401",
+  async (route) => {
+    const c = v2Composition();
+    expect((await c.run()).success).toBe(true);
+    expect(
+      await call(c.setup, c.provider, c.operator, route, "GET", {
+        drive: 101,
+        id: 20,
+      }),
+    ).toMatchObject({ status: 200 });
+    c.before.push((request) =>
+      request.route === route && request.method === "GET"
+        ? { status: 401 }
+        : undefined,
+    );
+    expect(
+      await call(c.setup, c.provider, c.operator, route, "GET", {
+        drive: 101,
+        id: 20,
+      }),
+    ).toEqual({ status: 401 });
+    expect(c.operator.tokenLost).toBe(false);
+  },
+);

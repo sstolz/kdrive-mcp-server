@@ -8,7 +8,6 @@ import {
 import type { Alias, Method } from "../../scripts/real-acceptance/operator.ts";
 import type { Params, Provider } from "../../scripts/real-acceptance/probe.ts";
 
-
 function fileRoute(segments: string[], method: Method, params: Params): Alias {
   const last = segments.at(-1);
   if (last === "directory") {
@@ -55,7 +54,8 @@ function decodeRoute(request: Seen, params: Params, anchorName: string): Alias {
   }
   if (segments[4] === "trash") {
     if (segments.length === 5) {
-      if (request.query.has("directory_id")) params.parent = Number(request.query.get("directory_id"));
+      if (request.query.has("directory_id"))
+        params.parent = Number(request.query.get("directory_id"));
       return "trash-read";
     }
     params.id = Number(last);
@@ -84,9 +84,11 @@ function verifyCredentials(request: Seen) {
   }
 }
 /** The external wire double, used by the actual launcher rehearsal. */
-export async function wireComposition(
-  components: { provider: Provider; setup: { token: string; anchorName?: string }; items?: Map<number, Record<string, unknown>> },
-) {
+export async function wireComposition(components: {
+  provider: Provider;
+  setup: { token: string; anchorName?: string };
+  items?: Map<number, Record<string, unknown>>;
+}) {
   const upstream = await startUpstream(async (request: Seen) => {
     try {
       if (request.host === STORAGE_HOST) {
@@ -113,11 +115,26 @@ export async function wireComposition(
         };
       }
       const params: Params = { drive: 101 };
-      const route = decodeRoute(request, params, components.setup.anchorName ?? "kdrive-mcp-acceptance-anchor.txt");
+      const route = decodeRoute(
+        request,
+        params,
+        components.setup.anchorName ?? "kdrive-mcp-acceptance-anchor.txt",
+      );
       const body = await requestBody(request, route);
-      if (route === "directory" && body && typeof body === "object" && "name" in body) params.name = String(body.name);
+      if (
+        route === "directory" &&
+        body &&
+        typeof body === "object" &&
+        "name" in body
+      )
+        params.name = String(body.name);
       if ((route === "upload" || route === "create") && components.items) {
-        const existing = [...components.items.values()].find((item) => item.parent_id === params.parent && item.name === params.name && item.status === "ok");
+        const existing = [...components.items.values()].find(
+          (item) =>
+            item.parent_id === params.parent &&
+            item.name === params.name &&
+            item.status === "ok",
+        );
         if (existing) params.id = Number(existing.id);
         else delete params.id;
       }

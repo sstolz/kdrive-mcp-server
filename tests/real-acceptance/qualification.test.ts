@@ -44,7 +44,10 @@ it("TestBR464_A_only_route_qualification", async () => {
 it("TestBR465 single discovered drive replaces protected allowlist equality", async () => {
   const c = v2Composition();
   expect(Object.keys(c.setup)).not.toContain("drives");
-  expect(await c.summary()).toMatchObject({ success: true, results: { inventory: "qualified", identity: "qualified" } });
+  expect(await c.summary()).toMatchObject({
+    success: true,
+    results: { inventory: "qualified", identity: "qualified" },
+  });
 });
 
 const qualifiedResults = {
@@ -335,7 +338,9 @@ it("BR-466 unsupported setter double rejects both child and anchor ids", async (
 
 it("TestBR465 recorded init is a snapshot and refuses its multiple-drive boundary", async () => {
   const c = v2Composition();
-  c.faults.push((request) => request.route === "init" ? jsonReply(recordedInit()) : undefined);
+  c.faults.push((request) =>
+    request.route === "init" ? jsonReply(recordedInit()) : undefined,
+  );
   expect(await c.run()).toMatchObject({ success: false });
   expect(c.calls.map((request) => request.route)).toEqual(["init"]);
   expect(c.writes).toEqual([]);
@@ -349,7 +354,14 @@ it("TestBR464 unobserved candidate bodies cannot qualify production checks", () 
 });
 
 // v2 exercises production discovery, never the injected v1 boundary decisions.
-import { v2Composition, recordedInit, jsonReply, anchorName, canonical, canonicalTime } from "./v2-double.ts";
+import {
+  v2Composition,
+  recordedInit,
+  jsonReply,
+  anchorName,
+  canonical,
+  canonicalTime,
+} from "./v2-double.ts";
 import { productionProvider } from "../../scripts/real-acceptance/provider.ts";
 import { startUpstream, transport } from "../helpers/kdrive.ts";
 
@@ -358,117 +370,373 @@ it("TestBR465_v2_snapshot_marker_and_identity", async () => {
   const serialized = JSON.stringify(raw);
   const upstream = await startUpstream(() => ({
     body: serialized,
-    headers: { "content-type": "application/json", "content-length": String(Buffer.byteLength(serialized)) },
+    headers: {
+      "content-type": "application/json",
+      "content-length": String(Buffer.byteLength(serialized)),
+    },
   }));
   try {
     const provider = await productionProvider(transport(upstream));
-    const reply = await provider.request("init", "GET", { drive: 101 }, undefined, new AbortController().signal, "private-canary");
+    const reply = await provider.request(
+      "init",
+      "GET",
+      { drive: 101 },
+      undefined,
+      new AbortController().signal,
+      "private-canary",
+    );
     expect(reply.data).toEqual(raw.data);
     const c = v2Composition();
-    c.faults.push((call) => call.route === "init" ? reply : undefined);
+    c.faults.push((call) => (call.route === "init" ? reply : undefined));
     const result = await c.run();
     expect(result.success).toBe(false); // Snapshot is complete, but has four drives.
     expect(c.calls.map((call) => call.route)).toEqual(["init"]);
     expect(c.writes).toEqual([]);
-  } finally { await upstream.close(); }
+  } finally {
+    await upstream.close();
+  }
 });
 
 it.each([
-  { privateMarker: false }, { privateMarker: true },
-  { initUser: 9 }, { initUser: "9" }, { bootstrap: true },
+  { privateMarker: false },
+  { privateMarker: true },
+  { initUser: 9 },
+  { initUser: "9" },
+  { bootstrap: true },
 ])("TestBR465_v2_snapshot_marker_and_identity", async (options) => {
   const c = v2Composition(options);
   const result = await c.summary();
-  expect(result).toMatchObject({ success: true, identityBinding: "initUser" in options ? "init-match" : "first-create-bound", results: { inventory: "qualified", identity: "qualified", B: "pending setup" } });
+  expect(result).toMatchObject({
+    success: true,
+    identityBinding:
+      "initUser" in options ? "init-match" : "first-create-bound",
+    results: {
+      inventory: "qualified",
+      identity: "qualified",
+      B: "pending setup",
+    },
+  });
   expect(c.calls.filter((call) => call.route === "init")).toHaveLength(1);
-  expect(c.calls.find((call) => call.route === "init")?.params.cursor).toBeUndefined();
+  expect(
+    c.calls.find((call) => call.route === "init")?.params.cursor,
+  ).toBeUndefined();
   expect(result.fieldPresence.initUserId).toBe("initUser" in options);
-  expect(c.calls.some((call) => call.route === "children" && call.params.id === 1)).toBe(true);
+  expect(
+    c.calls.some((call) => call.route === "children" && call.params.id === 1),
+  ).toBe(true);
   if (options.privateMarker) {
-    const exact = c.calls.findIndex((call) => call.route === "item" && call.params.id === 2);
-    const listing = c.calls.findIndex((call) => call.route === "children" && call.params.id === 2);
+    const exact = c.calls.findIndex(
+      (call) => call.route === "item" && call.params.id === 2,
+    );
+    const listing = c.calls.findIndex(
+      (call) => call.route === "children" && call.params.id === 2,
+    );
     expect(exact).toBeGreaterThan(-1);
     expect(listing).toBeGreaterThan(exact);
   }
   expect(c.items.get(1)?.parent_id).toBe(1);
-  expect(c.calls.filter((call) => call.route === "item" && call.params.id === 1).length).toBeLessThan(12);
+  expect(
+    c.calls.filter((call) => call.route === "item" && call.params.id === 1)
+      .length,
+  ).toBeLessThan(12);
 });
 
-const unsafeSnapshots: { label: string; mutate(c: ReturnType<typeof v2Composition>): void }[] = [
-  { label: "zero drives", mutate: (c) => { (c.init.data as Record<string, unknown>).drives = []; } },
-  { label: "multiple drives", mutate: (c) => { c.init.data = recordedInit().data; } },
+const unsafeSnapshots: {
+  label: string;
+  mutate(c: ReturnType<typeof v2Composition>): void;
+}[] = [
+  {
+    label: "zero drives",
+    mutate: (c) => {
+      (c.init.data as Record<string, unknown>).drives = [];
+    },
+  },
+  {
+    label: "multiple drives",
+    mutate: (c) => {
+      c.init.data = recordedInit().data;
+    },
+  },
   ...[
-    [{ id: 101, role: "admin" }, { id: 101, role: "admin" }],
-    [{ id: 0, role: "admin" }], [{ id: 1.5, role: "admin" }], [{ id: 101, role: "" }],
-    [{ id: 101 }], Array.from({ length: 33 }, (_, i) => ({ id: i + 1, role: "admin" })),
-  ].map((drives, i) => ({ label: `invalid drives ${i}`, mutate(c: ReturnType<typeof v2Composition>) { (c.init.data as Record<string, unknown>).drives = drives; } })),
-  ...["cursor", "next", "next_cursor", "next_page", "has_more", "truncated", "incomplete", "total", "total_count"].flatMap((key) =>
-    [false, true].map((nested) => ({ label: `${nested ? "data" : "envelope"} ${key}`, mutate(c: ReturnType<typeof v2Composition>) { const target = nested ? c.init.data as Record<string, unknown> : c.init; target[key] = ["has_more", "truncated", "incomplete"].includes(key) ? true : key.startsWith("total") ? 2 : "private-cursor-canary"; } }))),
-  { label: "missing marker", mutate: (c) => { c.items.delete(3); } },
-  { label: "marker file", mutate: (c) => { c.items.get(3)!.type = "file"; } },
-  { label: "dead marker", mutate: (c) => { c.items.get(3)!.status = "trashed"; } },
-  { label: "foreign drive", mutate: (c) => { c.items.get(3)!.drive_id = 102; } },
-  { label: "both locations", mutate: (c) => { c.items.set(2, { ...c.items.get(3)!, id: 2, parent_id: 1, name: "Private" }); c.items.set(4, { ...c.items.get(3)!, id: 4, parent_id: 2 }); } },
-  { label: "duplicate Private", mutate: (c) => { for (const id of [2, 4]) c.items.set(id, { ...c.items.get(3)!, id, name: "Private" }); } },
-  { label: "Private file", mutate: (c) => { c.items.set(2, { ...c.items.get(3)!, id: 2, name: "Private", type: "file" }); } },
-  { label: "Private exact mismatch", mutate: (c) => { c.items.set(2, { ...c.items.get(3)!, id: 2, name: "Private" }); c.faults.push((call, reply) => call.route === "item" && call.params.id === 2 ? { ...reply, data: { ...(reply.data as object), parent_id: 99 } } : undefined); } },
-  ...[undefined, null, {}, "", 0, -1].map((owner, index) => ({ label: `invalid marker owner ${index}`, mutate(c: ReturnType<typeof v2Composition>) { c.items.get(3)!.created_by = owner; } })),
-  ...[null, {}, "", 0, -1, "other"].map((id, index) => ({ label: `invalid init identity ${index}`, mutate(c: ReturnType<typeof v2Composition>) { (c.init.data as Record<string, unknown>).user = { id }; } })),
+    [
+      { id: 101, role: "admin" },
+      { id: 101, role: "admin" },
+    ],
+    [{ id: 0, role: "admin" }],
+    [{ id: 1.5, role: "admin" }],
+    [{ id: 101, role: "" }],
+    [{ id: 101 }],
+    Array.from({ length: 33 }, (_, i) => ({ id: i + 1, role: "admin" })),
+  ].map((drives, i) => ({
+    label: `invalid drives ${i}`,
+    mutate(c: ReturnType<typeof v2Composition>) {
+      (c.init.data as Record<string, unknown>).drives = drives;
+    },
+  })),
+  ...[
+    "cursor",
+    "next",
+    "next_cursor",
+    "next_page",
+    "has_more",
+    "truncated",
+    "incomplete",
+    "total",
+    "total_count",
+  ].flatMap((key) =>
+    [false, true].map((nested) => ({
+      label: `${nested ? "data" : "envelope"} ${key}`,
+      mutate(c: ReturnType<typeof v2Composition>) {
+        const target = nested
+          ? (c.init.data as Record<string, unknown>)
+          : c.init;
+        target[key] = ["has_more", "truncated", "incomplete"].includes(key)
+          ? true
+          : key.startsWith("total")
+            ? 2
+            : "private-cursor-canary";
+      },
+    })),
+  ),
+  {
+    label: "missing marker",
+    mutate: (c) => {
+      c.items.delete(3);
+    },
+  },
+  {
+    label: "marker file",
+    mutate: (c) => {
+      c.items.get(3)!.type = "file";
+    },
+  },
+  {
+    label: "dead marker",
+    mutate: (c) => {
+      c.items.get(3)!.status = "trashed";
+    },
+  },
+  {
+    label: "foreign drive",
+    mutate: (c) => {
+      c.items.get(3)!.drive_id = 102;
+    },
+  },
+  {
+    label: "both locations",
+    mutate: (c) => {
+      c.items.set(2, {
+        ...c.items.get(3)!,
+        id: 2,
+        parent_id: 1,
+        name: "Private",
+      });
+      c.items.set(4, { ...c.items.get(3)!, id: 4, parent_id: 2 });
+    },
+  },
+  {
+    label: "duplicate Private",
+    mutate: (c) => {
+      for (const id of [2, 4])
+        c.items.set(id, { ...c.items.get(3)!, id, name: "Private" });
+    },
+  },
+  {
+    label: "Private file",
+    mutate: (c) => {
+      c.items.set(2, {
+        ...c.items.get(3)!,
+        id: 2,
+        name: "Private",
+        type: "file",
+      });
+    },
+  },
+  {
+    label: "Private exact mismatch",
+    mutate: (c) => {
+      c.items.set(2, { ...c.items.get(3)!, id: 2, name: "Private" });
+      c.faults.push((call, reply) =>
+        call.route === "item" && call.params.id === 2
+          ? { ...reply, data: { ...(reply.data as object), parent_id: 99 } }
+          : undefined,
+      );
+    },
+  },
+  ...[undefined, null, {}, "", 0, -1].map((owner, index) => ({
+    label: `invalid marker owner ${index}`,
+    mutate(c: ReturnType<typeof v2Composition>) {
+      c.items.get(3)!.created_by = owner;
+    },
+  })),
+  ...[null, {}, "", 0, -1, "other"].map((id, index) => ({
+    label: `invalid init identity ${index}`,
+    mutate(c: ReturnType<typeof v2Composition>) {
+      (c.init.data as Record<string, unknown>).user = { id };
+    },
+  })),
 ];
-it.each(unsafeSnapshots)("TestBR465_v2_snapshot_marker_and_identity", async (snapshot) => {
-  const { label } = snapshot;
-  const c = v2Composition({ bootstrap: true });
-  snapshot.mutate(c);
-  const result = await c.run();
-  expect(result.success, label).toBe(false);
-  expect(c.writes, label).toEqual([]); // Includes bootstrap and finalization.
-  expect(c.calls.some((call) => call.route === "download"), label).toBe(false);
-});
+it.each(unsafeSnapshots)(
+  "TestBR465_v2_snapshot_marker_and_identity",
+  async (snapshot) => {
+    const { label } = snapshot;
+    const c = v2Composition({ bootstrap: true });
+    snapshot.mutate(c);
+    const result = await c.run();
+    expect(result.success, label).toBe(false);
+    expect(c.writes, label).toEqual([]); // Includes bootstrap and finalization.
+    expect(
+      c.calls.some((call) => call.route === "download"),
+      label,
+    ).toBe(false);
+  },
+);
 
-it.each(["later", "missing-terminal", "repeated", "overflow", "pages"])("TestBR465_v2_snapshot_marker_and_identity", async (variant) => {
-  const c = v2Composition();
-  c.pages.set("1:", { result: "success", data: [], has_more: true, cursor: "page-2" });
-  c.pages.set("1:page-2", { result: "success", data: [c.items.get(3)], has_more: false });
-  if (variant === "missing-terminal") c.pages.get("1:page-2")!.has_more = undefined;
-  if (variant === "repeated") Object.assign(c.pages.get("1:page-2")!, { has_more: true, cursor: "page-2" });
-  if (variant === "overflow") c.pages.get("1:page-2")!.data = Array.from({ length: 1000 }, (_, i) => ({ ...c.items.get(3), id: i + 100 }));
-  if (variant === "pages") for (let i = 2; i < 20; i++) c.pages.set(`1:page-${i}`, { result: "success", data: [], has_more: true, cursor: `page-${i + 1}` });
-  const result = await c.run();
-  expect(result.success).toBe(variant === "later");
-  if (variant !== "later") expect(c.writes).toEqual([]);
-});
+it.each(["later", "missing-terminal", "repeated", "overflow", "pages"])(
+  "TestBR465_v2_snapshot_marker_and_identity",
+  async (variant) => {
+    const c = v2Composition();
+    c.pages.set("1:", {
+      result: "success",
+      data: [],
+      has_more: true,
+      cursor: "page-2",
+    });
+    c.pages.set("1:page-2", {
+      result: "success",
+      data: [c.items.get(3)],
+      has_more: false,
+    });
+    if (variant === "missing-terminal")
+      c.pages.get("1:page-2")!.has_more = undefined;
+    if (variant === "repeated")
+      Object.assign(c.pages.get("1:page-2")!, {
+        has_more: true,
+        cursor: "page-2",
+      });
+    if (variant === "overflow")
+      c.pages.get("1:page-2")!.data = Array.from({ length: 1000 }, (_, i) => ({
+        ...c.items.get(3),
+        id: i + 100,
+      }));
+    if (variant === "pages")
+      for (let i = 2; i < 20; i++)
+        c.pages.set(`1:page-${i}`, {
+          result: "success",
+          data: [],
+          has_more: true,
+          cursor: `page-${i + 1}`,
+        });
+    const result = await c.run();
+    expect(result.success).toBe(variant === "later");
+    if (variant !== "later") expect(c.writes).toEqual([]);
+  },
+);
 
-it.each(["supported", "bootstrap", "setter", "versions", "share", "trash-purge"])("TestBR464_v2_A_only_route_qualification", async (variant) => {
+it.each([
+  "supported",
+  "bootstrap",
+  "setter",
+  "versions",
+  "share",
+  "trash-purge",
+])("TestBR464_v2_A_only_route_qualification", async (variant) => {
   const c = v2Composition({ bootstrap: variant === "bootstrap" });
-  c.before.push((call) => call.route === variant || (variant === "setter" && call.route === "timestamp") ? { status: 405 } : undefined);
+  c.before.push((call) =>
+    call.route === variant ||
+    (variant === "setter" && call.route === "timestamp")
+      ? { status: 405 }
+      : undefined,
+  );
   const result = await c.run();
   expect(result.success).toBe(true);
   expect(result.results.B).toBe("pending setup");
-  expect(result.results.anchor).toBe(variant === "setter" ? "not run" : "qualified");
-  if (!["supported", "bootstrap"].includes(variant)) expect(result.results[variant === "setter" ? "timestamp" : variant === "trash-purge" ? "trashPurge" : variant]).toBe("not qualified");
-  const creates = c.writes.filter((call) => call.route === "create" && call.params.name !== anchorName);
+  expect(result.results.anchor).toBe(
+    variant === "setter" ? "not run" : "qualified",
+  );
+  if (!["supported", "bootstrap"].includes(variant))
+    expect(
+      result.results[
+        variant === "setter"
+          ? "timestamp"
+          : variant === "trash-purge"
+            ? "trashPurge"
+            : variant
+      ],
+    ).toBe("not qualified");
+  const creates = c.writes.filter(
+    (call) => call.route === "create" && call.params.name !== anchorName,
+  );
   expect(creates).toHaveLength(1);
-  const child = c.journal.entries.find((entry) => entry.route === "timestamp")?.params.id;
+  const child = c.journal.entries.find((entry) => entry.route === "timestamp")
+    ?.params.id;
   expect(child).toBeDefined();
-  for (const call of c.writes.filter((entry) => ["share", "share-delete", "version-delete", "trash", "trash-purge"].includes(entry.route))) expect(call.params.id).toBe(child);
-  expect(c.writes.filter((call) => call.route !== "directory" && (call.params.id === 3 || call.params.id === 10))).toEqual([]);
-  if (variant === "setter") expect(c.writes.filter((call) => call.params.id === 11)).toEqual([]);
+  for (const call of c.writes.filter((entry) =>
+    [
+      "share",
+      "share-delete",
+      "version-delete",
+      "trash",
+      "trash-purge",
+    ].includes(entry.route),
+  ))
+    expect(call.params.id).toBe(child);
+  expect(
+    c.writes.filter(
+      (call) =>
+        call.route !== "directory" &&
+        (call.params.id === 3 || call.params.id === 10),
+    ),
+  ).toEqual([]);
+  if (variant === "setter")
+    expect(c.writes.filter((call) => call.params.id === 11)).toEqual([]);
 });
 
 it("TestBR473_product_headers_and_bodyless_delete", async () => {
-  const seen: { method: string; path: string; headers: Record<string, unknown>; body: string }[] = [];
+  const seen: {
+    method: string;
+    path: string;
+    headers: Record<string, unknown>;
+    body: string;
+  }[] = [];
   const upstream = await startUpstream(async (request) => {
     const chunks: Buffer[] = [];
-    if (request.raw) for await (const chunk of request.raw.req) chunks.push(Buffer.from(chunk as Uint8Array));
-    seen.push({ method: request.method, path: request.path, headers: request.headers, body: Buffer.concat(chunks).toString() });
+    if (request.raw)
+      for await (const chunk of request.raw.req)
+        chunks.push(Buffer.from(chunk as Uint8Array));
+    seen.push({
+      method: request.method,
+      path: request.path,
+      headers: request.headers,
+      body: Buffer.concat(chunks).toString(),
+    });
     return { json: { result: "success", data: { id: 20 } } };
   });
   try {
     const provider = await productionProvider(transport(upstream));
-    for (const route of ["trash", "share-delete", "version-delete", "trash-purge"] as const) {
-      await provider.request(route, "DELETE", { drive: 101, id: 20, version: 1 }, undefined, new AbortController().signal, "private-canary");
+    for (const route of [
+      "trash",
+      "share-delete",
+      "version-delete",
+      "trash-purge",
+    ] as const) {
+      await provider.request(
+        route,
+        "DELETE",
+        { drive: 101, id: 20, version: 1 },
+        undefined,
+        new AbortController().signal,
+        "private-canary",
+      );
     }
-    await provider.request("item", "GET", { drive: 101, id: 20 }, undefined, new AbortController().signal, "private-canary");
+    await provider.request(
+      "item",
+      "GET",
+      { drive: 101, id: 20 },
+      undefined,
+      new AbortController().signal,
+      "private-canary",
+    );
     expect(seen.map(({ method, path }) => `${method} ${path}`)).toEqual([
       "DELETE /2/drive/101/files/20",
       "DELETE /2/drive/101/files/20/link",
@@ -479,7 +747,9 @@ it("TestBR473_product_headers_and_bodyless_delete", async () => {
     for (const request of seen) {
       expect(request.headers.authorization).toBe("Bearer private-canary");
       expect(request.headers.cookie).toBeUndefined();
-      expect(request.headers["user-agent"]).toBe(`kdrive-mcp-server/${(JSON.parse(readFileSync("package.json", "utf8")) as { version: string }).version}`);
+      expect(request.headers["user-agent"]).toBe(
+        `kdrive-mcp-server/${(JSON.parse(readFileSync("package.json", "utf8")) as { version: string }).version}`,
+      );
       expect(request.headers["accept-encoding"]).toBe("identity");
       expect(request.headers.accept).toBe("application/json");
       if (request.method === "DELETE") {
@@ -487,59 +757,140 @@ it("TestBR473_product_headers_and_bodyless_delete", async () => {
         expect(request.headers["content-type"]).toBeUndefined();
       }
     }
-  } finally { await upstream.close(); }
+  } finally {
+    await upstream.close();
+  }
 });
 
 it.each([
-  { route: "timestamp", method: "DELETE" }, { route: "share", method: "DELETE" },
-  { route: "share-delete", method: "POST" }, { route: "version-delete", method: "POST" },
-  { route: "trash", method: "POST" }, { route: "trash-purge", method: "POST" },
-  { route: "create", method: "DELETE" }, { route: "upload", method: "DELETE" },
+  { route: "timestamp", method: "DELETE" },
+  { route: "share", method: "DELETE" },
+  { route: "share-delete", method: "POST" },
+  { route: "version-delete", method: "POST" },
+  { route: "trash", method: "POST" },
+  { route: "trash-purge", method: "POST" },
+  { route: "create", method: "DELETE" },
+  { route: "upload", method: "DELETE" },
   { route: "directory", method: "DELETE" },
-] as const)("TestBR464_v2_A_only_route_qualification", async ({ route, method }) => {
-  let requests = 0;
-  const provider = await productionProvider({ lookup: () => { requests++; throw new Error("must refuse before network"); } });
-  await expect(provider.request(route, method, { drive: 101, id: 20, parent: 10, name: "qualification-child", version: 1 }, undefined, new AbortController().signal, "private-canary")).rejects.toThrow();
-  expect(requests).toBe(0);
-});
+] as const)(
+  "TestBR464_v2_A_only_route_qualification",
+  async ({ route, method }) => {
+    let requests = 0;
+    const provider = await productionProvider({
+      lookup: () => {
+        requests++;
+        throw new Error("must refuse before network");
+      },
+    });
+    await expect(
+      provider.request(
+        route,
+        method,
+        {
+          drive: 101,
+          id: 20,
+          parent: 10,
+          name: "qualification-child",
+          version: 1,
+        },
+        undefined,
+        new AbortController().signal,
+        "private-canary",
+      ),
+    ).rejects.toThrow();
+    expect(requests).toBe(0);
+  },
+);
 
 import { write } from "../../scripts/real-acceptance/probe-protocol.ts";
 it.each([
-  ...["trash-purge", "version-delete", "trash"].flatMap((route) => [1, 3, 10, 11, 99].map((id) => ({ route, id }))),
-  { route: "timestamp", id: 3 }, { route: "upload", id: 99 },
-  { route: "share", id: 11 }, { route: "share-delete", id: 11 },
+  ...["trash-purge", "version-delete", "trash"].flatMap((route) =>
+    [1, 3, 10, 11, 99].map((id) => ({ route, id })),
+  ),
+  { route: "timestamp", id: 3 },
+  { route: "upload", id: 99 },
+  { route: "share", id: 11 },
+  { route: "share-delete", id: 11 },
 ])("TestBR464_v2_A_only_route_qualification", async ({ route, id }) => {
   const c = v2Composition();
   // Private discovered state, never caller-provided setup files. Supply valid
   // ancestors so a refusal cannot pass merely because discovery is missing.
-  Object.assign(c.setup, { drive: 101, drives: [101], identity: { user: "9", account: "8" }, prefix: 10, anchor: 11, anchorName, initial: canonical, modified: canonicalTime });
+  Object.assign(c.setup, {
+    drive: 101,
+    drives: [101],
+    identity: { user: "9", account: "8" },
+    prefix: 10,
+    anchor: 11,
+    anchorName,
+    initial: canonical,
+    modified: canonicalTime,
+  });
   c.items.set(99, { ...c.items.get(11)!, id: 99, name: "prior-run-child" });
   const before = c.writes.length;
-  await expect(write(c.setup, c.provider, c.operator, c.journal, route as Parameters<typeof write>[4], { drive: 101, id, parent: 10, version: 1, name: anchorName }, "private-value-canary", () => Promise.resolve())).rejects.toThrow();
+  await expect(
+    write(
+      c.setup,
+      c.provider,
+      c.operator,
+      c.journal,
+      route as Parameters<typeof write>[4],
+      { drive: 101, id, parent: 10, version: 1, name: anchorName },
+      "private-value-canary",
+      () => Promise.resolve(),
+    ),
+  ).rejects.toThrow();
   expect(c.writes.slice(before)).toEqual([]);
 });
 
-it.each([null, "", false])("TestBR465_v2_snapshot_marker_and_identity", async (empty) => {
-  const c = v2Composition();
-  for (const target of [c.init, c.init.data as Record<string, unknown>]) {
-    for (const key of ["cursor", "next", "next_cursor", "next_page"]) target[key] = empty === false ? null : empty;
-    for (const key of ["has_more", "truncated", "incomplete"]) target[key] = false;
-    for (const key of ["total", "total_count"]) target[key] = 1;
-  }
-  c.init.privateUnknown = null;
-  const summary = await c.summary();
-  expect(summary.success).toBe(true);
-  expect(summary.fieldPresence.initUnknownKeys).toBe(true);
-});
+it.each([null, "", false])(
+  "TestBR465_v2_snapshot_marker_and_identity",
+  async (empty) => {
+    const c = v2Composition();
+    for (const target of [c.init, c.init.data as Record<string, unknown>]) {
+      for (const key of ["cursor", "next", "next_cursor", "next_page"])
+        target[key] = empty === false ? null : empty;
+      for (const key of ["has_more", "truncated", "incomplete"])
+        target[key] = false;
+      for (const key of ["total", "total_count"]) target[key] = 1;
+    }
+    c.init.privateUnknown = null;
+    const summary = await c.summary();
+    expect(summary.success).toBe(true);
+    expect(summary.fieldPresence.initUnknownKeys).toBe(true);
+  },
+);
 
-it.each(["invalid-json", "envelope", "oversized"])("TestBR465_v2_snapshot_marker_and_identity", async (variant) => {
-  const body = variant === "invalid-json" ? "{" : variant === "envelope" ? JSON.stringify({ result: "failed", data: { drives: [{ id: 101, role: "admin" }] } }) : JSON.stringify({ result: "success", data: { drives: [{ id: 101, role: "admin" }] }, unknown: "x".repeat(4_194_305) });
-  const upstream = await startUpstream(() => ({ body, headers: { "content-type": "application/json", "content-length": String(Buffer.byteLength(body)) } }));
-  try {
-    const provider = await productionProvider(transport(upstream));
-    const c = v2Composition({ bootstrap: true });
-    const result = await qualify(c.setup, provider, c.operator, c.journal);
-    expect(result.success).toBe(false);
-    expect(upstream.seen.map((request) => request.method)).toEqual(["GET"]);
-  } finally { await upstream.close(); }
-});
+it.each(["invalid-json", "envelope", "oversized"])(
+  "TestBR465_v2_snapshot_marker_and_identity",
+  async (variant) => {
+    const body =
+      variant === "invalid-json"
+        ? "{"
+        : variant === "envelope"
+          ? JSON.stringify({
+              result: "failed",
+              data: { drives: [{ id: 101, role: "admin" }] },
+            })
+          : JSON.stringify({
+              result: "success",
+              data: { drives: [{ id: 101, role: "admin" }] },
+              unknown: "x".repeat(4_194_305),
+            });
+    const upstream = await startUpstream(() => ({
+      body,
+      headers: {
+        "content-type": "application/json",
+        "content-length": String(Buffer.byteLength(body)),
+      },
+    }));
+    try {
+      const provider = await productionProvider(transport(upstream));
+      const c = v2Composition({ bootstrap: true });
+      const result = await qualify(c.setup, provider, c.operator, c.journal);
+      expect(result.success).toBe(false);
+      expect(upstream.seen.map((request) => request.method)).toEqual(["GET"]);
+    } finally {
+      await upstream.close();
+    }
+  },
+);

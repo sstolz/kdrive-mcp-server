@@ -161,9 +161,14 @@ function validateSuccess(
       results.inventory !== "qualified" ||
       Object.keys(results).length !== 10 ||
       results.identity !== "qualified" ||
-      !["init-match", "first-create-bound"].includes(String(summary.identityBinding)) ||
-      Object.entries(results).some(([key, value]) =>
-        value === "failed" || (value === "not run" && !(key === "anchor" && results.timestamp === "not qualified")),
+      !["init-match", "first-create-bound"].includes(
+        String(summary.identityBinding),
+      ) ||
+      Object.entries(results).some(
+        ([key, value]) =>
+          value === "failed" ||
+          (value === "not run" &&
+            !(key === "anchor" && results.timestamp === "not qualified")),
       )
     )
       throw new Error("status contradiction");
@@ -193,10 +198,17 @@ export function validateSummary(input: unknown): Summary {
     "localState",
   ]);
   one(summary.version, [2]);
-  one(summary.identityBinding, ["init-match", "first-create-bound", "contradiction", "unresolved", "not-attempted"]);
+  one(summary.identityBinding, [
+    "init-match",
+    "first-create-bound",
+    "contradiction",
+    "unresolved",
+    "not-attempted",
+  ]);
   const presence = object(summary.fieldPresence);
   keys(presence, [...PRESENCE_FIELDS]);
-  if (Object.keys(presence).length !== PRESENCE_FIELDS.length) throw new Error("presence keys");
+  if (Object.keys(presence).length !== PRESENCE_FIELDS.length)
+    throw new Error("presence keys");
   for (const field of PRESENCE_FIELDS) one(presence[field], [true, false]);
   one(summary.mode, ["qualification"]);
   one(summary.success, [true, false]);

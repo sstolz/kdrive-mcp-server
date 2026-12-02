@@ -3,9 +3,20 @@ import { array, object } from "./admission.ts";
 import { Presence } from "./presence.ts";
 import { type Operator, type Alias, type Method } from "./operator.ts";
 import {
-  call, good, numeric, unsupported, providerChecks,
-  type Setup, type ResolvedSetup, type Provider, type Params, type Reply,
-  type Journal, type Intent, type ProbeResult, type IdentityBinding,
+  call,
+  good,
+  numeric,
+  unsupported,
+  providerChecks,
+  type Setup,
+  type ResolvedSetup,
+  type Provider,
+  type Params,
+  type Reply,
+  type Journal,
+  type Intent,
+  type ProbeResult,
+  type IdentityBinding,
 } from "./probe-protocol.ts";
 const MARKER = "kdrive-mcp-acceptance-marker";
 const PREFIX = "kdrive-mcp-acceptance-probe";
@@ -14,66 +25,180 @@ const CONTENT = "kdrive-mcp-acceptance-anchor-v2\n";
 const MODIFIED = 1700000000;
 const runName = () => `qualification-${randomBytes(16).toString("hex")}`;
 function actor(value: unknown): string {
-  if ((typeof value === "string" && value.length > 0) ||
-      (Number.isSafeInteger(value) && Number(value) > 0)) return String(value);
+  if (
+    (typeof value === "string" && value.length > 0) ||
+    (Number.isSafeInteger(value) && Number(value) > 0)
+  )
+    return String(value);
   throw new Error("identity contradiction");
 }
 function terminal(reply: Reply) {
-  if (reply.has_more !== false || (reply.cursor !== undefined && reply.cursor !== null && reply.cursor !== ""))
+  if (
+    reply.has_more !== false ||
+    (reply.cursor !== undefined && reply.cursor !== null && reply.cursor !== "")
+  )
     throw new Error("incomplete trash");
 }
 function snapshot(raw: Record<string, unknown>, length: number) {
   for (const key of ["cursor", "next", "next_cursor", "next_page"])
-    if (raw[key] !== undefined && raw[key] !== null && raw[key] !== "") throw new Error("incomplete snapshot");
+    if (raw[key] !== undefined && raw[key] !== null && raw[key] !== "")
+      throw new Error("incomplete snapshot");
   for (const key of ["has_more", "truncated", "incomplete"])
-    if (Object.hasOwn(raw, key) && raw[key] !== false) throw new Error("incomplete snapshot");
+    if (Object.hasOwn(raw, key) && raw[key] !== false)
+      throw new Error("incomplete snapshot");
   for (const key of ["total", "total_count"])
-    if (Object.hasOwn(raw, key) && (!Number.isSafeInteger(raw[key]) || raw[key] !== length)) throw new Error("incomplete snapshot");
+    if (
+      Object.hasOwn(raw, key) &&
+      (!Number.isSafeInteger(raw[key]) || raw[key] !== length)
+    )
+      throw new Error("incomplete snapshot");
 }
 /** BR-464–466 v2: all writable references are obtained in this execution. */
-export async function qualifyDiscovered(input: Setup, provider: Provider, operator: Operator, journal: Journal): Promise<ProbeResult> {
+export async function qualifyDiscovered(
+  input: Setup,
+  provider: Provider,
+  operator: Operator,
+  journal: Journal,
+): Promise<ProbeResult> {
   const presence = new Presence();
   let binding = "not-attempted" as IdentityBinding;
   const result: ProbeResult = {
-    success: false, results: { identity: "not qualified", inventory: "not qualified", anchor: "not run", versions: "not run", share: "not run", trash: "not run", timestamp: "not run", versionDelete: "not run", trashPurge: "not run", B: "pending setup" },
-    cleanup: "not needed", failure: "none",
+    success: false,
+    results: {
+      identity: "not qualified",
+      inventory: "not qualified",
+      anchor: "not run",
+      versions: "not run",
+      share: "not run",
+      trash: "not run",
+      timestamp: "not run",
+      versionDelete: "not run",
+      trashPurge: "not run",
+      B: "pending setup",
+    },
+    cleanup: "not needed",
+    failure: "none",
   };
-  const setup: ResolvedSetup = { token: input.token, identity: { account: "", user: "" }, drives: [], drive: 0, prefix: 0, anchor: 0, anchorName: ANCHOR, initial: CONTENT, modified: MODIFIED };
-  let marker = 0, markerParent = 1, child = 0, childName = "", anchorChanged = false;
-  let shareReadUnavailable = false, shareAttempted = false, disposed = false, complete = false, safe = false;
-  let pending = undefined as { intent: Intent; parent: number; name: string; type: string; content?: string } | undefined;
+  const setup: ResolvedSetup = {
+    token: input.token,
+    identity: { account: "", user: "" },
+    drives: [],
+    drive: 0,
+    prefix: 0,
+    anchor: 0,
+    anchorName: ANCHOR,
+    initial: CONTENT,
+    modified: MODIFIED,
+  };
+  let marker = 0,
+    markerParent = 1,
+    child = 0,
+    childName = "",
+    anchorChanged = false;
+  let shareReadUnavailable = false,
+    shareAttempted = false,
+    disposed = false,
+    complete = false,
+    safe = false;
+  let pending = undefined as
+    | {
+        intent: Intent;
+        parent: number;
+        name: string;
+        type: string;
+        content?: string;
+      }
+    | undefined;
   let trashFallback = false as boolean;
   const hasPending = () => pending !== undefined;
   let anchorExpected = CONTENT;
-  const read = async (route: Alias, params: Partial<Params> = {}, method: Method = "GET", body?: unknown) => {
-    const reply = await call(setup, provider, operator, route, method, params, body);
+  const read = async (
+    route: Alias,
+    params: Partial<Params> = {},
+    method: Method = "GET",
+    body?: unknown,
+  ) => {
+    const reply = await call(
+      setup,
+      provider,
+      operator,
+      route,
+      method,
+      params,
+      body,
+    );
     // Production preserves the parsed envelope. Doubles can supply its projection.
-    const raw = reply.raw ?? Object.fromEntries(Object.entries(reply).filter(([key]) => !["status", "headers", "content", "location"].includes(key)));
+    const raw =
+      reply.raw ??
+      Object.fromEntries(
+        Object.entries(reply).filter(
+          ([key]) =>
+            !["status", "headers", "content", "location"].includes(key),
+        ),
+      );
     presence.observe(route, raw);
     return reply;
   };
-  const exact = async (id: number, parent: number, name: string, type: string, owner = true) => {
+  const exact = async (
+    id: number,
+    parent: number,
+    name: string,
+    type: string,
+    owner = true,
+  ) => {
     const item = object(good(await read("item", { id })).data);
-    if (item.id !== id || item.drive_id !== setup.drive || item.parent_id !== parent || item.name !== name || item.type !== type || item.status !== "ok") throw new Error("item contradiction");
-    if (owner && actor(item.created_by) !== setup.identity.user) throw new Error("owner contradiction");
+    if (
+      item.id !== id ||
+      item.drive_id !== setup.drive ||
+      item.parent_id !== parent ||
+      item.name !== name ||
+      item.type !== type ||
+      item.status !== "ok"
+    )
+      throw new Error("item contradiction");
+    if (owner && actor(item.created_by) !== setup.identity.user)
+      throw new Error("owner contradiction");
     return item;
   };
   const list = async (id: number) => {
-    const items: Record<string, unknown>[] = [], ids = new Set<number>(), cursors = new Set<string>();
+    const items: Record<string, unknown>[] = [],
+      ids = new Set<number>(),
+      cursors = new Set<string>();
     let cursor: string | undefined;
     for (let page = 0; page < 8; page++) {
-      const reply = good(await read("children", { id, ...(cursor ? { cursor } : {}) }));
+      const reply = good(
+        await read("children", { id, ...(cursor ? { cursor } : {}) }),
+      );
       const values = array(reply.data);
       if (items.length + values.length > 400) throw new Error("list bound");
       for (const value of values) {
-        const item = object(value), itemId = numeric(item.id);
-        if (ids.has(itemId) || itemId === id || item.drive_id !== setup.drive || item.parent_id !== id ||
-            typeof item.name !== "string" || !item.name || !["dir", "file"].includes(String(item.type)) || item.status !== "ok") throw new Error("list contradiction");
-        ids.add(itemId); items.push(item);
+        const item = object(value),
+          itemId = numeric(item.id);
+        if (
+          ids.has(itemId) ||
+          itemId === id ||
+          item.drive_id !== setup.drive ||
+          item.parent_id !== id ||
+          typeof item.name !== "string" ||
+          !item.name ||
+          !["dir", "file"].includes(String(item.type)) ||
+          item.status !== "ok"
+        )
+          throw new Error("list contradiction");
+        ids.add(itemId);
+        items.push(item);
       }
       if (reply.has_more === false) return items;
-      if (reply.has_more !== true || typeof reply.cursor !== "string" || !reply.cursor || reply.cursor.length > 1024 || cursors.has(reply.cursor)) throw new Error("list incomplete");
-      cursor = reply.cursor; cursors.add(cursor);
+      if (
+        reply.has_more !== true ||
+        typeof reply.cursor !== "string" ||
+        !reply.cursor ||
+        reply.cursor.length > 1024 ||
+        cursors.has(reply.cursor)
+      )
+        throw new Error("list incomplete");
+      cursor = reply.cursor;
+      cursors.add(cursor);
     }
     throw new Error("list bound");
   };
@@ -86,38 +211,86 @@ export async function qualifyDiscovered(input: Setup, provider: Provider, operat
   };
   // Every mutation rechecks the complete known chain, ending at root 1.
   const ancestry = async () => {
-    const ids = [setup.prefix, marker, ...(markerParent === 1 ? [] : [markerParent]), 1].filter((id) => id !== 0);
+    const ids = [
+      setup.prefix,
+      marker,
+      ...(markerParent === 1 ? [] : [markerParent]),
+      1,
+    ].filter((id) => id !== 0);
     if (new Set(ids).size !== ids.length) throw new Error("ancestry cycle");
     await exact(marker, markerParent, MARKER, "dir");
-    if (markerParent !== 1) await exact(markerParent, 1, "Private", "dir", false);
+    if (markerParent !== 1)
+      await exact(markerParent, 1, "Private", "dir", false);
     if (setup.prefix) await exact(setup.prefix, marker, PREFIX, "dir");
     // Root is an ancestry boundary: its self-parent is never followed.
   };
-  const validateAlias = (route: Alias, params: Partial<Params>, childTarget: boolean, anchorTarget: boolean) => {
+  const validateAlias = (
+    route: Alias,
+    params: Partial<Params>,
+    childTarget: boolean,
+    anchorTarget: boolean,
+  ) => {
     if (route === "directory") {
-      if (params.parent !== marker || params.name !== PREFIX || setup.prefix !== 0) throw new Error("directory target refused");
+      if (
+        params.parent !== marker ||
+        params.name !== PREFIX ||
+        setup.prefix !== 0
+      )
+        throw new Error("directory target refused");
       return;
     }
     if (route === "create") {
-      if (params.parent !== setup.prefix || ![childName, ANCHOR].includes(params.name ?? "")) throw new Error("create target refused");
+      if (
+        params.parent !== setup.prefix ||
+        ![childName, ANCHOR].includes(params.name ?? "")
+      )
+        throw new Error("create target refused");
       return;
     }
-    const writable = ["upload", "timestamp"].includes(route) && (childTarget || anchorTarget);
-    const disposable = ["share", "share-delete", "version-delete", "trash", "trash-purge"].includes(route) && childTarget;
+    const writable =
+      ["upload", "timestamp"].includes(route) && (childTarget || anchorTarget);
+    const disposable =
+      [
+        "share",
+        "share-delete",
+        "version-delete",
+        "trash",
+        "trash-purge",
+      ].includes(route) && childTarget;
     if (!writable && !disposable) throw new Error("target refused");
   };
-  const verifyMutationTarget = async (route: Alias, params: Partial<Params>, bootstrap: boolean) => {
+  const verifyMutationTarget = async (
+    route: Alias,
+    params: Partial<Params>,
+    bootstrap: boolean,
+  ) => {
     const childTarget = params.id === child && child !== 0;
     const anchorTarget = params.id === setup.anchor && setup.anchor !== 0;
     const create = route === "directory" || route === "create";
     validateAlias(route, params, childTarget, anchorTarget);
-    if (!bootstrap && !["init-match", "first-create-bound"].includes(binding) && route !== "trash") throw new Error("identity unbound");
+    if (
+      !bootstrap &&
+      !["init-match", "first-create-bound"].includes(binding) &&
+      route !== "trash"
+    )
+      throw new Error("identity unbound");
     if (!create) {
       if (route === "trash-purge") await trashExact(child);
-      else await exact(numeric(params.id), setup.prefix, childTarget ? childName : ANCHOR, "file");
+      else
+        await exact(
+          numeric(params.id),
+          setup.prefix,
+          childTarget ? childName : ANCHOR,
+          "file",
+        );
     }
   };
-  const settleUnavailable = (reply: Reply, route: Alias, params: Partial<Params>, intent: Intent) => {
+  const settleUnavailable = (
+    reply: Reply,
+    route: Alias,
+    params: Partial<Params>,
+    intent: Intent,
+  ) => {
     if (reply.status === 429) {
       if (route === "upload" && params.id === setup.anchor) {
         anchorChanged = false;
@@ -135,65 +308,145 @@ export async function qualifyDiscovered(input: Setup, provider: Provider, operat
     }
     return false;
   };
-  const mutate = async (route: Alias, params: Partial<Params>, body: unknown, verify: (reply: Reply) => Promise<void>, bootstrap = false) => {
+  const mutate = async (
+    route: Alias,
+    params: Partial<Params>,
+    body: unknown,
+    verify: (reply: Reply) => Promise<void>,
+    bootstrap = false,
+  ) => {
     operator.reserve(route === "directory" || route === "create" ? 24 : 12, 48);
     await ancestry();
     if (!safe) throw new Error("boundary unavailable");
     await verifyMutationTarget(route, params, bootstrap);
     const create = route === "directory" || route === "create";
-    const intent: Intent = { route, params: { drive: setup.drive, ...params }, expected: body, state: "intent" };
+    const intent: Intent = {
+      route,
+      params: { drive: setup.drive, ...params },
+      expected: body,
+      state: "intent",
+    };
     journal.record(intent);
-    if (create) pending = { intent, parent: numeric(params.parent), name: String(params.name), type: route === "directory" ? "dir" : "file", ...(typeof body === "string" ? { content: body } : {}) };
-    intent.state = "dispatched"; journal.record(intent);
-    if (bootstrap && binding !== "init-match") { binding = "unresolved"; }
+    if (create)
+      pending = {
+        intent,
+        parent: numeric(params.parent),
+        name: String(params.name),
+        type: route === "directory" ? "dir" : "file",
+        ...(typeof body === "string" ? { content: body } : {}),
+      };
+    intent.state = "dispatched";
+    journal.record(intent);
+    if (bootstrap && binding !== "init-match") {
+      binding = "unresolved";
+    }
     try {
-      const reply = await read(route, params, ["trash", "share-delete", "version-delete", "trash-purge"].includes(route) ? "DELETE" : "POST", body);
+      const reply = await read(
+        route,
+        params,
+        ["trash", "share-delete", "version-delete", "trash-purge"].includes(
+          route,
+        )
+          ? "DELETE"
+          : "POST",
+        body,
+      );
       if (settleUnavailable(reply, route, params, intent)) return reply;
       good(reply);
       await verify(reply);
-      intent.state = "ack"; journal.record(intent); pending = undefined;
+      intent.state = "ack";
+      journal.record(intent);
+      pending = undefined;
       return reply;
     } catch (error) {
-      if (intent.state !== "ack") { intent.state = "unresolved"; journal.unresolved = true; journal.record(intent); }
+      if (intent.state !== "ack") {
+        intent.state = "unresolved";
+        journal.unresolved = true;
+        journal.record(intent);
+      }
       throw error;
     }
   };
-  const content = async (id: number) => good(await read("download", { id })).content;
+  const content = async (id: number) =>
+    good(await read("download", { id })).content;
   const verifyAnchor = async (expected: string, timestamp = false) => {
     const item = await exact(setup.anchor, setup.prefix, ANCHOR, "file");
-    if ((await content(setup.anchor)) !== expected || (timestamp && item.last_modified_at !== MODIFIED)) throw new Error("anchor contradiction");
+    if (
+      (await content(setup.anchor)) !== expected ||
+      (timestamp && item.last_modified_at !== MODIFIED)
+    )
+      throw new Error("anchor contradiction");
   };
   const bind = (item: Record<string, unknown>) => {
-    try { if (actor(item.created_by) !== setup.identity.user) throw new Error("identity contradiction"); }
-    catch (error) { binding = "contradiction"; throw error; }
+    try {
+      if (actor(item.created_by) !== setup.identity.user)
+        throw new Error("identity contradiction");
+    } catch (error) {
+      binding = "contradiction";
+      throw error;
+    }
     if (binding !== "init-match") binding = "first-create-bound";
     result.results.identity = "qualified";
   };
-  const create = async (directory: boolean, parent: number, name: string, bytes: string, bootstrap: boolean) => {
+  const create = async (
+    directory: boolean,
+    parent: number,
+    name: string,
+    bytes: string,
+    bootstrap: boolean,
+  ) => {
     let created = 0;
-    await mutate(directory ? "directory" : "create", { parent, ...(directory ? { id: parent } : {}), name }, directory ? { name } : bytes, async (reply) => {
-      const id = numeric(object(reply.data).id);
-      const item = await exact(id, parent, name, directory ? "dir" : "file", false);
-      if (bootstrap) bind(item);
-      else if (actor(item.created_by) !== setup.identity.user) throw new Error("owner contradiction");
-      if (!directory && await content(id) !== bytes) throw new Error("create content contradiction");
-      created = id;
-      if (name === childName) { child = id; journal.targets.add(id); }
-    }, bootstrap);
+    await mutate(
+      directory ? "directory" : "create",
+      { parent, ...(directory ? { id: parent } : {}), name },
+      directory ? { name } : bytes,
+      async (reply) => {
+        const id = numeric(object(reply.data).id);
+        const item = await exact(
+          id,
+          parent,
+          name,
+          directory ? "dir" : "file",
+          false,
+        );
+        if (bootstrap) bind(item);
+        else if (actor(item.created_by) !== setup.identity.user)
+          throw new Error("owner contradiction");
+        if (!directory && (await content(id)) !== bytes)
+          throw new Error("create content contradiction");
+        created = id;
+        if (name === childName) {
+          child = id;
+          journal.targets.add(id);
+        }
+      },
+      bootstrap,
+    );
     if (!created) throw new Error("create unavailable");
     return created;
   };
   const reconcile = async () => {
     if (!pending) return;
     const intent = pending;
-    const matches = (await list(intent.parent)).filter((item) => item.name === intent.name);
+    const matches = (await list(intent.parent)).filter(
+      (item) => item.name === intent.name,
+    );
     if (matches.length !== 1) throw new Error("create unresolved");
     const match = matches[0];
-    if (!match || actor(match.created_by) !== setup.identity.user || match.type !== intent.type) throw new Error("create unresolved");
+    if (
+      !match ||
+      actor(match.created_by) !== setup.identity.user ||
+      match.type !== intent.type
+    )
+      throw new Error("create unresolved");
     const id = numeric(match.id);
     await exact(id, intent.parent, intent.name, intent.type);
-    if (intent.content !== undefined && await content(id) !== intent.content) throw new Error("create unresolved");
-    if (intent.name === childName) { child = id; journal.targets.add(id); }
+    if (intent.content !== undefined && (await content(id)) !== intent.content)
+      throw new Error("create unresolved");
+    if (intent.name === childName) {
+      child = id;
+      journal.targets.add(id);
+    }
     // A reference can be recovered; identity cannot be bound by reconciliation.
     pending = undefined;
   };
@@ -201,31 +454,79 @@ export async function qualifyDiscovered(input: Setup, provider: Provider, operat
     const reply = await read("trash-read", { id });
     if (unsupported(reply)) throw new Error("trash unavailable");
     const item = object(good(reply).data);
-    if (item.id !== id || item.drive_id !== setup.drive || item.parent_id !== setup.prefix || actor(item.created_by) !== setup.identity.user || item.status !== "trashed" || typeof item.name !== "string" || !/^qualification-[a-f0-9]{32}$/u.test(item.name)) throw new Error("trash contradiction");
+    if (
+      item.id !== id ||
+      item.drive_id !== setup.drive ||
+      item.parent_id !== setup.prefix ||
+      actor(item.created_by) !== setup.identity.user ||
+      item.status !== "trashed" ||
+      typeof item.name !== "string" ||
+      !/^qualification-[a-f0-9]{32}$/u.test(item.name)
+    )
+      throw new Error("trash contradiction");
     return item;
   };
-  const selectTrash = async (values: unknown[], ids: Set<number>, selected: Record<string, unknown>[]) => {
+  const selectTrash = async (
+    values: unknown[],
+    ids: Set<number>,
+    selected: Record<string, unknown>[],
+  ) => {
     for (const value of values) {
-      const item = object(value), id = numeric(item.id);
-      if (ids.has(id) || !Number.isSafeInteger(item.parent_id) || typeof item.name !== "string" || typeof item.status !== "string" || !["file", "dir"].includes(String(item.type)) || item.drive_id !== setup.drive) throw new Error("trash malformed");
+      const item = object(value),
+        id = numeric(item.id);
+      if (
+        ids.has(id) ||
+        !Number.isSafeInteger(item.parent_id) ||
+        typeof item.name !== "string" ||
+        typeof item.status !== "string" ||
+        !["file", "dir"].includes(String(item.type)) ||
+        item.drive_id !== setup.drive
+      )
+        throw new Error("trash malformed");
       ids.add(id);
       if (item.parent_id !== setup.prefix) continue;
-      if (selected.length >= 8 || actor(item.created_by) !== setup.identity.user || item.status !== "trashed" || !/^qualification-[a-f0-9]{32}$/u.test(item.name)) throw new Error("trash residual");
+      if (
+        selected.length >= 8 ||
+        actor(item.created_by) !== setup.identity.user ||
+        item.status !== "trashed" ||
+        !/^qualification-[a-f0-9]{32}$/u.test(item.name)
+      )
+        throw new Error("trash residual");
       const exactItem = await trashExact(id);
       if (exactItem.name !== item.name) throw new Error("trash contradiction");
       selected.push(item);
     }
   };
-  const trashPage = async (filtered: boolean, control = false): Promise<Record<string, unknown>[]> => {
-    const reply = await read("trash-read", filtered ? { parent: setup.prefix } : {});
-    if (reply.status === 401 || reply.status === 429) { throw new Error("trash unavailable"); }
-    if (filtered && reply.status >= 400 && reply.status < 500) { trashFallback = true; return trashPage(false, control); }
-    good(reply); terminal(reply);
-    const values = array(reply.data), ids = new Set<number>(), selected: Record<string, unknown>[] = [];
+  const trashPage = async (
+    filtered: boolean,
+    control = false,
+  ): Promise<Record<string, unknown>[]> => {
+    const reply = await read(
+      "trash-read",
+      filtered ? { parent: setup.prefix } : {},
+    );
+    if (reply.status === 401 || reply.status === 429) {
+      throw new Error("trash unavailable");
+    }
+    if (filtered && reply.status >= 400 && reply.status < 500) {
+      trashFallback = true;
+      return trashPage(false, control);
+    }
+    good(reply);
+    terminal(reply);
+    const values = array(reply.data),
+      ids = new Set<number>(),
+      selected: Record<string, unknown>[] = [];
     if (values.length > 400) throw new Error("trash bound");
-    if (control && filtered && !trashFallback && !values.some((value) => object(value).id === child)) {
+    if (
+      control &&
+      filtered &&
+      !trashFallback &&
+      !values.some((value) => object(value).id === child)
+    ) {
       const fallback = await trashPage(false, true);
-      if (fallback.some((item) => item.id === child && item.name === childName)) disposed = true;
+      if (fallback.some((item) => item.id === child && item.name === childName))
+        disposed = true;
       throw new Error("filter contradiction");
     }
     await selectTrash(values, ids, selected);
@@ -234,8 +535,18 @@ export async function qualifyDiscovered(input: Setup, provider: Provider, operat
   const dispose = async (allowCandidates: boolean) => {
     if (!child) return;
     result.results.trashPurge = "not qualified";
-    const removal = await mutate("trash", { id: child }, undefined, async () => { await trashExact(child); });
-    if (unsupported(removal)) { result.results.trash = "not qualified"; throw new Error("trash unavailable"); }
+    const removal = await mutate(
+      "trash",
+      { id: child },
+      undefined,
+      async () => {
+        await trashExact(child);
+      },
+    );
+    if (unsupported(removal)) {
+      result.results.trash = "not qualified";
+      throw new Error("trash unavailable");
+    }
     let selected: Record<string, unknown>[];
     try {
       selected = await trashPage(!trashFallback, true);
@@ -244,27 +555,71 @@ export async function qualifyDiscovered(input: Setup, provider: Provider, operat
         if (selected.some((item) => item.id === child)) disposed = true;
         throw new Error("filter contradiction");
       }
-      if (selected.filter((item) => item.id === child && item.name === childName).length !== 1) throw new Error("trash control contradiction");
-    } catch (error) { result.results.trash = "not qualified"; throw error; }
-    disposed = true; result.results.trash = "qualified";
+      if (
+        selected.filter((item) => item.id === child && item.name === childName)
+          .length !== 1
+      )
+        throw new Error("trash control contradiction");
+    } catch (error) {
+      result.results.trash = "not qualified";
+      throw error;
+    }
+    disposed = true;
+    result.results.trash = "qualified";
     if (!allowCandidates) return;
-    const purge = await mutate("trash-purge", { id: child }, undefined, async () => {
-      if ((await read("trash-read", { id: child })).status !== 404) throw new Error("purge contradiction");
-    });
-    result.results.trashPurge = unsupported(purge) ? "not qualified" : "qualified";
+    const purge = await mutate(
+      "trash-purge",
+      { id: child },
+      undefined,
+      async () => {
+        if ((await read("trash-read", { id: child })).status !== 404)
+          throw new Error("purge contradiction");
+      },
+    );
+    result.results.trashPurge = unsupported(purge)
+      ? "not qualified"
+      : "qualified";
   };
-  const stamp = async (id: number, seconds: number) => mutate("timestamp", { id }, { last_modified_at: seconds }, async () => {
-    if ((await exact(id, setup.prefix, id === child ? childName : ANCHOR, "file")).last_modified_at !== seconds) throw new Error("timestamp contradiction");
-  });
-  const upload = async (id: number, bytes: string) => mutate("upload", { id, parent: setup.prefix, name: id === child ? childName : ANCHOR, conflict: "version" }, bytes, async (reply) => {
-    if (numeric(object(reply.data).id) !== id || await content(id) !== bytes) throw new Error("upload contradiction");
-  });
+  const stamp = async (id: number, seconds: number) =>
+    mutate("timestamp", { id }, { last_modified_at: seconds }, async () => {
+      if (
+        (
+          await exact(
+            id,
+            setup.prefix,
+            id === child ? childName : ANCHOR,
+            "file",
+          )
+        ).last_modified_at !== seconds
+      )
+        throw new Error("timestamp contradiction");
+    });
+  const upload = async (id: number, bytes: string) =>
+    mutate(
+      "upload",
+      {
+        id,
+        parent: setup.prefix,
+        name: id === child ? childName : ANCHOR,
+        conflict: "version",
+      },
+      bytes,
+      async (reply) => {
+        if (
+          numeric(object(reply.data).id) !== id ||
+          (await content(id)) !== bytes
+        )
+          throw new Error("upload contradiction");
+      },
+    );
   const guard = async (action: () => Promise<void>) => {
     try {
       await action();
       return true;
     } catch {
-      result.failure = operator.tokenLost ? "token invalid or access lost" : "probe failed";
+      result.failure = operator.tokenLost
+        ? "token invalid or access lost"
+        : "probe failed";
       return false;
     }
   };
@@ -272,43 +627,71 @@ export async function qualifyDiscovered(input: Setup, provider: Provider, operat
     let shareClean = true;
     if (child) {
       result.cleanup = "unresolved";
-      if (shareAttempted && bound) shareClean = await guard(async () => {
-        if (shareReadUnavailable) throw new Error("share read unavailable");
-        const check = await read("share", { id: child });
-        if (check.status === 404) return;
-        if (unsupported(check)) throw new Error("share unresolved");
-        const enabled = providerChecks.share(good(check));
-        if (enabled === false) return;
-        if (enabled !== true) throw new Error("share unresolved");
-        const removal = await mutate("share-delete", { id: child }, undefined, async () => {
-          const reply = await read("share", { id: child });
-          if (reply.status !== 404 && (unsupported(reply) || providerChecks.share(good(reply)) !== false)) throw new Error("share unresolved");
+      if (shareAttempted && bound)
+        shareClean = await guard(async () => {
+          if (shareReadUnavailable) throw new Error("share read unavailable");
+          const check = await read("share", { id: child });
+          if (check.status === 404) return;
+          if (unsupported(check)) throw new Error("share unresolved");
+          const enabled = providerChecks.share(good(check));
+          if (enabled === false) return;
+          if (enabled !== true) throw new Error("share unresolved");
+          const removal = await mutate(
+            "share-delete",
+            { id: child },
+            undefined,
+            async () => {
+              const reply = await read("share", { id: child });
+              if (
+                reply.status !== 404 &&
+                (unsupported(reply) ||
+                  providerChecks.share(good(reply)) !== false)
+              )
+                throw new Error("share unresolved");
+            },
+          );
+          if (unsupported(removal)) {
+            result.results.share = "not qualified";
+            throw new Error("share unresolved");
+          }
         });
-        if (unsupported(removal)) { result.results.share = "not qualified"; throw new Error("share unresolved"); }
-      });
       await guard(() => dispose(bound));
     }
     return shareClean;
   };
   const restoreAnchor = async (bound: boolean) => {
     let restored = true;
-    if (anchorChanged && bound) restored = await guard(async () => {
-      const current = await content(setup.anchor);
-      if (current !== anchorExpected && current !== CONTENT) throw new Error("anchor unresolved");
-      if (unsupported(await upload(setup.anchor, CONTENT)) || unsupported(await stamp(setup.anchor, MODIFIED))) throw new Error("restore unavailable");
-      await verifyAnchor(CONTENT, true);
-    });
+    if (anchorChanged && bound)
+      restored = await guard(async () => {
+        const current = await content(setup.anchor);
+        if (current !== anchorExpected && current !== CONTENT)
+          throw new Error("anchor unresolved");
+        if (
+          unsupported(await upload(setup.anchor, CONTENT)) ||
+          unsupported(await stamp(setup.anchor, MODIFIED))
+        )
+          throw new Error("restore unavailable");
+        await verifyAnchor(CONTENT, true);
+      });
     return restored;
   };
-  const verifyFinalState = async (shareClean: boolean, restored: boolean) => {
-    if (child && disposed && shareClean && restored && !hasPending()) {
-      const verified = await guard(async () => {
-        const remaining = await list(setup.prefix);
-        if (remaining.length !== (setup.anchor ? 1 : 0) || (setup.anchor && remaining[0]?.id !== setup.anchor)) throw new Error("cleanup residual");
-        if (setup.anchor) await verifyAnchor(CONTENT, true);
-      });
-      if (verified) { result.cleanup = result.results.trashPurge === "qualified" ? "clean" : "retained trash/history"; journal.unresolved = false; }
-    } else if (pending) result.cleanup = "unresolved";
+  const verifyFinalState = async () => {
+    const verified = await guard(async () => {
+      const remaining = await list(setup.prefix);
+      if (
+        remaining.length !== (setup.anchor ? 1 : 0) ||
+        (setup.anchor && remaining[0]?.id !== setup.anchor)
+      )
+        throw new Error("cleanup residual");
+      if (setup.anchor) await verifyAnchor(CONTENT, true);
+    });
+    if (verified) {
+      result.cleanup =
+        result.results.trashPurge === "qualified"
+          ? "clean"
+          : "retained trash/history";
+      journal.unresolved = false;
+    }
   };
   const finalize = async () => {
     await operator.cleanup();
@@ -316,20 +699,43 @@ export async function qualifyDiscovered(input: Setup, provider: Provider, operat
     const bound = binding === "init-match" || binding === "first-create-bound";
     const shareClean = await cleanupChild(bound);
     const restored = await restoreAnchor(bound);
-    await verifyFinalState(shareClean, restored);
+    if (child && disposed && shareClean && restored && !hasPending())
+      await verifyFinalState();
+    else if (pending) result.cleanup = "unresolved";
     if (operator.rateLimited) result.cleanup = "unresolved";
     if (result.cleanup === "unresolved") journal.unresolved = true;
     if (operator.tokenLost) result.failure = "token invalid or access lost";
-    result.success = complete && bound && result.failure === "none" && !operator.rateLimited && !journal.unresolved && result.cleanup !== "unresolved";
-    result.fieldPresence = presence.snapshot(); result.identityBinding = binding;
+    result.success =
+      complete &&
+      bound &&
+      result.failure === "none" &&
+      !operator.rateLimited &&
+      !journal.unresolved &&
+      result.cleanup !== "unresolved";
+    result.fieldPresence = presence.snapshot();
+    result.identityBinding = binding;
   };
   const discoverInventory = async () => {
     const init = good(await read("init"));
     if (init.status !== 200) throw new Error("snapshot unavailable");
-    const data = object(init.data), drives = array(data.drives);
-    if (data.account && typeof data.account === "object" && Object.hasOwn(data.account, "id")) setup.identity.account = actor(object(data.account).id);
+    const data = object(init.data),
+      drives = array(data.drives);
+    if (
+      data.account &&
+      typeof data.account === "object" &&
+      Object.hasOwn(data.account, "id")
+    )
+      setup.identity.account = actor(object(data.account).id);
     if (drives.length > 32) throw new Error("drive bound");
-    snapshot(init.raw ?? Object.fromEntries(Object.entries(init).filter(([key]) => !["status", "headers"].includes(key))), drives.length);
+    snapshot(
+      init.raw ??
+        Object.fromEntries(
+          Object.entries(init).filter(
+            ([key]) => !["status", "headers"].includes(key),
+          ),
+        ),
+      drives.length,
+    );
     snapshot(data, drives.length);
     const ids = drives.map((value) => {
       const drive = object(value);
@@ -338,20 +744,34 @@ export async function qualifyDiscovered(input: Setup, provider: Provider, operat
       }
       return numeric(drive.id);
     });
-    if (ids.length !== 1 || new Set(ids).size !== ids.length) throw new Error("sole drive required");
-    setup.drive = numeric(ids[0]); setup.drives = ids;
+    if (ids.length !== 1 || new Set(ids).size !== ids.length)
+      throw new Error("sole drive required");
+    setup.drive = numeric(ids[0]);
+    setup.drives = ids;
     result.results.inventory = "qualified";
     return data;
   };
   const bindInitIdentity = (data: Record<string, unknown>) => {
-    if (data.user !== undefined && data.user !== null && typeof data.user === "object" && Object.hasOwn(data.user, "id")) {
-      try { if (actor(object(data.user).id) !== setup.identity.user) throw new Error("identity contradiction"); }
-      catch (error) { binding = "contradiction"; throw error; }
-      binding = "init-match"; result.results.identity = "qualified";
+    if (
+      data.user !== undefined &&
+      data.user !== null &&
+      typeof data.user === "object" &&
+      Object.hasOwn(data.user, "id")
+    ) {
+      try {
+        if (actor(object(data.user).id) !== setup.identity.user)
+          throw new Error("identity contradiction");
+      } catch (error) {
+        binding = "contradiction";
+        throw error;
+      }
+      binding = "init-match";
+      result.results.identity = "qualified";
     } else result.results.identity = "not qualified";
   };
   const discoverMarker = async (data: Record<string, unknown>) => {
-    const root = await list(1), privateMatches = root.filter((item) => item.name === "Private");
+    const root = await list(1),
+      privateMatches = root.filter((item) => item.name === "Private");
     if (privateMatches.length > 1) throw new Error("Private ambiguous");
     let personal: Record<string, unknown>[] = [];
     if (privateMatches[0]) {
@@ -359,10 +779,13 @@ export async function qualifyDiscovered(input: Setup, provider: Provider, operat
       await exact(markerParent, 1, "Private", "dir", false);
       personal = await list(markerParent);
     }
-    const markers = [...root, ...personal].filter((item) => item.name === MARKER);
+    const markers = [...root, ...personal].filter(
+      (item) => item.name === MARKER,
+    );
     if (markers.length !== 1) throw new Error("marker ambiguous");
     const selectedMarker = object(markers[0]);
-    marker = numeric(selectedMarker.id); markerParent = numeric(selectedMarker.parent_id);
+    marker = numeric(selectedMarker.id);
+    markerParent = numeric(selectedMarker.parent_id);
     const markerItem = await exact(marker, markerParent, MARKER, "dir", false);
     setup.identity.user = actor(markerItem.created_by);
     bindInitIdentity(data);
@@ -378,7 +801,8 @@ export async function qualifyDiscovered(input: Setup, provider: Provider, operat
     }
     const live = await list(setup.prefix);
     const anchors = live.filter((item) => item.name === ANCHOR);
-    if (anchors.length > 1 || live.length !== anchors.length) throw new Error("live residual");
+    if (anchors.length > 1 || live.length !== anchors.length)
+      throw new Error("live residual");
     if (anchors[0]) {
       setup.anchor = numeric(anchors[0].id);
       await verifyAnchor(CONTENT, true);
@@ -389,46 +813,93 @@ export async function qualifyDiscovered(input: Setup, provider: Provider, operat
     try {
       selected = await trashPage(true);
       const all = trashFallback ? selected : await trashPage(false);
-      if (selected.some((item) => !all.some((entry) => entry.id === item.id)) || all.length >= 8) throw new Error("trash capacity");
-    } catch (error) { result.results.trash = "not qualified"; throw error; }
+      if (
+        selected.some((item) => !all.some((entry) => entry.id === item.id)) ||
+        all.length >= 8
+      )
+        throw new Error("trash capacity");
+    } catch (error) {
+      result.results.trash = "not qualified";
+      throw error;
+    }
   };
   const probeAnchor = async () => {
     const setter = await stamp(child, MODIFIED + 1);
-    result.results.timestamp = unsupported(setter) ? "not qualified" : "qualified";
+    result.results.timestamp = unsupported(setter)
+      ? "not qualified"
+      : "qualified";
     if (!unsupported(setter)) {
       if (!setup.anchor) {
-        setup.anchor = await create(false, setup.prefix, ANCHOR, CONTENT, false);
-        if (unsupported(await stamp(setup.anchor, MODIFIED))) throw new Error("anchor timestamp unavailable");
+        setup.anchor = await create(
+          false,
+          setup.prefix,
+          ANCHOR,
+          CONTENT,
+          false,
+        );
+        if (unsupported(await stamp(setup.anchor, MODIFIED)))
+          throw new Error("anchor timestamp unavailable");
         await verifyAnchor(CONTENT, true);
       }
-      anchorExpected = `${CONTENT}${childName}`; anchorChanged = true;
+      anchorExpected = `${CONTENT}${childName}`;
+      anchorChanged = true;
       const answer = await upload(setup.anchor, anchorExpected);
-      result.results.anchor = unsupported(answer) ? "not qualified" : "qualified";
-      if (unsupported(answer)) { anchorChanged = false; throw new Error("anchor unavailable"); }
+      result.results.anchor = unsupported(answer)
+        ? "not qualified"
+        : "qualified";
+      if (unsupported(answer)) {
+        anchorChanged = false;
+        throw new Error("anchor unavailable");
+      }
     }
   };
   const probeVersionsAndShare = async () => {
     await upload(child, "qualification-version");
     const versionReply = await read("versions", { id: child });
-    const versions = unsupported(versionReply) ? undefined : providerChecks.versions(good(versionReply));
+    const versions = unsupported(versionReply)
+      ? undefined
+      : providerChecks.versions(good(versionReply));
     result.results.versions = versions ? "qualified" : "not qualified";
     shareAttempted = true;
-    const share = await mutate("share", { id: child }, { enabled: true }, async () => {
-      const check = await read("share", { id: child });
-      if (unsupported(check)) { result.results.share = "not qualified"; shareReadUnavailable = true; return; }
-      if (providerChecks.share(good(check)) !== true) throw new Error("share contradiction");
-
-    });
-    if (unsupported(share)) { shareAttempted = false; result.results.share = "not qualified"; }
-    else if (result.results.share !== "not qualified") result.results.share = "qualified";
+    const share = await mutate(
+      "share",
+      { id: child },
+      { enabled: true },
+      async () => {
+        const check = await read("share", { id: child });
+        if (unsupported(check)) {
+          result.results.share = "not qualified";
+          shareReadUnavailable = true;
+          return;
+        }
+        if (providerChecks.share(good(check)) !== true)
+          throw new Error("share contradiction");
+      },
+    );
+    if (unsupported(share)) {
+      shareAttempted = false;
+      result.results.share = "not qualified";
+    } else if (result.results.share !== "not qualified")
+      result.results.share = "qualified";
     result.results.versionDelete = "not qualified";
     if (versions?.[0] !== undefined) {
-      const version = versions[0]; journal.versions.add(version);
-      const deletion = await mutate("version-delete", { id: child, version }, undefined, async () => {
-        const remaining = providerChecks.versions(good(await read("versions", { id: child })));
-        if (!remaining || remaining.includes(version)) throw new Error("version contradiction");
-      });
-      result.results.versionDelete = unsupported(deletion) ? "not qualified" : "qualified";
+      const version = versions[0];
+      journal.versions.add(version);
+      const deletion = await mutate(
+        "version-delete",
+        { id: child, version },
+        undefined,
+        async () => {
+          const remaining = providerChecks.versions(
+            good(await read("versions", { id: child })),
+          );
+          if (!remaining || remaining.includes(version))
+            throw new Error("version contradiction");
+        },
+      );
+      result.results.versionDelete = unsupported(deletion)
+        ? "not qualified"
+        : "qualified";
     }
   };
   try {
@@ -438,13 +909,27 @@ export async function qualifyDiscovered(input: Setup, provider: Provider, operat
     await prepareCapacity();
     operator.reserve(64, 48);
     childName = runName();
-    child = await create(false, setup.prefix, childName, "qualification", binding !== "init-match" && binding !== "first-create-bound");
+    child = await create(
+      false,
+      setup.prefix,
+      childName,
+      "qualification",
+      binding !== "init-match" && binding !== "first-create-bound",
+    );
     await probeAnchor();
     await probeVersionsAndShare();
     complete = true;
   } catch {
-    result.failure = operator.tokenLost ? "token invalid or access lost" : "probe failed";
-    if (pending && !operator.tokenLost && !operator.rateLimited) { try { await reconcile(); } catch { /* One final bounded pass remains. */ } }
+    result.failure = operator.tokenLost
+      ? "token invalid or access lost"
+      : "probe failed";
+    if (pending && !operator.tokenLost && !operator.rateLimited) {
+      try {
+        await reconcile();
+      } catch {
+        /* One final bounded pass remains. */
+      }
+    }
   } finally {
     await finalize();
   }

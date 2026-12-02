@@ -86,11 +86,11 @@ at most 50 attempts per rolling 60 seconds. Each attempt reserves 6,200 ms,
 including its complete 5,000 ms upload/body deadline. Reserve each whole bounded
 action and cleanup before dispatch; unknown/unbounded routes refuse.
 
-| Allocation | Attempts | Elapsed limit |
-| --- | --- | --- |
-| Boundary/probes/reconciliation | 128 | 900,000 ms, including quiet start |
-| Cleanup/final verification | 48 | 600,000 ms |
-| Whole operator | 176 | 1,500,000 ms |
+| Allocation                     | Attempts | Elapsed limit                     |
+| ------------------------------ | -------- | --------------------------------- |
+| Boundary/probes/reconciliation | 128      | 900,000 ms, including quiet start |
+| Cleanup/final verification     | 48       | 600,000 ms                        |
+| Whole operator                 | 176      | 1,500,000 ms                      |
 
 Preparation has 10 minutes, runtime finalization 5 and overhead 5; runtime job
 has 45 minutes and isolated evidence 5. Unused cleanup reserve never enlarges

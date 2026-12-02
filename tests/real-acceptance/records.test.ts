@@ -11,10 +11,15 @@ it("TestBR471_v2_records_and_result_status", () => {
   for (let n = 460; n <= 473; n++) {
     const text = readFileSync(`business-rules/BR-${n}.md`, "utf8");
     expect(text).toContain("status: pending acceptance");
-    expect(text).toContain(`source: F-057 v${[460, 463, 468].includes(n) ? 1 : 2}`);
+    expect(text).toContain(
+      `source: F-057 v${[460, 463, 468].includes(n) ? 1 : 2}`,
+    );
     expect(text).toContain(`TestBR${n}_`);
-    expect(text).toContain(`version: ${[460, 463, 468, 472, 473].includes(n) ? 1 : 2}`);
-    if (![460, 463, 468, 472, 473].includes(n)) expect(text).toMatch(/## History[\s\S]*v2[\s\S]*F-057/u);
+    expect(text).toContain(
+      `version: ${[460, 463, 468, 472, 473].includes(n) ? 1 : 2}`,
+    );
+    if (![460, 463, 468, 472, 473].includes(n))
+      expect(text).toMatch(/## History[\s\S]*v2[\s\S]*F-057/u);
   }
   expect(readFileSync("business-rules/BR-015.md", "utf8")).toContain(
     "version: 9",
@@ -150,66 +155,62 @@ const renderingCases = [
 const casesWithB = renderingCases.flatMap((entry) =>
   [false, true].map((B) => ({ ...entry, B })),
 );
-it.each(casesWithB)(
-  "TestBR471_v2_records_and_result_status",
-  async (entry) => {
-    const c =
-      entry.candidate === "uncertain"
-        ? composition({ fault: "cleanup" })
-        : routeComposition(
-            entry.candidate === "share-delete" ? "anchor" : entry.candidate,
-            entry.candidate === "share-delete" ? "none" : entry.fault,
-          );
-    if (entry.candidate === "share-delete") {
-      const request = c.provider.request.bind(c.provider);
-      c.provider.request = (...parameters) =>
-        parameters[0] === "share-delete"
-          ? Promise.resolve({ status: 405 })
-          : request(...parameters);
-    }
-    Object.assign(
-      c.setup,
-      entry.B ? { B: { ...c.setup, token: "private-B-canary" } } : {},
-    );
-    const summary = await runQualification(runtimeDeps(c));
-    const results = {
-      ...qualified,
-      ...entry.changes,
-      B: "pending setup",
-    };
-    const failure = entry.success ? "none" : "probe failed";
-    expect(validateSummary(summary)).toEqual({
-      ...summary,
-      success: entry.success,
-      cleanup: entry.cleanup,
-      failure,
-      results,
-      policy: "qualified",
-      localState: "removed",
-    });
-    for (const line of [
-        "### 87-qualification-123.1-real-acceptance-workflow",
-        "Date: 2026-12-01",
-        "Command: `make real-acceptance MODE=qualification`",
-        `Actual-main SHA: \`${"a".repeat(40)}\``,
-        "Run: 123; attempt: 1",
-        `Runtime: ${entry.success ? "qualification complete" : "unsuccessful"}; policy: qualified; cleanup: ${entry.cleanup}; local state: removed; failure: ${failure}.`,
-        ...Object.entries(results).map(([key, value]) => `${key}: ${value}`),
-        `Maximum rolling-60-second attempts: ${String(summary.maximumWindow)}; pacing waits ms: ${String(summary.pacingWait)}. Cap is not achieved throughput. Timeouts are censored; percentile lowSample flags identify maximum-rank estimates.`,
-        "Direct probe only; no #77 product-traffic measurement. Phase 1 never claims full acceptance, activation, or #75/#87 closure.",
-        "```json",
-        JSON.stringify(summary.metrics),
-        "```",
-      ]) expect(render(summary)).toContain(line);
-  },
-);
+it.each(casesWithB)("TestBR471_v2_records_and_result_status", async (entry) => {
+  const c =
+    entry.candidate === "uncertain"
+      ? composition({ fault: "cleanup" })
+      : routeComposition(
+          entry.candidate === "share-delete" ? "anchor" : entry.candidate,
+          entry.candidate === "share-delete" ? "none" : entry.fault,
+        );
+  if (entry.candidate === "share-delete") {
+    const request = c.provider.request.bind(c.provider);
+    c.provider.request = (...parameters) =>
+      parameters[0] === "share-delete"
+        ? Promise.resolve({ status: 405 })
+        : request(...parameters);
+  }
+  Object.assign(
+    c.setup,
+    entry.B ? { B: { ...c.setup, token: "private-B-canary" } } : {},
+  );
+  const summary = await runQualification(runtimeDeps(c));
+  const results = {
+    ...qualified,
+    ...entry.changes,
+    B: "pending setup",
+  };
+  const failure = entry.success ? "none" : "probe failed";
+  expect(validateSummary(summary)).toEqual({
+    ...summary,
+    success: entry.success,
+    cleanup: entry.cleanup,
+    failure,
+    results,
+    policy: "qualified",
+    localState: "removed",
+  });
+  for (const line of [
+    "### 87-qualification-123.1-real-acceptance-workflow",
+    "Date: 2026-12-01",
+    "Command: `make real-acceptance MODE=qualification`",
+    `Actual-main SHA: \`${"a".repeat(40)}\``,
+    "Run: 123; attempt: 1",
+    `Runtime: ${entry.success ? "qualification complete" : "unsuccessful"}; policy: qualified; cleanup: ${entry.cleanup}; local state: removed; failure: ${failure}.`,
+    ...Object.entries(results).map(([key, value]) => `${key}: ${value}`),
+    `Maximum rolling-60-second attempts: ${String(summary.maximumWindow)}; pacing waits ms: ${String(summary.pacingWait)}. Cap is not achieved throughput. Timeouts are censored; percentile lowSample flags identify maximum-rank estimates.`,
+    "Direct probe only; no #77 product-traffic measurement. Phase 1 never claims full acceptance, activation, or #75/#87 closure.",
+    "```json",
+    JSON.stringify(summary.metrics),
+    "```",
+  ])
+    expect(render(summary)).toContain(line);
+});
 
 it("TestBR471_v2_records_and_result_status retained capacity documentation", () => {
   const docs = readFileSync("docs/real-acceptance.md", "utf8");
   expect(docs).toContain("at most 8 retained children");
-  expect(docs).toContain(
-    "eight",
-  );
+  expect(docs).toContain("eight");
   expect(docs).toContain(
     "the owner must manually purge only the verified disposable qualification children",
   );
@@ -220,7 +221,21 @@ it("TestBR471_v2_records_and_result_status retained capacity documentation", () 
 
 it("TestBR471_v2_records_and_result_status token-only recovery documentation", () => {
   const docs = readFileSync("docs/real-acceptance.md", "utf8");
-  for (const phrase of ["ACCEPTANCE_A_TOKEN", "kdrive-mcp-acceptance-marker", "Private", "created_by", "1700000000", "kdrive-mcp-acceptance-anchor-v2", "positive control", "identity", "recovery", "eight", "one disposable", "read-only"]) expect(docs).toContain(phrase);
+  for (const phrase of [
+    "ACCEPTANCE_A_TOKEN",
+    "kdrive-mcp-acceptance-marker",
+    "Private",
+    "created_by",
+    "1700000000",
+    "kdrive-mcp-acceptance-anchor-v2",
+    "positive control",
+    "identity",
+    "recovery",
+    "eight",
+    "one disposable",
+    "read-only",
+  ])
+    expect(docs).toContain(phrase);
   expect(docs).toMatch(/signed in as (?:account )?A/u);
   expect(docs).toMatch(/personal[\s\S]*web UI/u);
   expect(docs).toMatch(/token[\s\S]*marker[\s\S]*before[\s\S]*delet/u);
@@ -229,19 +244,43 @@ it("TestBR471_v2_records_and_result_status token-only recovery documentation", (
   const capability = readFileSync("capability-map.md", "utf8");
   expect(capability).toContain("F-057 v2");
   expect(capability).toContain("pending acceptance");
-  expect(readFileSync("CHANGELOG.md", "utf8")).toMatch(/Unreleased[\s\S]*token-only/u);
+  expect(readFileSync("CHANGELOG.md", "utf8")).toMatch(
+    /Unreleased[\s\S]*token-only/u,
+  );
   const learnings = readFileSync("learnings.md", "utf8");
-  for (const text of [">|", "brief", "set -o pipefail"]) expect(learnings).toContain(text);
+  for (const text of [">|", "brief", "set -o pipefail"])
+    expect(learnings).toContain(text);
 });
 
 import { v2Composition } from "./v2-double.ts";
 it("TestBR471_v2_records_and_result_status successful unavailable setter status", async () => {
   const c = v2Composition({ setter: 405 });
   const summary = await c.summary();
-  expect(summary).toMatchObject({ success: true, identityBinding: "first-create-bound", results: { anchor: "not run", timestamp: "not qualified", identity: "qualified", inventory: "qualified", B: "pending setup" } });
+  expect(summary).toMatchObject({
+    success: true,
+    identityBinding: "first-create-bound",
+    results: {
+      anchor: "not run",
+      timestamp: "not qualified",
+      identity: "qualified",
+      inventory: "qualified",
+      B: "pending setup",
+    },
+  });
   expect(validateSummary(summary)).toEqual(summary);
-  for (const identityBinding of ["unresolved", "contradiction", "not-attempted"]) expect(() => validateSummary({ ...summary, identityBinding })).toThrow();
-  for (const result of ["identity", "inventory", "versions"]) expect(() => validateSummary({ ...summary, results: { ...summary.results, [result]: "not run" } })).toThrow();
+  for (const identityBinding of [
+    "unresolved",
+    "contradiction",
+    "not-attempted",
+  ])
+    expect(() => validateSummary({ ...summary, identityBinding })).toThrow();
+  for (const result of ["identity", "inventory", "versions"])
+    expect(() =>
+      validateSummary({
+        ...summary,
+        results: { ...summary.results, [result]: "not run" },
+      }),
+    ).toThrow();
   expect(render(summary)).toContain("anchor: not run");
   expect(render(summary)).toContain("B: pending setup");
 });

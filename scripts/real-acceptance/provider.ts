@@ -26,13 +26,30 @@ export async function productionProvider(
   const { routes, mutationRoutes } = (await import(
     compiled("routes")
   )) as typeof import("../../src/kdrive/routes.ts");
-  const { PACKAGE_VERSION } = (await import(new URL("../../dist/version.js", import.meta.url).href)) as typeof import("../../src/version.ts");
-  const headers = { "user-agent": `kdrive-mcp-server/${PACKAGE_VERSION}`, "accept-encoding": "identity" };
+  const { PACKAGE_VERSION } = (await import(
+    new URL("../../dist/version.js", import.meta.url).href
+  )) as typeof import("../../src/version.ts");
+  const headers = {
+    "user-agent": `kdrive-mcp-server/${PACKAGE_VERSION}`,
+    "accept-encoding": "identity",
+  };
   const methods: Record<Alias, string[]> = {
-    init: ["GET"], item: ["GET"], children: ["GET"], download: ["GET"], storage: [],
-    directory: ["POST"], create: ["POST"], upload: ["POST"], timestamp: ["POST"],
-    versions: ["GET"], "version-delete": ["DELETE"], share: ["GET", "POST"],
-    "share-delete": ["DELETE"], trash: ["DELETE"], "trash-read": ["GET"], "trash-purge": ["DELETE"],
+    init: ["GET"],
+    item: ["GET"],
+    children: ["GET"],
+    download: ["GET"],
+    storage: [],
+    directory: ["POST"],
+    create: ["POST"],
+    upload: ["POST"],
+    timestamp: ["POST"],
+    versions: ["GET"],
+    "version-delete": ["DELETE"],
+    share: ["GET", "POST"],
+    "share-delete": ["DELETE"],
+    trash: ["DELETE"],
+    "trash-read": ["GET"],
+    "trash-purge": ["DELETE"],
   };
   const id = (value: number | undefined) => {
     if (!Number.isSafeInteger(value) || Number(value) < 1)
@@ -48,7 +65,8 @@ export async function productionProvider(
     const driveId = alias === "init" ? "" : id(params.drive);
     switch (alias) {
       case "init":
-        if (params.cursor !== undefined) throw new Error("snapshot cursor refused");
+        if (params.cursor !== undefined)
+          throw new Error("snapshot cursor refused");
         return routes.init();
       case "directory":
         return mutationRoutes.create(params.drive, Number(id(params.parent)));
@@ -65,7 +83,10 @@ export async function productionProvider(
       case "trash":
         return mutationRoutes.trash(params.drive, Number(id(params.id)));
       case "trash-read": {
-        const trashFilter = params.parent === undefined ? "" : "directory_id=" + id(params.parent) + "&";
+        const trashFilter =
+          params.parent === undefined
+            ? ""
+            : "directory_id=" + id(params.parent) + "&";
         return params.id === undefined
           ? {
               template: "/3/drive/{d}/trash",
@@ -219,7 +240,11 @@ export async function productionProvider(
         const reply = await get(
           transportModule.API_HOST,
           resolvedRoute.target,
-          { ...headers, accept: "application/json", authorization: `Bearer ${token}` },
+          {
+            ...headers,
+            accept: "application/json",
+            authorization: `Bearer ${token}`,
+          },
           signal,
         );
         if (alias === "download")
@@ -257,12 +282,7 @@ export async function productionProvider(
     async storage(location, signal) {
       const target = transportModule.storageTarget(location);
       if (!target) throw new Error("redirect refused");
-      const reply = await get(
-        target.host,
-        target.target,
-        headers,
-        signal,
-      );
+      const reply = await get(target.host, target.target, headers, signal);
       if (reply.status >= 300 && reply.status < 400)
         throw new Error("redirect refused");
       return { status: reply.status, content: reply.body.toString("utf8") };

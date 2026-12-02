@@ -183,7 +183,8 @@ async function qualifyLegacy(
           if (id === setup.anchor || item.name !== runName)
             throw new Error("child target contradiction");
           child = id;
-          if (result.results.identity === "not qualified") result.results.identity = "qualified";
+          if (result.results.identity === "not qualified")
+            result.results.identity = "qualified";
         },
       );
       if (unsupported(created)) {
@@ -388,6 +389,7 @@ export async function qualify(
 ) {
   // Abstract protocol checks remain injectable for isolated state-machine rehearsals.
   // The actual launcher always uses discovered, token-only production checks.
-  if (checks && "drive" in setup) return qualifyLegacy(setup, provider, operator, journal, checks);
+  if (checks && "drive" in setup)
+    return qualifyLegacy(setup, provider, operator, journal, checks);
   return qualifyDiscovered(setup, provider, operator, journal);
 }

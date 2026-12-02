@@ -15,11 +15,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { withinDeadline } from "../deadline.ts";
-import {
-  REPOSITORY,
-  type Api,
-  type Admission,
-} from "./admission.ts";
+import { REPOSITORY, type Api, type Admission } from "./admission.ts";
 import { Operator } from "./operator.ts";
 import { Journal, TOKEN_FAILURE, type Setup } from "./probe.ts";
 import { runQualification, type Provenance } from "./runtime.ts";
@@ -122,10 +118,15 @@ export function loadSetup(directory: string): Setup {
   )
     throw new Error("private directory refused");
   // Legacy B presence is ignored without opening or dereferencing any B file.
-  if (readdirSync(directory).some((name) => name !== "a-token" && !name.startsWith("b-")))
+  if (
+    readdirSync(directory).some(
+      (name) => name !== "a-token" && !name.startsWith("b-"),
+    )
+  )
     throw new Error("legacy setup refused");
   const token = guardedFile(directory, "a-token");
-  if (!/^[\x21-\x7e]{1,8192}$/u.test(token)) throw new Error("credential refused");
+  if (!/^[\x21-\x7e]{1,8192}$/u.test(token))
+    throw new Error("credential refused");
   return { token };
 }
 function context(): Provenance {

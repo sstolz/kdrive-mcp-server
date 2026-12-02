@@ -138,29 +138,50 @@ it("BR-468 timeouts are censored terminal samples and cancellation settles once"
 });
 
 import { v2Composition } from "./v2-double.ts";
-it.each(["probe", "cleanup"])("TestBR467_v2_direct_call_pacing_and_budget_bounds", async (phase) => {
-  const c = v2Composition();
-  let cleanup = false;
-  let limitedAt = -1;
-  let limitedTime = 0;
-  const finalize = c.operator.cleanup.bind(c.operator);
-  c.operator.cleanup = async () => { cleanup = true; await finalize(); };
-  c.before.push((request) => {
-    if (limitedAt === -1 && (phase === "probe" ? request.route === "upload" && !cleanup : request.route === "trash" && cleanup)) {
-      limitedAt = c.calls.length;
-      limitedTime = c.starts.at(-1)!;
-      return { status: 429 };
-    }
-    return undefined;
-  });
-  const result = await c.run();
-  expect(limitedAt).toBeGreaterThan(0);
-  expect(result.success).toBe(false);
-  expect(result.cleanup).not.toBe("clean");
-  expect(c.operator.rateLimited).toBe(true);
-  const limitedCall = c.calls[limitedAt - 1]!;
-  expect(c.calls.slice(limitedAt).filter((call) => call.route === limitedCall.route && call.method === limitedCall.method && call.params.id === limitedCall.params.id)).toEqual([]);
-  if (phase === "probe" && c.calls.length > limitedAt) expect(c.starts[limitedAt]! - limitedTime).toBeGreaterThanOrEqual(60_000);
-  expect(c.operator.maximumWindow).toBeLessThanOrEqual(50);
-  expect(c.calls.length).toBeLessThanOrEqual(176);
-});
+it.each(["probe", "cleanup"])(
+  "TestBR467_v2_direct_call_pacing_and_budget_bounds",
+  async (phase) => {
+    const c = v2Composition();
+    let cleanup = false;
+    let limitedAt = -1;
+    let limitedTime = 0;
+    const finalize = c.operator.cleanup.bind(c.operator);
+    c.operator.cleanup = async () => {
+      cleanup = true;
+      await finalize();
+    };
+    c.before.push((request) => {
+      if (
+        limitedAt === -1 &&
+        (phase === "probe"
+          ? request.route === "upload" && !cleanup
+          : request.route === "trash" && cleanup)
+      ) {
+        limitedAt = c.calls.length;
+        limitedTime = c.starts.at(-1)!;
+        return { status: 429 };
+      }
+      return undefined;
+    });
+    const result = await c.run();
+    expect(limitedAt).toBeGreaterThan(0);
+    expect(result.success).toBe(false);
+    expect(result.cleanup).not.toBe("clean");
+    expect(c.operator.rateLimited).toBe(true);
+    const limitedCall = c.calls[limitedAt - 1]!;
+    expect(
+      c.calls
+        .slice(limitedAt)
+        .filter(
+          (call) =>
+            call.route === limitedCall.route &&
+            call.method === limitedCall.method &&
+            call.params.id === limitedCall.params.id,
+        ),
+    ).toEqual([]);
+    if (phase === "probe" && c.calls.length > limitedAt)
+      expect(c.starts[limitedAt]! - limitedTime).toBeGreaterThanOrEqual(60_000);
+    expect(c.operator.maximumWindow).toBeLessThanOrEqual(50);
+    expect(c.calls.length).toBeLessThanOrEqual(176);
+  },
+);

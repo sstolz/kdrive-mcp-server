@@ -23,10 +23,19 @@ export type Alias = (typeof ROUTES)[number];
  * Trash collection reads are candidates; exact trash reads are selected in call(). */
 export function exploratory(route: Alias, method?: Method) {
   const observed: Partial<Record<Alias, Method>> = {
-    init: "GET", item: "GET", children: "GET", download: "GET",
-    directory: "POST", create: "POST", upload: "POST", trash: "DELETE",
+    init: "GET",
+    item: "GET",
+    children: "GET",
+    download: "GET",
+    directory: "POST",
+    create: "POST",
+    upload: "POST",
+    trash: "DELETE",
   };
-  return observed[route] === undefined || (method !== undefined && observed[route] !== method);
+  return (
+    observed[route] === undefined ||
+    (method !== undefined && observed[route] !== method)
+  );
 }
 export type Method = "GET" | "POST" | "DELETE";
 export interface Clock {

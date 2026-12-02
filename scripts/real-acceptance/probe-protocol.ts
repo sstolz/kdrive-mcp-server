@@ -10,11 +10,7 @@ import {
 export const TOKEN_FAILURE =
   "ACCEPTANCE_TOKEN_INVALID_OR_ACCESS_LOST: token invalid or access lost; verify test-drive access or replace the affected account token in the protected real-acceptance environment and update its expiry setup record";
 export type Status =
-  | "qualified"
-  | "not qualified"
-  | "pending setup"
-  | "failed"
-  | "not run";
+  "qualified" | "not qualified" | "pending setup" | "failed" | "not run";
 export type Setup = { token: string } | ResolvedSetup;
 export interface ResolvedSetup {
   token: string;
@@ -91,7 +87,12 @@ export class Journal {
     }
   }
 }
-export type IdentityBinding = "init-match" | "first-create-bound" | "contradiction" | "unresolved" | "not-attempted";
+export type IdentityBinding =
+  | "init-match"
+  | "first-create-bound"
+  | "contradiction"
+  | "unresolved"
+  | "not-attempted";
 export interface ProbeResult {
   fieldPresence?: import("./presence.ts").FieldPresence;
   identityBinding?: IdentityBinding;
@@ -141,7 +142,9 @@ export async function call(
   method: Method = "GET",
   params: Partial<Params> = {},
   body?: unknown,
-  expectedAccess = route === "trash-read" ? params.id !== undefined : !exploratory(route, method),
+  expectedAccess = route === "trash-read"
+    ? params.id !== undefined
+    : !exploratory(route, method),
 ) {
   operator.reserve(route === "download" ? 2 : 1, 24);
   const reply = await operator.call(
@@ -200,33 +203,67 @@ export function collectDrives(
     found.add(id);
   }
 }
-function verifySnapshotEnvelope(envelope: Record<string, unknown>, length: number) {
+function verifySnapshotEnvelope(
+  envelope: Record<string, unknown>,
+  length: number,
+) {
   for (const key of ["cursor", "next", "next_cursor", "next_page"])
-    if (envelope[key] !== undefined && envelope[key] !== null && envelope[key] !== "") throw new Error("inventory not qualified");
+    if (
+      envelope[key] !== undefined &&
+      envelope[key] !== null &&
+      envelope[key] !== ""
+    )
+      throw new Error("inventory not qualified");
   for (const key of ["has_more", "truncated", "incomplete"])
-    if (Object.hasOwn(envelope, key) && envelope[key] !== false) throw new Error("inventory not qualified");
+    if (Object.hasOwn(envelope, key) && envelope[key] !== false)
+      throw new Error("inventory not qualified");
   for (const key of ["total", "total_count"])
-    if (Object.hasOwn(envelope, key) && (!Number.isSafeInteger(envelope[key]) || envelope[key] !== length)) throw new Error("inventory not qualified");
+    if (
+      Object.hasOwn(envelope, key) &&
+      (!Number.isSafeInteger(envelope[key]) || envelope[key] !== length)
+    )
+      throw new Error("inventory not qualified");
 }
-function verifySnapshot(raw: Record<string, unknown>, data: Record<string, unknown>, length: number) {
+function verifySnapshot(
+  raw: Record<string, unknown>,
+  data: Record<string, unknown>,
+  length: number,
+) {
   verifySnapshotEnvelope(raw, length);
   verifySnapshotEnvelope(data, length);
 }
 /** Fixed non-paginated init snapshot; discovery binds identity through the marker. */
-export async function boundary(setup: ResolvedSetup, provider: Provider, operator: Operator) {
+export async function boundary(
+  setup: ResolvedSetup,
+  provider: Provider,
+  operator: Operator,
+) {
   const reply = good(await call(setup, provider, operator, "init"));
-  const data = object(reply.data), drives = array(data.drives);
-  if (reply.status !== 200 || drives.length > 32) throw new Error("inventory not qualified");
-  const raw = reply.raw ?? Object.fromEntries(Object.entries(reply).filter(([key]) => !["status", "headers"].includes(key)));
+  const data = object(reply.data),
+    drives = array(data.drives);
+  if (reply.status !== 200 || drives.length > 32)
+    throw new Error("inventory not qualified");
+  const raw =
+    reply.raw ??
+    Object.fromEntries(
+      Object.entries(reply).filter(
+        ([key]) => !["status", "headers"].includes(key),
+      ),
+    );
   verifySnapshot(raw, data, drives.length);
   const found = new Set<number>();
   for (const value of drives) {
-    const drive = object(value), id = numeric(drive.id);
-    if (found.has(id) || typeof drive.role !== "string" || !drive.role) throw new Error("inventory not qualified");
+    const drive = object(value),
+      id = numeric(drive.id);
+    if (found.has(id) || typeof drive.role !== "string" || !drive.role)
+      throw new Error("inventory not qualified");
     found.add(id);
   }
   if (found.size !== 1) throw new Error("sole drive required");
-  return { identity: "not qualified" as const, inventory: "qualified" as const };
+  return {
+    identity: "not qualified" as const,
+    inventory: "qualified" as const,
+  };
 }
 /** Injectable protocol decisions keep synthetic state-machine tests separate from
  * observed provider response shapes. Production always uses these fail-closed checks. */
@@ -242,7 +279,14 @@ export const providerChecks = {
   },
 };
 export type ProbeChecks = Omit<typeof providerChecks, "boundary"> & {
-  boundary(setup: ResolvedSetup, provider: Provider, operator: Operator): Promise<{ identity: "qualified" | "not qualified"; inventory: "qualified" }>;
+  boundary(
+    setup: ResolvedSetup,
+    provider: Provider,
+    operator: Operator,
+  ): Promise<{
+    identity: "qualified" | "not qualified";
+    inventory: "qualified";
+  }>;
 };
 export async function children(
   setup: ResolvedSetup,
@@ -274,14 +318,33 @@ export async function children(
   }
   throw new Error("prefix incomplete");
 }
-function verifyWriteTarget(setup: ResolvedSetup, journal: Journal, route: Alias, params: Partial<Params>) {
+function verifyWriteTarget(
+  setup: ResolvedSetup,
+  journal: Journal,
+  route: Alias,
+  params: Partial<Params>,
+) {
   if (!journal.legacy) {
     const child = params.id !== undefined && journal.targets.has(params.id);
-    const anchor = params.id === setup.anchor && journal.anchors.has(setup.anchor);
-    if (!((route === "upload" || route === "timestamp") && (child || anchor)) &&
-        !(["share", "share-delete", "trash", "trash-purge", "version-delete"].includes(route) && child))
+    const anchor =
+      params.id === setup.anchor && journal.anchors.has(setup.anchor);
+    if (
+      !((route === "upload" || route === "timestamp") && (child || anchor)) &&
+      !(
+        [
+          "share",
+          "share-delete",
+          "trash",
+          "trash-purge",
+          "version-delete",
+        ].includes(route) && child
+      )
+    )
       throw new Error("mutation target refused");
-    if (route === "version-delete" && !journal.versions.has(params.version ?? 0))
+    if (
+      route === "version-delete" &&
+      !journal.versions.has(params.version ?? 0)
+    )
       throw new Error("version target refused");
   }
 }

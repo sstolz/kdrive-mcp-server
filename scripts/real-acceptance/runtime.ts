@@ -90,7 +90,10 @@ export async function runQualification(
       dependencies.checks,
     );
     if (dependencies.checks && result.identityBinding === undefined) {
-      result.identityBinding = result.results.identity === "qualified" ? "init-match" : "not-attempted";
+      result.identityBinding =
+        result.results.identity === "qualified"
+          ? "init-match"
+          : "not-attempted";
     }
   } catch {
     result.success = false;

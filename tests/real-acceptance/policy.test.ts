@@ -238,17 +238,27 @@ it("BR-463 release workflow remains byte-for-byte unchanged", () => {
   );
 });
 
-
 it.each([
-  "ACCEPTANCE_A_IDENTITY", "ACCEPTANCE_A_DRIVES", "ACCEPTANCE_PROBE",
-  "ACCEPTANCE_B_TOKEN", "ACCEPTANCE_B_IDENTITY", "ACCEPTANCE_B_DRIVES",
+  "ACCEPTANCE_A_IDENTITY",
+  "ACCEPTANCE_A_DRIVES",
+  "ACCEPTANCE_PROBE",
+  "ACCEPTANCE_B_TOKEN",
+  "ACCEPTANCE_B_IDENTITY",
+  "ACCEPTANCE_B_DRIVES",
 ])("TestBR015_v9_acceptance_secret_policy", (secret) => {
   const parsed = object(workflow());
   const jobs = object(parsed.jobs);
   const runtime = object(jobs["real-acceptance"]);
   const steps = runtime.steps as Record<string, unknown>[];
-  const provision = steps.find((step) => JSON.stringify(step).includes("secrets.ACCEPTANCE_A_TOKEN"));
+  const provision = steps.find((step) =>
+    JSON.stringify(step).includes("secrets.ACCEPTANCE_A_TOKEN"),
+  );
   expect(provision).toBeDefined();
-  provision!.env = { ...object(provision!.env), LEGACY: "${{ secrets." + secret + " }}" };
-  expect(() => { validatePolicy({ "real-acceptance.yml": parsed }); }).toThrow();
+  provision!.env = {
+    ...object(provision!.env),
+    LEGACY: "${{ secrets." + secret + " }}",
+  };
+  expect(() => {
+    validatePolicy({ "real-acceptance.yml": parsed });
+  }).toThrow();
 });
