@@ -28,6 +28,10 @@ User-facing changes follow Keep a Changelog and Semantic Versioning.
 
 ### Changed
 
+- Pending acceptance (#87, F-057 v2): token-only protected qualification with
+  owner-created marker discovery, first-create identity binding, bounded retained
+  trash inspection, schema-v2 presence evidence and product request headers.
+
 - #87 / BR-015 v8 (pending acceptance): workflow-wide qualification-secret and
   protected-environment policy. Qualification never activates later acceptance
   phases or closes #75/#87.

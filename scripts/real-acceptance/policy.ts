@@ -7,15 +7,7 @@ export const UPLOAD =
   "actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02";
 export const DOWNLOAD =
   "actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093";
-export const SECRET_NAMES = [
-  "ACCEPTANCE_A_TOKEN",
-  "ACCEPTANCE_A_IDENTITY",
-  "ACCEPTANCE_A_DRIVES",
-  "ACCEPTANCE_PROBE",
-  "ACCEPTANCE_B_TOKEN",
-  "ACCEPTANCE_B_IDENTITY",
-  "ACCEPTANCE_B_DRIVES",
-] as const;
+export const SECRET_NAMES = ["ACCEPTANCE_A_TOKEN"] as const;
 function keys(value: Record<string, unknown>, names: string[]) {
   if (Object.keys(value).some((name) => !names.includes(name)))
     throw new Error("workflow keys");
@@ -23,7 +15,7 @@ function keys(value: Record<string, unknown>, names: string[]) {
 function equal(actual: unknown, expected: unknown) {
   if (!isDeepStrictEqual(actual, expected)) throw new Error("workflow policy");
 }
-/** BR-015 v8: traverse parsed forms, including reusable jobs and expressions. */
+/** BR-015 v9: traverse parsed forms, including reusable jobs and expressions. */
 export function validatePolicy(workflows: Record<string, unknown>) {
   for (const [file, value] of Object.entries(workflows)) {
     if (file === "real-acceptance.yml") validateQualification(value);

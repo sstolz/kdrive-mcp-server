@@ -4,7 +4,7 @@ import {
   distribution,
 } from "../../scripts/real-acceptance/operator.ts";
 
-it("TestBR467_direct_call_pacing_and_budget_bounds", async () => {
+it("TestBR467_v2_direct_call_pacing_and_budget_bounds", async () => {
   let time = 0;
   const starts: number[] = [];
   const operator = new Operator({
@@ -136,3 +136,65 @@ it("BR-468 timeouts are censored terminal samples and cancellation settles once"
   });
   expect(operator.pacingWait).toBe(61_200);
 });
+
+import { v2Composition } from "./v2-double.ts";
+it.each(["probe", "cleanup"])(
+  "TestBR467_v2_direct_call_pacing_and_budget_bounds",
+  async (phase) => {
+    const c = v2Composition();
+    let cleanup = false;
+    let limitedAt = -1;
+    let limitedTime = 0;
+    const finalize = c.operator.cleanup.bind(c.operator);
+    c.operator.cleanup = async () => {
+      cleanup = true;
+      await finalize();
+    };
+    c.before.push((request) => {
+      if (
+        limitedAt === -1 &&
+        (phase === "probe"
+          ? request.route === "upload" && !cleanup
+          : request.route === "trash" && cleanup)
+      ) {
+        limitedAt = c.calls.length;
+        limitedTime = c.starts.at(-1)!;
+        return { status: 429 };
+      }
+      return undefined;
+    });
+    const result = await c.summary();
+    expect(limitedAt).toBeGreaterThan(0);
+    expect(result.success).toBe(false);
+    expect(result.cleanup).not.toBe("clean");
+    expect(c.operator.rateLimited).toBe(true);
+    const limitedCall = c.calls[limitedAt - 1]!;
+    expect(
+      c.calls
+        .slice(limitedAt)
+        .filter(
+          (call) =>
+            call.route === limitedCall.route &&
+            call.method === limitedCall.method &&
+            call.params.id === limitedCall.params.id,
+        ),
+    ).toEqual([]);
+    expect(c.calls.length).toBeGreaterThan(limitedAt);
+    if (phase === "probe")
+      expect(c.starts[limitedAt]! - limitedTime).toBe(60_000);
+    if (phase === "cleanup") {
+      const laterStarts = c.starts.slice(limitedAt);
+      expect(laterStarts.length).toBeGreaterThan(0);
+      let previous = limitedTime;
+      for (const start of laterStarts) {
+        expect(start - previous).toBe(1200);
+        previous = start;
+      }
+      expect(
+        c.operator.metrics().reduce((sum, row) => sum + row.rateLimited, 0),
+      ).toBe(1);
+    }
+    expect(c.operator.maximumWindow).toBeLessThanOrEqual(50);
+    expect(c.calls.length).toBeLessThanOrEqual(176);
+  },
+);

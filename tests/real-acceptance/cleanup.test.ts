@@ -11,11 +11,10 @@ function restart(components: ReturnType<typeof composition>) {
     components.provider,
     fresh.operator,
     fresh.journal,
-    components.checks,
   );
 }
 it.each(["versions", "trash"] as const)(
-  "BR-461 mid-run %s 401 preserves the diagnostic and stops requests",
+  "BR-461 mid-run %s 401 uses the reviewed method/route classification",
   async (unauthorizedRoute) => {
     const components = composition();
     const request = components.provider.request.bind(components.provider);
@@ -34,13 +33,25 @@ it.each(["versions", "trash"] as const)(
       components.provider,
       components.operator,
       components.journal,
-      components.checks,
     );
     expect(afterUnauthorized).toBe(true);
-    expect(result.failure).toBe("token invalid or access lost");
-    expect(result.cleanup).toBe("unresolved");
-    expect(result.success).toBe(false);
-    expect(laterRequests).toBe(0);
+    expect(result.failure).toBe(
+      unauthorizedRoute === "versions"
+        ? "none"
+        : "token invalid or access lost",
+    );
+    expect(result.cleanup).toBe(
+      unauthorizedRoute === "versions"
+        ? "retained trash/history"
+        : "unresolved",
+    );
+    expect(result.success).toBe(unauthorizedRoute === "versions");
+    expect(components.operator.tokenLost).toBe(unauthorizedRoute === "trash");
+    if (unauthorizedRoute === "versions") {
+      expect(result.results.versions).toBe("not qualified");
+      expect(laterRequests).toBeGreaterThan(0);
+      expect(components.provider.trashed).toBe(true);
+    } else expect(laterRequests).toBe(0);
     expect(
       components.provider.writes.some((write) => write.route === "create"),
     ).toBe(true);
@@ -77,33 +88,33 @@ it.each(blockedOwners)(
       components.provider,
       components.operator,
       components.journal,
-      components.checks,
     );
     expect(result).toEqual({
+      identityBinding: variant === "normal" ? "init-match" : "not-attempted",
+      fieldPresence: expect.any(Object) as unknown,
       success: false,
-      failure: "refused",
+      failure: "probe failed",
       cleanup: "not needed",
       results: {
         identity: variant === "normal" ? "qualified" : "not qualified",
         inventory: "qualified",
-        anchor: "not qualified",
-        versions: "not qualified",
-        share: "not qualified",
-        trash: "not qualified",
-        timestamp: "not qualified",
-        versionDelete: "not qualified",
-        trashPurge: "not qualified",
+        anchor: "not run",
+        versions: "not run",
+        share: "not run",
+        trash: "not run",
+        timestamp: "not run",
+        versionDelete: "not run",
+        trashPurge: "not run",
         B: "pending setup",
       },
     });
     expect(components.provider.calls).toEqual([
       "init",
-      "init",
-      "item",
-      "item",
-      "download",
       "children",
-      "trash-read",
+      "item",
+      "children",
+      "item",
+      ...(target === 11 ? ["children", "item"] : []),
     ]);
     expect(components.provider.writes).toEqual([]);
     expect(components.journal.entries).toEqual([]);
@@ -118,14 +129,13 @@ it.each(["9", 9])(
       components.provider,
       components.operator,
       components.journal,
-      components.checks,
     );
     expect(result).toMatchObject({
       success: true,
       failure: "none",
       cleanup: "retained trash/history",
     });
-    expect(result.results.identity).toBe("not qualified");
+    expect(result.results.identity).toBe("qualified");
     expect(result.results.inventory).toBe("qualified");
     expect(
       components.provider.writes.filter((write) => write.route === "create"),
@@ -149,7 +159,6 @@ it.each(faultOutcomes)(
       components.provider,
       components.operator,
       components.journal,
-      components.checks,
     );
     expect(result).toMatchObject({
       success: false,
@@ -171,7 +180,6 @@ it.each(["cleanup", "residual"] as const)(
       components.provider,
       components.operator,
       components.journal,
-      components.checks,
     );
     expect(initial.cleanup).toBe(
       fault === "cleanup" ? "unresolved" : "not needed",
@@ -197,7 +205,6 @@ it("BR-466 known disposed retained trash permits a fresh restart", async () => {
     components.provider,
     components.operator,
     components.journal,
-    components.checks,
   );
   expect(initial).toMatchObject({
     success: true,
@@ -211,11 +218,12 @@ it("BR-466 known disposed retained trash permits a fresh restart", async () => {
     failure: "none",
     cleanup: "retained trash/history",
   });
+  // Four capacity reads, four disposal/control reads, one purge-target read.
   expect(
     components.provider.calls
       .slice(requestsBefore)
       .filter((route) => route === "trash-read"),
-  ).toHaveLength(4);
+  ).toHaveLength(9);
   expect(
     components.provider.writes.filter((write) => write.route === "create"),
   ).toHaveLength(2);
@@ -235,6 +243,8 @@ it.each(["incomplete", "unknown-child"])(
               : [
                   {
                     id: 99,
+                    drive_id: 101,
+                    type: "file",
                     parent_id: 10,
                     created_by: "9",
                     name: "unknown-child",
@@ -289,13 +299,7 @@ it.each(removalFailures)(
       }
       return reply;
     };
-    const result = await qualify(
-      c.setup,
-      c.provider,
-      c.operator,
-      c.journal,
-      c.checks,
-    );
+    const result = await qualify(c.setup, c.provider, c.operator, c.journal);
     expect(dispatched).toBe(true);
     expect(result.success).toBe(false);
     expect(result.failure).toBe("probe failed");
@@ -310,12 +314,13 @@ it.each(removalFailures)(
       { route: "upload", id: 11 },
       { route: "timestamp", id: 11 },
     ]);
-    expect(c.attempted.slice(-4)).toEqual([
-      "children:GET",
-      "item:GET",
-      "download:GET",
-      "item:GET",
-    ]);
+    // Restoration verifies the anchor once; the clean final state then lists
+    // the prefix without re-verifying the anchor (87-code-decision-4-fable F1).
+    expect(c.attempted.slice(-3)).toEqual(
+      route === "share-delete"
+        ? ["item:GET", "item:GET", "download:GET"]
+        : ["item:GET", "download:GET", "children:GET"],
+    );
     const signal = new AbortController().signal;
     const item = await request(
       "item",
@@ -359,13 +364,7 @@ it.each(["lost-response", "contradicted-readback", "unverifiable"])(
       }
       return reply;
     };
-    const result = await qualify(
-      c.setup,
-      c.provider,
-      c.operator,
-      c.journal,
-      c.checks,
-    );
+    const result = await qualify(c.setup, c.provider, c.operator, c.journal);
     expect(result.success).toBe(false);
     expect(result.failure).toBe("probe failed");
     expect(result.results.share).toBe("not run");
@@ -391,12 +390,33 @@ it.each(["lost-response", "contradicted-readback", "unverifiable"])(
               "share:GET:12",
             ],
     );
-    expect(c.attempted.slice(-4)).toEqual([
-      "children:GET",
-      "item:GET",
-      "download:GET",
-      "item:GET",
-    ]);
+    // Restoration verifies the anchor once; the clean final state then lists
+    // the prefix without re-verifying the anchor (87-code-decision-4-fable F1).
+    expect(c.attempted.slice(-3)).toEqual(
+      fault === "unverifiable"
+        ? ["item:GET", "item:GET", "download:GET"]
+        : ["item:GET", "download:GET", "children:GET"],
+    );
+    expect(
+      await request(
+        "item",
+        "GET",
+        { drive: 101, id: 11 },
+        undefined,
+        new AbortController().signal,
+        c.setup.token,
+      ),
+    ).toMatchObject({ data: { last_modified_at: c.setup.modified } });
+    expect(
+      await request(
+        "download",
+        "GET",
+        { drive: 101, id: 11 },
+        undefined,
+        new AbortController().signal,
+        c.setup.token,
+      ),
+    ).toMatchObject({ content: c.setup.initial });
   },
 );
 
@@ -422,19 +442,13 @@ it.each(["wrong-name", "anchor-id"])(
         return { status: 200, data: [], has_more: false };
       return reply;
     };
-    const result = await qualify(
-      c.setup,
-      c.provider,
-      c.operator,
-      c.journal,
-      c.checks,
-    );
+    const result = await qualify(c.setup, c.provider, c.operator, c.journal);
     expect(result.success).toBe(false);
     expect(result.failure).toBe("probe failed");
     expect(result.cleanup).toBe("unresolved");
     expect(c.journal.unresolved).toBe(true);
     expect(c.provider.writes).toEqual([{ route: "create" }]);
-    expect(c.provider.calls.slice(-2)).toEqual(["item", "children"]);
+    expect(c.provider.calls.slice(-2)).toEqual(["children", "children"]);
   },
 );
 
@@ -465,7 +479,7 @@ const candidateDenials = [
   },
   {
     route: "timestamp",
-    changes: { timestamp: "not qualified", anchor: "not qualified" },
+    changes: { timestamp: "not qualified", anchor: "not run" },
     cleanup: "clean",
     success: true,
   },
@@ -483,16 +497,12 @@ it.each(candidateDenials)(
       }
       return request(...parameters);
     };
-    const result = await qualify(
-      c.setup,
-      c.provider,
-      c.operator,
-      c.journal,
-      c.checks,
-    );
+    const result = await qualify(c.setup, c.provider, c.operator, c.journal);
     expect(denials).toBe(1);
     expect(c.operator.tokenLost).toBe(false);
     expect(result).toEqual({
+      identityBinding: "init-match",
+      fieldPresence: expect.any(Object) as unknown,
       success,
       cleanup,
       failure: success ? "none" : "probe failed",
@@ -511,22 +521,39 @@ it.each(candidateDenials)(
       },
     });
     expect(c.provider.trashed).toBe(true);
-    expect(c.attempted.slice(-4)).toEqual([
-      "children:GET",
-      "item:GET",
-      "download:GET",
-      "item:GET",
-    ]);
+    // Restoration verifies the anchor once; the clean final state then lists
+    // the prefix without re-verifying it (87-code-decision-4-fable F1). With
+    // the timestamp setter unqualified the anchor is never written, so only
+    // the final state verifies it, after listing the prefix.
+    const finalCalls: Record<string, string[]> = {
+      "share-delete": ["item:GET", "item:GET", "download:GET"],
+      timestamp: ["children:GET", "item:GET", "download:GET"],
+    };
+    expect(c.attempted.slice(-3)).toEqual(
+      finalCalls[route] ?? ["item:GET", "download:GET", "children:GET"],
+    );
+    expect(
+      await request(
+        "item",
+        "GET",
+        { drive: 101, id: 11 },
+        undefined,
+        new AbortController().signal,
+        c.setup.token,
+      ),
+    ).toMatchObject({ data: { last_modified_at: c.setup.modified } });
   },
 );
 
 it.each([8, 9])(
-  "TestBR466 retained-trash bound admits exactly eight, count=%s",
+  "TestBR466 retained-trash capacity reserves a child slot, retained=%s",
   async (count) => {
     const c = composition({ unsupported: true });
     const request = c.provider.request.bind(c.provider);
     const retained = Array.from({ length: count }, (_, index) => ({
       id: 100 + index,
+      drive_id: 101,
+      type: "file",
       parent_id: 10,
       created_by: 9,
       name: `qualification-${String(index).padStart(32, "0")}`,
@@ -546,23 +573,503 @@ it.each([8, 9])(
       }
       return request(...parameters);
     };
-    const result = await qualify(
-      c.setup,
-      c.provider,
-      c.operator,
-      c.journal,
-      c.checks,
-    );
-    expect(result.success).toBe(count === 8);
-    expect(result.failure).toBe(count === 8 ? "none" : "probe failed");
-    expect(result.cleanup).toBe(
-      count === 8 ? "retained trash/history" : "not needed",
-    );
-    expect(c.provider.writes.map((entry) => entry.route)).toEqual(
-      count === 8
-        ? ["create", "timestamp", "upload", "share", "trash", "trash-purge"]
-        : [],
-    );
+    const result = await qualify(c.setup, c.provider, c.operator, c.journal);
+    expect(result.success).toBe(false);
+    expect(result.failure).toBe("probe failed");
+    expect(result.cleanup).toBe("not needed");
+    expect(c.provider.writes).toEqual([]);
     expect(c.journal.unresolved).toBe(false);
+  },
+);
+
+import {
+  v2Composition,
+  retained,
+  prefixName,
+  anchorName,
+  canonical,
+  canonicalTime,
+  jsonReply,
+} from "./v2-double.ts";
+
+it.each([false, true])(
+  "TestBR466_v2_bootstrap_anchor_and_finalizer_reconciliation",
+  async (bootstrap) => {
+    const c = v2Composition({ bootstrap });
+    const result = await c.summary();
+    expect(result).toMatchObject({
+      success: true,
+      identityBinding: "first-create-bound",
+    });
+    const prefix = [...c.items.values()].filter(
+      (item) => item.name === prefixName,
+    );
+    const anchor = [...c.items.values()].filter(
+      (item) => item.name === anchorName,
+    );
+    expect(prefix).toHaveLength(1);
+    expect(anchor).toHaveLength(1);
+    expect(c.content.get(Number(anchor[0]!.id))).toBe(canonical);
+    expect(anchor[0]!.last_modified_at).toBe(canonicalTime);
+    const creates = c.writes.filter(
+      (call) => call.route === "create" && call.params.name !== anchorName,
+    );
+    expect(creates).toHaveLength(1);
+    const bindingCreate = c.calls.findIndex(
+      (call) =>
+        call.route === (bootstrap ? "directory" : "create") &&
+        call.method === "POST",
+    );
+    const returnedId = c.journal.entries.find(
+      (entry) => entry.route === "timestamp",
+    )?.params.id;
+    const bindingRead = c.calls.findIndex(
+      (call, index) =>
+        index > bindingCreate &&
+        call.route === "item" &&
+        call.params.id === (bootstrap ? Number(prefix[0]!.id) : returnedId),
+    );
+    expect(bindingRead).toBeGreaterThan(bindingCreate);
+    for (const [index, call] of c.calls.entries()) {
+      if (
+        [
+          "versions",
+          "share",
+          "timestamp",
+          "version-delete",
+          "trash-purge",
+        ].includes(call.route)
+      )
+        expect(index).toBeGreaterThan(bindingRead);
+    }
+    if (bootstrap) {
+      expect(
+        c.writes.filter((call) => call.route === "directory"),
+      ).toHaveLength(1);
+      expect(
+        c.writes.filter(
+          (call) => call.route === "create" && call.params.name === anchorName,
+        ),
+      ).toHaveLength(1);
+    } else {
+      expect(c.writes.filter((call) => call.route === "directory")).toEqual([]);
+      expect(
+        c.writes.filter(
+          (call) => call.route === "create" && call.params.name === anchorName,
+        ),
+      ).toEqual([]);
+    }
+  },
+);
+
+it.each([
+  "content",
+  "timestamp",
+  "owner",
+  "type",
+  "parent",
+  "cycle",
+  "gap",
+  "duplicate-prefix",
+  "duplicate-anchor",
+  "live-child",
+])(
+  "TestBR466_v2_bootstrap_anchor_and_finalizer_reconciliation",
+  async (variant) => {
+    const c = v2Composition();
+    if (variant === "content") c.content.set(11, "changed-canary");
+    if (variant === "timestamp")
+      c.items.get(11)!.last_modified_at = canonicalTime + 1;
+    if (variant === "owner") c.items.get(10)!.created_by = 88;
+    if (variant === "type") c.items.get(10)!.type = "file";
+    if (["parent", "cycle", "gap"].includes(variant)) {
+      const id = variant === "parent" ? 11 : 10;
+      const parents: Record<string, number> = { parent: 1, cycle: 10, gap: 99 };
+      const parent = parents[variant];
+      c.faults.push((call, reply) =>
+        call.route === "item" && call.params.id === id
+          ? { ...reply, data: { ...(reply.data as object), parent_id: parent } }
+          : undefined,
+      );
+    }
+    if (variant.startsWith("duplicate")) {
+      const original = c.items.get(variant === "duplicate-prefix" ? 10 : 11)!;
+      c.items.set(99, { ...original, id: 99 });
+    }
+    if (variant === "live-child")
+      c.items.set(99, { ...retained(99), status: "ok" });
+    const result = await c.run();
+    expect(result.success, variant).toBe(false);
+    expect(c.writes, variant).toEqual([]);
+  },
+);
+
+it.each(["missing", "null", "invalid", "foreign"])(
+  "TestBR466_v2_bootstrap_anchor_and_finalizer_reconciliation",
+  async (variant) => {
+    for (const bootstrap of [false, true]) {
+      const c = v2Composition({ bootstrap });
+      let created: number | undefined;
+      let contradicted = false;
+      c.faults.push((call, reply) => {
+        if (
+          (call.route === "directory" || call.route === "create") &&
+          call.method === "POST"
+        )
+          created = (reply.data as { id: number }).id;
+        if (
+          created !== undefined &&
+          ["item", "trash-read"].includes(call.route) &&
+          call.params.id === created
+        ) {
+          contradicted = true;
+          const data = { ...(reply.data as Record<string, unknown>) };
+          if (variant === "missing") delete data.created_by;
+          else
+            data.created_by =
+              variant === "null" ? null : variant === "invalid" ? {} : 88;
+          return { ...reply, data };
+        }
+        return undefined;
+      });
+      const result = await c.summary();
+      expect(contradicted).toBe(true);
+      expect(result).toMatchObject({
+        success: false,
+        identityBinding: "contradiction",
+      });
+      expect(
+        c.writes.filter((call) =>
+          [
+            "timestamp",
+            "upload",
+            "share",
+            "share-delete",
+            "version-delete",
+            "trash-purge",
+          ].includes(call.route),
+        ),
+      ).toEqual([]);
+      expect(
+        c.writes.filter(
+          (call) =>
+            call.method === "DELETE" && [3, 10, 11].includes(call.params.id!),
+        ),
+      ).toEqual([]);
+      expect(c.writes.filter((call) => call.method === "DELETE")).toEqual(
+        bootstrap
+          ? []
+          : [
+              {
+                route: "trash",
+                method: "DELETE",
+                params: { drive: 101, id: created },
+                body: undefined,
+                token: c.setup.token,
+              },
+            ],
+      );
+      expect([...c.journal.targets]).toEqual(bootstrap ? [] : [created]);
+    }
+  },
+);
+
+it.each(["intent", "dispatch", "readback", "ack"])(
+  "TestBR466_v2_bootstrap_anchor_and_finalizer_reconciliation",
+  async (checkpoint) => {
+    const c = v2Composition({ bootstrap: true });
+    let injected = false;
+    if (checkpoint === "intent" || checkpoint === "ack") {
+      const record = c.journal.record.bind(c.journal);
+      c.journal.record = (entry) => {
+        if (
+          !injected &&
+          entry.route === "directory" &&
+          entry.state === (checkpoint === "intent" ? "intent" : "ack")
+        ) {
+          injected = true;
+          throw new Error("private-journal-canary");
+        }
+        record(entry);
+      };
+    } else
+      c.faults.push((call) => {
+        if (
+          !injected &&
+          ((checkpoint === "dispatch" && call.route === "directory") ||
+            (checkpoint === "readback" &&
+              call.route === "item" &&
+              call.params.id === 20))
+        ) {
+          injected = true;
+          throw new Error("private-create-canary");
+        }
+        return undefined;
+      });
+    const result = await c.summary();
+    expect(injected).toBe(true);
+    expect(result.success).toBe(false);
+    if (checkpoint !== "ack")
+      expect(result.identityBinding).toBe(
+        checkpoint === "intent" ? "not-attempted" : "unresolved",
+      );
+    expect(c.writes.filter((call) => call.route === "directory")).toHaveLength(
+      checkpoint === "intent" ? 0 : 1,
+    );
+    expect(
+      c.writes.filter(
+        (call) => call.route === "create" || call.method === "DELETE",
+      ),
+    ).toEqual([]);
+  },
+);
+
+it.each(["zero", "multiple", "incomplete", "wrong-owner", "exact"])(
+  "TestBR466_v2_bootstrap_anchor_and_finalizer_reconciliation",
+  async (variant) => {
+    const c = v2Composition();
+    let lost = false;
+    let reconciliations = 0;
+    c.faults.push((call, reply) => {
+      if (call.route === "create") {
+        lost = true;
+        throw new Error("private-lost-reply");
+      }
+      if (lost && call.route === "children" && call.params.id === 10) {
+        const children = [...c.items.values()].filter(
+          (item) =>
+            item.parent_id === 10 && item.id !== 11 && item.status === "ok",
+        );
+        if (children.length) reconciliations++;
+        const selected =
+          variant === "zero"
+            ? []
+            : variant === "multiple"
+              ? [...children, { ...children[0], id: 999 }]
+              : variant === "wrong-owner"
+                ? children.map((item) => ({ ...item, created_by: 88 }))
+                : children;
+        return jsonReply({
+          result: "success",
+          data: [c.items.get(11), ...selected],
+          has_more: variant === "incomplete",
+        });
+      }
+      return reply;
+    });
+    const result = await c.run();
+    expect(result.success).toBe(false);
+    expect(c.writes.filter((call) => call.route === "create")).toHaveLength(1);
+    expect(reconciliations).toBe(variant === "exact" ? 1 : 2);
+    expect(result.cleanup).toBe(
+      variant === "exact" ? "retained trash/history" : "unresolved",
+    );
+    expect(
+      c.writes.filter((call) =>
+        ["upload", "timestamp", "share"].includes(call.route),
+      ),
+    ).toEqual([]);
+  },
+);
+
+it.each([
+  "malformed",
+  "incomplete",
+  "owner",
+  "foreign-live",
+  "filtered-extra",
+  "fallback",
+  "partial-eight",
+  "eight",
+])(
+  "TestBR466_v2_bootstrap_anchor_and_finalizer_reconciliation",
+  async (variant) => {
+    const c = v2Composition({ purge: 405 });
+    const count = ["partial-eight", "eight"].includes(variant) ? 8 : 1;
+    for (let i = 0; i < count; i++) c.items.set(100 + i, retained(100 + i));
+    if (variant === "owner") c.items.get(100)!.created_by = 88;
+    if (variant === "foreign-live") c.items.get(100)!.status = "ok";
+    let unfiltered = 0;
+    let created = false;
+    c.before.push((call) => {
+      if (call.route === "create") created = true;
+      if (
+        call.route === "trash-read" &&
+        call.params.id === undefined &&
+        call.params.parent !== undefined &&
+        variant === "fallback"
+      )
+        return { status: 400 };
+      return undefined;
+    });
+    c.faults.push((call, reply) => {
+      if (call.route !== "trash-read" || call.params.id !== undefined)
+        return undefined;
+      if (call.params.parent === undefined && !created) unfiltered++;
+      if (variant === "incomplete") return { ...reply, has_more: true };
+      if (variant === "malformed") return { ...reply, data: [null] };
+      if (variant === "partial-eight" && call.params.parent !== undefined)
+        return { ...reply, data: [retained(100)] };
+      if (variant === "filtered-extra" && call.params.parent === undefined)
+        return { ...reply, data: [] };
+      return undefined;
+    });
+    const result = await c.run();
+    expect(result.success).toBe(variant === "fallback");
+    if (variant !== "fallback") expect(c.writes).toEqual([]);
+    if (
+      ["fallback", "partial-eight", "eight", "filtered-extra"].includes(variant)
+    )
+      expect(unfiltered).toBe(1);
+  },
+);
+
+it.each([
+  "valid",
+  "empty",
+  "duplicate",
+  "wrong-id",
+  "owner",
+  "parent",
+  "status",
+  "incomplete",
+  "fallback-found",
+  "fallback-missing",
+])(
+  "TestBR466_v2_bootstrap_anchor_and_finalizer_reconciliation",
+  async (variant) => {
+    const c = v2Composition();
+    c.items.set(100, retained(100));
+    let trashed: number | undefined;
+    let controlSeen = false;
+    let unfilteredControl = 0;
+    c.faults.push((call, reply) => {
+      if (call.route === "trash" && reply.status === 200)
+        trashed = call.params.id;
+      if (call.route === "trash-purge") expect(controlSeen).toBe(true);
+      if (
+        trashed === undefined ||
+        call.route !== "trash-read" ||
+        call.params.id !== undefined
+      )
+        return undefined;
+      controlSeen = true;
+      if (call.params.parent === undefined) unfilteredControl++;
+      if (
+        variant === "valid" ||
+        (variant === "fallback-found" && call.params.parent === undefined)
+      )
+        return undefined;
+      const child = c.items.get(trashed)!;
+      let data: unknown[] = [retained(100), child];
+      if (["empty", "fallback-found", "fallback-missing"].includes(variant))
+        data = [retained(100)];
+      if (variant === "duplicate") data.push(child);
+      if (variant === "wrong-id") data = [retained(100), { ...child, id: 999 }];
+      if (["owner", "parent", "status"].includes(variant))
+        data = [
+          retained(100),
+          {
+            ...child,
+            [(
+              {
+                owner: "created_by",
+                parent: "parent_id",
+                status: "status",
+              } as Record<string, string>
+            )[variant]!]: (
+              { owner: 99, parent: 99, status: "ok" } as Record<string, unknown>
+            )[variant],
+          },
+        ];
+      return { ...reply, data, has_more: variant === "incomplete" };
+    });
+    const result = await c.run();
+    expect(controlSeen).toBe(true);
+    expect(result.success).toBe(variant === "valid");
+    if (variant !== "valid") expect(result.results.trash).toBe("not qualified");
+    if (
+      ["empty", "fallback-found", "fallback-missing", "wrong-id"].includes(
+        variant,
+      )
+    )
+      expect(unfilteredControl).toBe(1);
+    expect(
+      c.writes.filter(
+        (call) => call.route === "trash-purge" && call.params.id === 100,
+      ),
+    ).toEqual([]);
+  },
+);
+
+it.each(["empty-filter", "partial-filter", "honored"])(
+  "TestBR466_v2_bootstrap_anchor_and_finalizer_reconciliation",
+  async (variant) => {
+    const c = v2Composition({ purge: 405 });
+    c.faults.push((call, reply) =>
+      call.route === "trash-read" &&
+      call.params.id === undefined &&
+      call.params.parent !== undefined &&
+      variant !== "honored"
+        ? {
+            ...reply,
+            data:
+              variant === "empty-filter"
+                ? []
+                : (reply.data as unknown[]).slice(0, 1),
+          }
+        : undefined,
+    );
+    for (let run = 0; run < 9; run++) {
+      const fresh = v2Composition();
+      const before = c.writes.length;
+      const result = await qualify(
+        c.setup,
+        c.provider,
+        fresh.operator,
+        fresh.journal,
+      );
+      const newChildren = c.writes
+        .slice(before)
+        .filter(
+          (call) => call.route === "create" && call.params.name !== anchorName,
+        );
+      expect(newChildren).toHaveLength(run < 8 ? 1 : 0);
+      expect(result.success).toBe(
+        run < 8 &&
+          (variant === "honored" ||
+            (variant === "partial-filter" && run === 0)),
+      );
+      expect(
+        [...c.items.values()].filter((item) => item.status === "trashed"),
+      ).toHaveLength(Math.min(run + 1, 8));
+    }
+  },
+);
+
+it.each([undefined, null, {}, 88])(
+  "BR-465 v2 init-match first child owner mismatch is a contradiction",
+  async (owner) => {
+    const c = v2Composition({ initUser: 9 });
+    c.faults.push((call, reply) => {
+      if (call.route === "create" && call.method === "POST") {
+        const id = (reply.data as { id: number }).id;
+        c.items.get(id)!.created_by = owner;
+      }
+      return undefined;
+    });
+    const result = await c.summary();
+    expect(result).toMatchObject({
+      success: false,
+      identityBinding: "contradiction",
+    });
+    expect(c.writes.map((call) => call.route)).toEqual(["create", "trash"]);
+    const child = c.writes[1]!.params.id!;
+    expect(c.journal.targets.has(child)).toBe(true);
+    expect(c.items.get(child)?.status).toBe("trashed");
+    expect(c.writes[0]!.params.name).toBe(c.items.get(child)?.name);
+    expect(c.writes[0]!.params.parent).toBe(10);
+    expect(c.content.get(11)).toBe(canonical);
+    expect(c.items.get(11)?.last_modified_at).toBe(canonicalTime);
   },
 );

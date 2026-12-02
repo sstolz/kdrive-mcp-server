@@ -6,7 +6,8 @@ import {
   Journal,
   type ProbeResult,
 } from "./probe.ts";
-import type { ProbeChecks } from "./probe-protocol.ts";
+import { Presence, type FieldPresence } from "./presence.ts";
+import type { IdentityBinding } from "./probe-protocol.ts";
 import { Operator } from "./operator.ts";
 export { TOKEN_FAILURE } from "./probe.ts";
 export interface Provenance {
@@ -16,7 +17,9 @@ export interface Provenance {
   date: string;
 }
 export interface Summary extends ProbeResult, Provenance {
-  version: 1;
+  version: 2;
+  fieldPresence: FieldPresence;
+  identityBinding: IdentityBinding;
   mode: "qualification";
   policy: "qualified" | "refused";
   metrics: ReturnType<Operator["metrics"]>;
@@ -25,7 +28,6 @@ export interface Summary extends ProbeResult, Provenance {
   localState: "removed" | "unresolved";
 }
 export interface RuntimeDeps {
-  checks?: ProbeChecks | undefined;
   context: Provenance;
   inspect(): Admission | Promise<Admission>;
   api: Api;
@@ -58,16 +60,18 @@ export async function runQualification(
     const setup = await dependencies.load();
     result = {
       success: false,
-      results: { B: setup.B ? "deferred in v1" : "pending setup" },
+      results: { B: "pending setup" },
       cleanup: "unresolved",
       failure: "probe failed",
     };
     await dependencies.checkpoint?.({
-      version: 1,
+      version: 2,
+      fieldPresence: new Presence().snapshot(),
+      identityBinding: "not-attempted",
       mode: "qualification",
       ...dependencies.context,
       success: false,
-      results: { B: setup.B ? "deferred in v1" : "pending setup" },
+      results: { B: "pending setup" },
       cleanup: "unresolved",
       failure: "probe failed",
       policy,
@@ -81,7 +85,6 @@ export async function runQualification(
       dependencies.provider,
       dependencies.operator,
       dependencies.journal,
-      dependencies.checks,
     );
   } catch {
     result.success = false;
@@ -94,7 +97,9 @@ export async function runQualification(
     }
   }
   return {
-    version: 1,
+    version: 2,
+    fieldPresence: new Presence().snapshot(),
+    identityBinding: "not-attempted",
     mode: "qualification",
     ...dependencies.context,
     ...result,

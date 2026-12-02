@@ -38,6 +38,9 @@ it("TestBR460_admission_and_environment_matrix", async () => {
     { ref: "refs/heads/other" },
     { clean: false },
     { sha: "b".repeat(40) },
+    { main: "b".repeat(40) },
+    { head: "b".repeat(40) },
+    { event: "schedule" },
   ]) {
     const input: Admission = { ...admitted(), ...change };
     await expect(
@@ -180,7 +183,7 @@ it("BR-463 rejects scheduled qualification triggers", () => {
     validateQualification(scheduled);
   }).toThrow("workflow policy");
 });
-it("TestBR015_v8_acceptance_secret_policy", () => {
+it("TestBR015_v9_acceptance_secret_policy", () => {
   const all = Object.fromEntries(
     readdirSync(".github/workflows")
       .filter((name) => /\.ya?ml$/u.test(name))
@@ -233,4 +236,29 @@ it("BR-463 release workflow remains byte-for-byte unchanged", () => {
   expect(createHash("sha256").update(release).digest("hex")).toBe(
     "1d9e7e028235ea6736a538d82a065748fe3b59f5831892dded5f4cc6a9d85fcf",
   );
+});
+
+it.each([
+  "ACCEPTANCE_A_IDENTITY",
+  "ACCEPTANCE_A_DRIVES",
+  "ACCEPTANCE_PROBE",
+  "ACCEPTANCE_B_TOKEN",
+  "ACCEPTANCE_B_IDENTITY",
+  "ACCEPTANCE_B_DRIVES",
+])("TestBR015_v9_acceptance_secret_policy", (secret) => {
+  const parsed = object(workflow());
+  const jobs = object(parsed.jobs);
+  const runtime = object(jobs["real-acceptance"]);
+  const steps = runtime.steps as Record<string, unknown>[];
+  const provision = steps.find((step) =>
+    JSON.stringify(step).includes("secrets.ACCEPTANCE_A_TOKEN"),
+  );
+  expect(provision).toBeDefined();
+  provision!.env = {
+    ...object(provision!.env),
+    LEGACY: "${{ secrets." + secret + " }}",
+  };
+  expect(() => {
+    validatePolicy({ "real-acceptance.yml": parsed });
+  }).toThrow();
 });
