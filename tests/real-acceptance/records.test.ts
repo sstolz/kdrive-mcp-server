@@ -76,7 +76,7 @@ const renderingCases = [
       anchor: "not qualified",
       versions: "not run",
       share: "not run",
-      versionDelete: "not qualified",
+      versionDelete: "not run",
     },
   },
   {
@@ -137,7 +137,7 @@ const renderingCases = [
     cleanup: "clean",
     changes: {
       share: "not run",
-      versionDelete: "not qualified",
+      versionDelete: "not run",
     },
   },
   {

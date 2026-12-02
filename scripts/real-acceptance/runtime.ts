@@ -8,7 +8,6 @@ import {
 } from "./probe.ts";
 import { Presence, type FieldPresence } from "./presence.ts";
 import type { IdentityBinding } from "./probe-protocol.ts";
-import type { ProbeChecks } from "./probe-protocol.ts";
 import { Operator } from "./operator.ts";
 export { TOKEN_FAILURE } from "./probe.ts";
 export interface Provenance {
@@ -29,7 +28,6 @@ export interface Summary extends ProbeResult, Provenance {
   localState: "removed" | "unresolved";
 }
 export interface RuntimeDeps {
-  checks?: ProbeChecks | undefined;
   context: Provenance;
   inspect(): Admission | Promise<Admission>;
   api: Api;
@@ -87,14 +85,7 @@ export async function runQualification(
       dependencies.provider,
       dependencies.operator,
       dependencies.journal,
-      dependencies.checks,
     );
-    if (dependencies.checks && result.identityBinding === undefined) {
-      result.identityBinding =
-        result.results.identity === "qualified"
-          ? "init-match"
-          : "not-attempted";
-    }
   } catch {
     result.success = false;
   } finally {

@@ -1,4 +1,3 @@
-import type { ProbeChecks } from "./probe-protocol.ts";
 import { execFileSync } from "node:child_process";
 import {
   appendFileSync,
@@ -144,7 +143,6 @@ export interface EntryPaths {
   state: string;
 }
 export interface EntryDependencies {
-  checks?: ProbeChecks | undefined;
   api: Api;
   runGit: (args: string[]) => string;
   network: Parameters<typeof productionProvider>[0];
@@ -194,7 +192,6 @@ async function runEntry(dependencies: EntryDependencies) {
     api: dependencies.api,
     load: () => loadSetup(dependencies.paths.private),
     provider: await productionProvider(dependencies.network),
-    checks: dependencies.checks,
     operator: new Operator(),
     journal: new Journal(join(state, "journal")),
     checkpoint: (partial) => {

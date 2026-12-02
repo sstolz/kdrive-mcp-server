@@ -11,7 +11,6 @@ function restart(components: ReturnType<typeof composition>) {
     components.provider,
     fresh.operator,
     fresh.journal,
-    components.checks,
   );
 }
 it.each(["versions", "trash"] as const)(
@@ -34,7 +33,6 @@ it.each(["versions", "trash"] as const)(
       components.provider,
       components.operator,
       components.journal,
-      components.checks,
     );
     expect(afterUnauthorized).toBe(true);
     expect(result.failure).toBe(
@@ -90,33 +88,33 @@ it.each(blockedOwners)(
       components.provider,
       components.operator,
       components.journal,
-      components.checks,
     );
     expect(result).toEqual({
+      identityBinding: variant === "normal" ? "init-match" : "not-attempted",
+      fieldPresence: expect.any(Object),
       success: false,
-      failure: "refused",
+      failure: "probe failed",
       cleanup: "not needed",
       results: {
         identity: variant === "normal" ? "qualified" : "not qualified",
         inventory: "qualified",
-        anchor: "not qualified",
-        versions: "not qualified",
-        share: "not qualified",
-        trash: "not qualified",
-        timestamp: "not qualified",
-        versionDelete: "not qualified",
-        trashPurge: "not qualified",
+        anchor: "not run",
+        versions: "not run",
+        share: "not run",
+        trash: "not run",
+        timestamp: "not run",
+        versionDelete: "not run",
+        trashPurge: "not run",
         B: "pending setup",
       },
     });
     expect(components.provider.calls).toEqual([
       "init",
-      "init",
-      "item",
-      "item",
-      "download",
       "children",
-      "trash-read",
+      "item",
+      "children",
+      "item",
+      ...(target === 11 ? ["children", "item"] : []),
     ]);
     expect(components.provider.writes).toEqual([]);
     expect(components.journal.entries).toEqual([]);
@@ -131,7 +129,6 @@ it.each(["9", 9])(
       components.provider,
       components.operator,
       components.journal,
-      components.checks,
     );
     expect(result).toMatchObject({
       success: true,
@@ -162,7 +159,6 @@ it.each(faultOutcomes)(
       components.provider,
       components.operator,
       components.journal,
-      components.checks,
     );
     expect(result).toMatchObject({
       success: false,
@@ -184,7 +180,6 @@ it.each(["cleanup", "residual"] as const)(
       components.provider,
       components.operator,
       components.journal,
-      components.checks,
     );
     expect(initial.cleanup).toBe(
       fault === "cleanup" ? "unresolved" : "not needed",
@@ -210,7 +205,6 @@ it("BR-466 known disposed retained trash permits a fresh restart", async () => {
     components.provider,
     components.operator,
     components.journal,
-    components.checks,
   );
   expect(initial).toMatchObject({
     success: true,
@@ -228,7 +222,7 @@ it("BR-466 known disposed retained trash permits a fresh restart", async () => {
     components.provider.calls
       .slice(requestsBefore)
       .filter((route) => route === "trash-read"),
-  ).toHaveLength(4);
+  ).toHaveLength(8);
   expect(
     components.provider.writes.filter((write) => write.route === "create"),
   ).toHaveLength(2);
@@ -248,6 +242,8 @@ it.each(["incomplete", "unknown-child"])(
               : [
                   {
                     id: 99,
+                    drive_id: 101,
+                    type: "file",
                     parent_id: 10,
                     created_by: "9",
                     name: "unknown-child",
@@ -302,13 +298,7 @@ it.each(removalFailures)(
       }
       return reply;
     };
-    const result = await qualify(
-      c.setup,
-      c.provider,
-      c.operator,
-      c.journal,
-      c.checks,
-    );
+    const result = await qualify(c.setup, c.provider, c.operator, c.journal);
     expect(dispatched).toBe(true);
     expect(result.success).toBe(false);
     expect(result.failure).toBe("probe failed");
@@ -323,11 +313,10 @@ it.each(removalFailures)(
       { route: "upload", id: 11 },
       { route: "timestamp", id: 11 },
     ]);
-    expect(c.attempted.slice(-4)).toEqual([
-      "children:GET",
+    expect(c.attempted.slice(-3)).toEqual([
+      route === "share-delete" ? "item:GET" : "children:GET",
       "item:GET",
       "download:GET",
-      "item:GET",
     ]);
     const signal = new AbortController().signal;
     const item = await request(
@@ -372,13 +361,7 @@ it.each(["lost-response", "contradicted-readback", "unverifiable"])(
       }
       return reply;
     };
-    const result = await qualify(
-      c.setup,
-      c.provider,
-      c.operator,
-      c.journal,
-      c.checks,
-    );
+    const result = await qualify(c.setup, c.provider, c.operator, c.journal);
     expect(result.success).toBe(false);
     expect(result.failure).toBe("probe failed");
     expect(result.results.share).toBe("not run");
@@ -404,12 +387,31 @@ it.each(["lost-response", "contradicted-readback", "unverifiable"])(
               "share:GET:12",
             ],
     );
-    expect(c.attempted.slice(-4)).toEqual([
-      "children:GET",
+    expect(c.attempted.slice(-3)).toEqual([
+      fault === "unverifiable" ? "item:GET" : "children:GET",
       "item:GET",
       "download:GET",
-      "item:GET",
     ]);
+    expect(
+      await request(
+        "item",
+        "GET",
+        { drive: 101, id: 11 },
+        undefined,
+        new AbortController().signal,
+        c.setup.token,
+      ),
+    ).toMatchObject({ data: { last_modified_at: c.setup.modified } });
+    expect(
+      await request(
+        "download",
+        "GET",
+        { drive: 101, id: 11 },
+        undefined,
+        new AbortController().signal,
+        c.setup.token,
+      ),
+    ).toMatchObject({ content: c.setup.initial });
   },
 );
 
@@ -435,19 +437,13 @@ it.each(["wrong-name", "anchor-id"])(
         return { status: 200, data: [], has_more: false };
       return reply;
     };
-    const result = await qualify(
-      c.setup,
-      c.provider,
-      c.operator,
-      c.journal,
-      c.checks,
-    );
+    const result = await qualify(c.setup, c.provider, c.operator, c.journal);
     expect(result.success).toBe(false);
     expect(result.failure).toBe("probe failed");
     expect(result.cleanup).toBe("unresolved");
     expect(c.journal.unresolved).toBe(true);
     expect(c.provider.writes).toEqual([{ route: "create" }]);
-    expect(c.provider.calls.slice(-2)).toEqual(["item", "children"]);
+    expect(c.provider.calls.slice(-2)).toEqual(["children", "children"]);
   },
 );
 
@@ -496,16 +492,12 @@ it.each(candidateDenials)(
       }
       return request(...parameters);
     };
-    const result = await qualify(
-      c.setup,
-      c.provider,
-      c.operator,
-      c.journal,
-      c.checks,
-    );
+    const result = await qualify(c.setup, c.provider, c.operator, c.journal);
     expect(denials).toBe(1);
     expect(c.operator.tokenLost).toBe(false);
     expect(result).toEqual({
+      identityBinding: "init-match",
+      fieldPresence: expect.any(Object),
       success,
       cleanup,
       failure: success ? "none" : "probe failed",
@@ -524,12 +516,21 @@ it.each(candidateDenials)(
       },
     });
     expect(c.provider.trashed).toBe(true);
-    expect(c.attempted.slice(-4)).toEqual([
-      "children:GET",
+    expect(c.attempted.slice(-3)).toEqual([
+      route === "share-delete" ? "item:GET" : "children:GET",
       "item:GET",
       "download:GET",
-      "item:GET",
     ]);
+    expect(
+      await request(
+        "item",
+        "GET",
+        { drive: 101, id: 11 },
+        undefined,
+        new AbortController().signal,
+        c.setup.token,
+      ),
+    ).toMatchObject({ data: { last_modified_at: c.setup.modified } });
   },
 );
 
@@ -540,6 +541,8 @@ it.each([8, 9])(
     const request = c.provider.request.bind(c.provider);
     const retained = Array.from({ length: count }, (_, index) => ({
       id: 100 + index,
+      drive_id: 101,
+      type: "file",
       parent_id: 10,
       created_by: 9,
       name: `qualification-${String(index).padStart(32, "0")}`,
@@ -559,13 +562,7 @@ it.each([8, 9])(
       }
       return request(...parameters);
     };
-    const result = await qualify(
-      c.setup,
-      c.provider,
-      c.operator,
-      c.journal,
-      c.checks,
-    );
+    const result = await qualify(c.setup, c.provider, c.operator, c.journal);
     expect(result.success).toBe(false);
     expect(result.failure).toBe("probe failed");
     expect(result.cleanup).toBe("not needed");
@@ -708,7 +705,10 @@ it.each(["missing", "null", "invalid", "foreign"])(
           call.method === "POST"
         )
           created = (reply.data as { id: number }).id;
-        if (call.route === "item" && call.params.id === created) {
+        if (
+          ["item", "trash-read"].includes(call.route) &&
+          call.params.id === created
+        ) {
           const data = { ...(reply.data as Record<string, unknown>) };
           if (variant === "missing") delete data.created_by;
           else
@@ -741,6 +741,20 @@ it.each(["missing", "null", "invalid", "foreign"])(
             call.method === "DELETE" && [3, 10, 11].includes(call.params.id!),
         ),
       ).toEqual([]);
+      expect(c.writes.filter((call) => call.method === "DELETE")).toEqual(
+        bootstrap
+          ? []
+          : [
+              {
+                route: "trash",
+                method: "DELETE",
+                params: { drive: 101, id: created },
+                body: undefined,
+                token: c.setup.token,
+              },
+            ],
+      );
+      expect([...c.journal.targets]).toEqual(bootstrap ? [] : [created]);
     }
   },
 );

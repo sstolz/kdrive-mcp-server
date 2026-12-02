@@ -68,7 +68,6 @@ export class Journal {
   readonly targets = new Set<number>();
   readonly anchors = new Set<number>();
   readonly versions = new Set<number>();
-  legacy = false;
   private readonly file: string | undefined;
   constructor(file?: string) {
     this.file = file;
@@ -265,8 +264,7 @@ export async function boundary(
     inventory: "qualified" as const,
   };
 }
-/** Injectable protocol decisions keep synthetic state-machine tests separate from
- * observed provider response shapes. Production always uses these fail-closed checks. */
+/** Fixed fail-closed provider predicates; synthetic success is not observation. */
 export const providerChecks = {
   boundary,
   share(reply: Reply): boolean | undefined {
@@ -324,29 +322,24 @@ function verifyWriteTarget(
   route: Alias,
   params: Partial<Params>,
 ) {
-  if (!journal.legacy) {
-    const child = params.id !== undefined && journal.targets.has(params.id);
-    const anchor =
-      params.id === setup.anchor && journal.anchors.has(setup.anchor);
-    if (
-      !((route === "upload" || route === "timestamp") && (child || anchor)) &&
-      !(
-        [
-          "share",
-          "share-delete",
-          "trash",
-          "trash-purge",
-          "version-delete",
-        ].includes(route) && child
-      )
+  const child = params.id !== undefined && journal.targets.has(params.id);
+  const anchor =
+    params.id === setup.anchor && journal.anchors.has(setup.anchor);
+  if (
+    !((route === "upload" || route === "timestamp") && (child || anchor)) &&
+    !(
+      [
+        "share",
+        "share-delete",
+        "trash",
+        "trash-purge",
+        "version-delete",
+      ].includes(route) && child
     )
-      throw new Error("mutation target refused");
-    if (
-      route === "version-delete" &&
-      !journal.versions.has(params.version ?? 0)
-    )
-      throw new Error("version target refused");
-  }
+  )
+    throw new Error("mutation target refused");
+  if (route === "version-delete" && !journal.versions.has(params.version ?? 0))
+    throw new Error("version target refused");
 }
 /** Every mutation is journalled before dispatch. No automatic replay. */
 export async function write(

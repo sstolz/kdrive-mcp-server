@@ -13,13 +13,7 @@ import {
 } from "./route-double.ts";
 it("TestBR464_A_only_route_qualification", async () => {
   const c = composition();
-  const result = await qualify(
-    c.setup,
-    c.provider,
-    c.operator,
-    c.journal,
-    c.checks,
-  );
+  const result = await qualify(c.setup, c.provider, c.operator, c.journal);
   expect(result.results).toEqual({
     identity: "qualified",
     inventory: "qualified",
@@ -75,13 +69,7 @@ it.each(candidates)(
   "BR-464 unsupported %s is measured independently",
   async (candidate) => {
     const c = routeComposition(candidate, "unsupported");
-    const result = await qualify(
-      c.setup,
-      c.provider,
-      c.operator,
-      c.journal,
-      c.checks,
-    );
+    const result = await qualify(c.setup, c.provider, c.operator, c.journal);
     const expected = { ...qualifiedResults, [candidate]: "not qualified" };
     if (candidate === "versions") expected.versionDelete = "not qualified";
     if (candidate === "timestamp") expected.anchor = "not run";
@@ -91,12 +79,14 @@ it.each(candidates)(
         versions: "not run",
         timestamp: "qualified",
         share: "not run",
-        versionDelete: "not qualified",
+        versionDelete: "not run",
         trash: "qualified",
         trashPurge: "qualified",
       });
     }
     expect(result).toEqual({
+      identityBinding: "init-match",
+      fieldPresence: expect.any(Object),
       success: !["anchor", "trash"].includes(candidate),
       results: expected,
       failure: ["anchor", "trash"].includes(candidate)
@@ -129,10 +119,10 @@ const contradictions = [
     candidate: "anchor",
     cleanup: "unresolved",
     changes: {
-      anchor: "not qualified",
+      anchor: "not run",
       versions: "not run",
       share: "not run",
-      versionDelete: "not qualified",
+      versionDelete: "not run",
     },
   },
   {
@@ -141,7 +131,7 @@ const contradictions = [
     changes: {
       versions: "not run",
       share: "not run",
-      versionDelete: "not qualified",
+      versionDelete: "not run",
     },
   },
   {
@@ -152,13 +142,13 @@ const contradictions = [
       timestamp: "not run",
       versions: "not run",
       share: "not run",
-      versionDelete: "not qualified",
+      versionDelete: "not run",
     },
   },
   {
     candidate: "share",
     cleanup: "clean",
-    changes: { share: "not run", versionDelete: "not qualified" },
+    changes: { share: "not run", versionDelete: "not run" },
   },
   {
     candidate: "versionDelete",
@@ -180,14 +170,10 @@ it.each(contradictions)(
   "BR-464 $candidate read-back contradiction prevents qualification",
   async ({ candidate, cleanup, changes }) => {
     const c = routeComposition(candidate, "contradiction");
-    const result = await qualify(
-      c.setup,
-      c.provider,
-      c.operator,
-      c.journal,
-      c.checks,
-    );
+    const result = await qualify(c.setup, c.provider, c.operator, c.journal);
     expect(result).toEqual({
+      identityBinding: "init-match",
+      fieldPresence: expect.any(Object),
       success: false,
       results: { ...qualifiedResults, ...changes },
       failure: "probe failed",
@@ -236,7 +222,7 @@ it.each(["routes", "predicates"])(
   },
 );
 
-it("BR-467 all candidate routes and 302 downloads finish in 26 cleanup attempts", async () => {
+it("BR-467 all candidate routes and 302 downloads finish in 36 v2 cleanup attempts", async () => {
   const c = routeComposition("anchor", "none");
   const request = c.provider.request.bind(c.provider);
   let content = "";
@@ -258,19 +244,15 @@ it("BR-467 all candidate routes and 302 downloads finish in 26 cleanup attempts"
       .reduce((sum, row) => sum + row.count, 0);
     await cleanup();
   };
-  const result = await qualify(
-    c.setup,
-    c.provider,
-    c.operator,
-    c.journal,
-    c.checks,
-  );
+  const result = await qualify(c.setup, c.provider, c.operator, c.journal);
   const attempts = c.operator
     .metrics()
     .reduce((sum, row) => sum + row.count, 0);
-  expect(attempts - cleanupStarts).toBe(26);
+  expect(attempts - cleanupStarts).toBe(36);
   expect(attempts - cleanupStarts).toBeLessThanOrEqual(48);
   expect(result).toEqual({
+    identityBinding: "init-match",
+    fieldPresence: expect.any(Object),
     success: true,
     failure: "none",
     cleanup: "clean",
@@ -283,13 +265,7 @@ it.each(["unsupported", "contradiction"] as const)(
   "BR-466 timestamp %s makes zero anchor writes",
   async (fault) => {
     const c = routeComposition("timestamp", fault);
-    const result = await qualify(
-      c.setup,
-      c.provider,
-      c.operator,
-      c.journal,
-      c.checks,
-    );
+    const result = await qualify(c.setup, c.provider, c.operator, c.journal);
     expect(result.results.anchor).toBe("not run");
     expect(result.results.timestamp).toBe(
       fault === "unsupported" ? "not qualified" : "not run",
@@ -312,13 +288,7 @@ it.each(["unsupported", "contradiction"] as const)(
 
 it("BR-466 unsupported setter double rejects both child and anchor ids", async () => {
   const c = composition({ unsupported: true });
-  const result = await qualify(
-    c.setup,
-    c.provider,
-    c.operator,
-    c.journal,
-    c.checks,
-  );
+  const result = await qualify(c.setup, c.provider, c.operator, c.journal);
   expect(result.results.anchor).toBe("not run");
   expect(result.results.timestamp).toBe("not qualified");
   expect(result.cleanup).toBe("retained trash/history");
@@ -892,5 +862,116 @@ it.each(["invalid-json", "envelope", "oversized"])(
     } finally {
       await upstream.close();
     }
+  },
+);
+
+import {
+  validateMutationAlias,
+  type MutationBoundary,
+} from "../../scripts/real-acceptance/probe-discovery.ts";
+import type { Alias } from "../../scripts/real-acceptance/operator.ts";
+import type { Params } from "../../scripts/real-acceptance/probe.ts";
+const refusedMutations: {
+  reason: string;
+  route: Alias;
+  params: Partial<Params>;
+  boundary?: Partial<MutationBoundary>;
+}[] = [
+  {
+    reason: "upload parent",
+    route: "upload",
+    params: { id: 20, parent: 3, name: "child" },
+  },
+  {
+    reason: "upload name",
+    route: "upload",
+    params: { id: 20, parent: 10, name: anchorName },
+  },
+  {
+    reason: "anchor upload parent",
+    route: "upload",
+    params: { id: 11, parent: 3, name: anchorName },
+  },
+  {
+    reason: "anchor upload name",
+    route: "upload",
+    params: { id: 11, parent: 10, name: "child" },
+  },
+  {
+    reason: "anchor create before setter",
+    route: "create",
+    params: { parent: 10, name: anchorName },
+    boundary: { anchor: 0, setterQualified: false },
+  },
+  {
+    reason: "anchor timestamp before setter",
+    route: "timestamp",
+    params: { id: 11 },
+    boundary: { setterQualified: false },
+  },
+  {
+    reason: "second child create",
+    route: "create",
+    params: { parent: 10, name: "child" },
+  },
+  {
+    reason: "second attempted child create",
+    route: "create",
+    params: { parent: 10, name: "child" },
+    boundary: { child: 0, childCreateAttempted: true },
+  },
+  {
+    reason: "empty child name create",
+    route: "create",
+    params: { parent: 10, name: "" },
+    boundary: { child: 0, childName: "" },
+  },
+  {
+    reason: "empty child name upload",
+    route: "upload",
+    params: { id: 20, parent: 10, name: "" },
+    boundary: { childName: "" },
+  },
+];
+it.each(refusedMutations)(
+  "BR-464 v2 $reason refuses before dispatch",
+  async ({ route, params, boundary }) => {
+    const c = v2Composition();
+    const dispatch = async () => {
+      validateMutationAlias(route, params, {
+        marker: 3,
+        prefix: 10,
+        child: 20,
+        childName: "child",
+        anchor: 11,
+        setterQualified: true,
+        childCreateAttempted: false,
+        ...boundary,
+      });
+      await c.provider.request(
+        route,
+        "POST",
+        { drive: 101, ...params },
+        undefined,
+        new AbortController().signal,
+        c.setup.token,
+      );
+    };
+    await expect(dispatch()).rejects.toThrow();
+    expect(c.calls).toEqual([]);
+    expect(c.writes).toEqual([]);
+    expect(c.journal.entries).toEqual([]);
+  },
+);
+it.each([null, 0, ""])(
+  "BR-465 v2 diagnostic account ID %s records presence without refusing",
+  async (id) => {
+    const c = v2Composition();
+    (c.init.data as Record<string, unknown>).account = { id };
+    expect(await c.summary()).toMatchObject({
+      success: true,
+      identityBinding: "first-create-bound",
+      fieldPresence: { initAccountId: true },
+    });
   },
 );

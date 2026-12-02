@@ -53,6 +53,80 @@ function snapshot(raw: Record<string, unknown>, length: number) {
     )
       throw new Error("incomplete snapshot");
 }
+export interface MutationBoundary {
+  marker: number;
+  prefix: number;
+  child: number;
+  childName: string;
+  childCreateAttempted: boolean;
+  anchor: number;
+  setterQualified: boolean;
+}
+function validateCreate(params: Partial<Params>, target: MutationBoundary) {
+  if (params.parent !== target.prefix || target.prefix === 0)
+    throw new Error("create target refused");
+  if (params.name === ANCHOR) {
+    if (!target.setterQualified || target.anchor !== 0)
+      throw new Error("anchor create refused");
+  } else if (
+    !target.childName ||
+    params.name !== target.childName ||
+    target.child !== 0 ||
+    target.childCreateAttempted
+  )
+    throw new Error("child create refused");
+}
+function validateDirectory(params: Partial<Params>, target: MutationBoundary) {
+  if (
+    params.parent !== target.marker ||
+    params.id !== target.marker ||
+    params.name !== PREFIX ||
+    target.prefix !== 0
+  )
+    throw new Error("directory target refused");
+}
+function validateUpload(
+  params: Partial<Params>,
+  target: MutationBoundary,
+  child: boolean,
+  anchor: boolean,
+) {
+  if (
+    !(child || anchor) ||
+    params.parent !== target.prefix ||
+    params.name !== (child ? target.childName : ANCHOR)
+  )
+    throw new Error("upload target refused");
+}
+/** BR-464 v2: validate provider write coordinates before dispatch. */
+export function validateMutationAlias(
+  route: Alias,
+  params: Partial<Params>,
+  target: MutationBoundary,
+) {
+  if (route === "directory") return validateDirectory(params, target);
+  if (route === "create") return validateCreate(params, target);
+  const child =
+    target.childName !== "" && target.child !== 0 && params.id === target.child;
+  const anchor = target.anchor !== 0 && params.id === target.anchor;
+  if (route === "upload") return validateUpload(params, target, child, anchor);
+  if (route === "timestamp") {
+    if (!child && !(anchor && target.setterQualified))
+      throw new Error("timestamp target refused");
+    return;
+  }
+  if (
+    ![
+      "share",
+      "share-delete",
+      "version-delete",
+      "trash",
+      "trash-purge",
+    ].includes(route) ||
+    !child
+  )
+    throw new Error("target refused");
+}
 /** BR-464–466 v2: all writable references are obtained in this execution. */
 export async function qualifyDiscovered(
   input: Setup,
@@ -94,6 +168,7 @@ export async function qualifyDiscovered(
     markerParent = 1,
     child = 0,
     childName = "",
+    childCreateAttempted = false,
     anchorChanged = false;
   let shareReadUnavailable = false,
     shareAttempted = false,
@@ -224,50 +299,22 @@ export async function qualifyDiscovered(
     if (setup.prefix) await exact(setup.prefix, marker, PREFIX, "dir");
     // Root is an ancestry boundary: its self-parent is never followed.
   };
-  const validateAlias = (
-    route: Alias,
-    params: Partial<Params>,
-    childTarget: boolean,
-    anchorTarget: boolean,
-  ) => {
-    if (route === "directory") {
-      if (
-        params.parent !== marker ||
-        params.name !== PREFIX ||
-        setup.prefix !== 0
-      )
-        throw new Error("directory target refused");
-      return;
-    }
-    if (route === "create") {
-      if (
-        params.parent !== setup.prefix ||
-        ![childName, ANCHOR].includes(params.name ?? "")
-      )
-        throw new Error("create target refused");
-      return;
-    }
-    const writable =
-      ["upload", "timestamp"].includes(route) && (childTarget || anchorTarget);
-    const disposable =
-      [
-        "share",
-        "share-delete",
-        "version-delete",
-        "trash",
-        "trash-purge",
-      ].includes(route) && childTarget;
-    if (!writable && !disposable) throw new Error("target refused");
-  };
   const verifyMutationTarget = async (
     route: Alias,
     params: Partial<Params>,
     bootstrap: boolean,
   ) => {
     const childTarget = params.id === child && child !== 0;
-    const anchorTarget = params.id === setup.anchor && setup.anchor !== 0;
     const create = route === "directory" || route === "create";
-    validateAlias(route, params, childTarget, anchorTarget);
+    validateMutationAlias(route, params, {
+      marker,
+      prefix: setup.prefix,
+      child,
+      childName,
+      childCreateAttempted,
+      anchor: setup.anchor,
+      setterQualified: result.results.timestamp === "qualified",
+    });
     if (
       !bootstrap &&
       !["init-match", "first-create-bound"].includes(binding) &&
@@ -282,6 +329,7 @@ export async function qualifyDiscovered(
           setup.prefix,
           childTarget ? childName : ANCHOR,
           "file",
+          !(route === "trash" && childTarget && binding === "contradiction"),
         );
     }
   };
@@ -320,6 +368,8 @@ export async function qualifyDiscovered(
     if (!safe) throw new Error("boundary unavailable");
     await verifyMutationTarget(route, params, bootstrap);
     const create = route === "directory" || route === "create";
+    if (route === "create" && params.name === childName)
+      childCreateAttempted = true;
     const intent: Intent = {
       route,
       params: { drive: setup.drive, ...params },
@@ -409,16 +459,17 @@ export async function qualifyDiscovered(
           directory ? "dir" : "file",
           false,
         );
+        // Preserve the geometrically proven child even if binding contradicts.
+        if (!directory && name === childName) {
+          child = id;
+          journal.targets.add(id);
+        }
         if (bootstrap) bind(item);
         else if (actor(item.created_by) !== setup.identity.user)
           throw new Error("owner contradiction");
         if (!directory && (await content(id)) !== bytes)
           throw new Error("create content contradiction");
         created = id;
-        if (name === childName) {
-          child = id;
-          journal.targets.add(id);
-        }
       },
       bootstrap,
     );
@@ -458,7 +509,8 @@ export async function qualifyDiscovered(
       item.id !== id ||
       item.drive_id !== setup.drive ||
       item.parent_id !== setup.prefix ||
-      actor(item.created_by) !== setup.identity.user ||
+      (!(binding === "contradiction" && id === child) &&
+        actor(item.created_by) !== setup.identity.user) ||
       item.status !== "trashed" ||
       typeof item.name !== "string" ||
       !/^qualification-[a-f0-9]{32}$/u.test(item.name)
@@ -546,6 +598,11 @@ export async function qualifyDiscovered(
     if (unsupported(removal)) {
       result.results.trash = "not qualified";
       throw new Error("trash unavailable");
+    }
+    // Unbound teardown ends at the observed item-to-trash route.
+    if (binding === "contradiction") {
+      disposed = true;
+      return;
     }
     let selected: Record<string, unknown>[];
     try {
@@ -720,12 +777,6 @@ export async function qualifyDiscovered(
     if (init.status !== 200) throw new Error("snapshot unavailable");
     const data = object(init.data),
       drives = array(data.drives);
-    if (
-      data.account &&
-      typeof data.account === "object" &&
-      Object.hasOwn(data.account, "id")
-    )
-      setup.identity.account = actor(object(data.account).id);
     if (drives.length > 32) throw new Error("drive bound");
     snapshot(
       init.raw ??

@@ -1,7 +1,9 @@
-import { protocolDecisions } from "./protocol-decisions.ts";
 import { type Admission } from "../../scripts/real-acceptance/admission.ts";
 import { Operator } from "../../scripts/real-acceptance/operator.ts";
-import { Journal, type Setup } from "../../scripts/real-acceptance/probe.ts";
+import {
+  Journal,
+  type ResolvedSetup,
+} from "../../scripts/real-acceptance/probe.ts";
 import type { RuntimeDeps } from "../../scripts/real-acceptance/runtime.ts";
 import { providerDouble } from "./provider-double.ts";
 export { githubDouble, type GithubFault } from "./github-double.ts";
@@ -48,16 +50,16 @@ export interface Options {
     "intent" | "dispatch" | "readback" | "cleanup" | "lost-create" | "residual";
 }
 export function composition(options: Options = {}) {
-  const setup: Setup = {
+  const setup: ResolvedSetup = {
     token: "private-canary",
     identity: { account: "8", user: "9" },
-    drives: [101, 102],
+    drives: [101],
     drive: 101,
     prefix: 10,
     anchor: 11,
-    anchorName: "private-anchor",
-    initial: "synthetic initial",
-    modified: 1000,
+    anchorName: "kdrive-mcp-acceptance-anchor.txt",
+    initial: "kdrive-mcp-acceptance-anchor-v2\n",
+    modified: 1700000000,
   };
   if (options.B) setup.B = { ...setup, token: "private-B-canary" };
   let time = 0;
@@ -82,7 +84,6 @@ export function composition(options: Options = {}) {
     provider,
     operator,
     journal,
-    checks: protocolDecisions(options),
   };
 }
 export function runtimeDeps(
