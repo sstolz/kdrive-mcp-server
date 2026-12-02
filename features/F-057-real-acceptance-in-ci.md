@@ -232,7 +232,7 @@ consumer scenario or qualify B-to-A sharing.
   deletion and mutation of any prior-run child. Refuse before dispatch; an
   allowed alias cannot authorize a different method or target. BR-465's identity
   binding precedes every candidate mutation route. The read-only `trash-read`
-  inspection and its unfiltered fallback (BR-466) may run before binding, because
+  inspection and its unfiltered fallback or pre-create cross-check (BR-466) may run before binding, because
   the binding create depends on them; no other candidate read precedes binding.
   Verified by: AC-05, AC-14; `TestBR464_v2_A_only_route_qualification`.
 - **BR-465 v2** — Before any write, a complete token-reachable inventory contains
@@ -307,7 +307,7 @@ consumer scenario or qualify B-to-A sharing.
   exact item read-back of that returned ID. Its read-back
   `created_by` must equal the marker's before any anchor creation/mutation or
   candidate route other than BR-466's read-only `trash-read` inspection and its
-  unfiltered fallback. Only this bounded observed create is permitted while binding
+  unfiltered fallback or pre-create cross-check. Only this bounded observed create is permitted while binding
   is pending, after all applicable boundary, ancestry and capacity checks.
   A mismatched, missing, null or invalid read-back `created_by` is a
   contradiction: stop qualification, dispose only that proven
@@ -385,8 +385,8 @@ consumer scenario or qualify B-to-A sharing.
   unknown scope/filter semantics, incomplete page or an otherwise unqualified
   result reports `not qualified`, makes runtime unsuccessful and blocks dependent
   writes, including when the prefix was just created; a ninth child or
-  unresolved prior intent also refuses. When the filtered pre-create
-  inspection selects zero entries, cross-check once with unfiltered
+  unresolved prior intent also refuses. Before any disposable-child create,
+  whatever the filtered selection, cross-check once with unfiltered
   `GET /3/drive/{d}/trash?limit=50` under the same completeness and per-entry
   predicates before any disposable-child create; the capacity bound applies to
   the cross-check's selection. Never infer completeness from an empty
@@ -743,7 +743,7 @@ is claimed by this draft. Fault injection occurs only on the double.
   including finalization. With init user ID absent, verify binding on new prefix
   at bootstrap and on this run's child for an existing prefix, before any anchor
   creation/mutation or candidate route other than the read-only `trash-read`
-  inspection and its unfiltered fallback that precede the binding create.
+  inspection and its unfiltered fallback or pre-create cross-check that precede the binding create.
   Binding requires a definite successful create response with valid returned ID
   and exact read-back of that ID; a prefix resolved only by fixed-name
   parent+name reconciliation remains identity unqualified, stops qualification
@@ -772,7 +772,7 @@ is claimed by this draft. Fault injection occurs only on the double.
   unfiltered control with the same predicates, covering both finding the child
   and still missing it; finding it only in the unfiltered control reports the
   filter `not qualified` and runtime unsuccessful. A double whose filter always
-  returns an empty terminal page over nine runs: the zero-selection unfiltered
+  returns an empty terminal page over nine runs: the pre-create unfiltered
   cross-check counts retained children and the ninth run's child create is
   refused. Only exactly one verified match for this run's child
   in the filtered control qualifies the filter; final control failures are
@@ -961,7 +961,7 @@ is claimed by this draft. Fault injection occurs only on the double.
   create (prefix at bootstrap, otherwise its single disposable child) and exact
   read-back of its returned ID must match before any anchor
   creation/mutation or candidate route other than BR-466's read-only `trash-read`
-  inspection and its unfiltered fallback. A mismatched/missing/null/invalid
+  inspection and its unfiltered fallback or pre-create cross-check. A mismatched/missing/null/invalid
   read-back owner stops as a contradiction; fixed-name prefix reconciliation
   never binds and requires BR-471 owner recovery. Only a
   proven disposable child may be disposed, never prefix/anchor. Marker presence
@@ -1087,3 +1087,4 @@ is claimed by this draft. Fault injection occurs only on the double.
 - 87-spec-decision-5-fable F4 (minor) — retained — BR-471 and AC-12 require verifying A's token and marker, correcting either as needed before prefix deletion; a repeat contradiction after verified recovery is a BR-468 measured contradiction for the next F-057 version, never another recovery cycle.
 - 87-spec-decision-5-fable F5 (minor) — retained — BR-472 adds the mandatory closed identityBinding enum with AC-06/13 and named-test assertions; BR-465 reports contradictions through it, and BR-465/AC-07 explicitly include the unfiltered read-only fallback before binding.
 - 87-spec-review-14-opus N1 (minor) — retained — BR-466 cross-checks a zero-selection filtered pre-create inspection once with the unfiltered route (capacity bound applies to it), and a child found only by the unfiltered control reports the filter `not qualified` and the run unsuccessful; AC-07 adds the always-empty-filter nine-run case.
+- 87-spec-review-15-opus N2 (minor) — retained — BR-464, BR-465, AC-07 and D7 name the pre-create cross-check beside the unfiltered fallback as read-only inspection allowed before binding. The reviewer's residual risk (a filter returning only some retained children) is removed: the unfiltered cross-check runs once before every disposable-child create, whatever the filtered selection.
