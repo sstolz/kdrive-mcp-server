@@ -385,7 +385,11 @@ consumer scenario or qualify B-to-A sharing.
   unknown scope/filter semantics, incomplete page or an otherwise unqualified
   result reports `not qualified`, makes runtime unsuccessful and blocks dependent
   writes, including when the prefix was just created; a ninth child or
-  unresolved prior intent also refuses. Never infer completeness from an empty
+  unresolved prior intent also refuses. When the filtered pre-create
+  inspection selects zero entries, cross-check once with unfiltered
+  `GET /3/drive/{d}/trash?limit=50` under the same completeness and per-entry
+  predicates before any disposable-child create; the capacity bound applies to
+  the cross-check's selection. Never infer completeness from an empty
   or short page. Runtime qualifies semantics rather than assuming a filter is
   honored: after item-to-trash of this run's child, repeat `trash-read` as a
   positive control. If the filtered control misses this run's child, run
@@ -397,7 +401,9 @@ consumer scenario or qualify B-to-A sharing.
   (other proven retained children may remain). Missing/duplicate/wrong child or
   failed completeness in the final control means `not qualified` and runtime
   unsuccessful, even if an
-  exact-item trash GET succeeds. No purge precedes this positive control.
+  exact-item trash GET succeeds. When the filtered control misses the child and
+  the unfiltered control finds it, the filter semantics report `not qualified`
+  and runtime is unsuccessful; the unfiltered match only proves disposal. No purge precedes this positive control.
 
   A run creates at most one disposable child, reused for timestamp, version,
   share and trash qualification; persistent prefix/anchor are not disposable
@@ -764,8 +770,12 @@ is claimed by this draft. Fault injection occurs only on the double.
   missing, duplicate, wrong-ID/owner/parent/status and incomplete responses.
   When the filtered control misses this run's child, assert exactly one
   unfiltered control with the same predicates, covering both finding the child
-  and still missing it. Only exactly one verified match for this run's child
-  in the qualifying control qualifies; final control failures are
+  and still missing it; finding it only in the unfiltered control reports the
+  filter `not qualified` and runtime unsuccessful. A double whose filter always
+  returns an empty terminal page over nine runs: the zero-selection unfiltered
+  cross-check counts retained children and the ninth run's child create is
+  refused. Only exactly one verified match for this run's child
+  in the filtered control qualifies the filter; final control failures are
   `not qualified` and runtime unsuccessful, with no purge before control.
   Verify at most one disposable child per run,
   eight fallback runs from empty trash and refusal of the ninth until owner
@@ -1076,3 +1086,4 @@ is claimed by this draft. Fault injection occurs only on the double.
 - 87-spec-decision-5-fable F3 (minor) — retained — BR-466 and AC-07 classify 401 on either trash-read form as candidate not qualified with no fallback or tokenLost, covered by the named BR-461 test.
 - 87-spec-decision-5-fable F4 (minor) — retained — BR-471 and AC-12 require verifying A's token and marker, correcting either as needed before prefix deletion; a repeat contradiction after verified recovery is a BR-468 measured contradiction for the next F-057 version, never another recovery cycle.
 - 87-spec-decision-5-fable F5 (minor) — retained — BR-472 adds the mandatory closed identityBinding enum with AC-06/13 and named-test assertions; BR-465 reports contradictions through it, and BR-465/AC-07 explicitly include the unfiltered read-only fallback before binding.
+- 87-spec-review-14-opus N1 (minor) — retained — BR-466 cross-checks a zero-selection filtered pre-create inspection once with the unfiltered route (capacity bound applies to it), and a child found only by the unfiltered control reports the filter `not qualified` and the run unsuccessful; AC-07 adds the always-empty-filter nine-run case.
