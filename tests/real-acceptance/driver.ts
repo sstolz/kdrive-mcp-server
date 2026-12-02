@@ -12,7 +12,8 @@ import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import type { main } from "../../scripts/real-acceptance/entry.ts";
 import { wireComposition } from "./wire.ts";
-import { composition, githubDouble, policy } from "./support.ts";
+import { v2Composition, recordedInit } from "./v2-double.ts";
+import { githubDouble, policy } from "./support.ts";
 
 const directory = process.env.REHEARSAL_DIR!;
 const scenario = process.env.REHEARSAL_SCENARIO;
@@ -86,12 +87,18 @@ if (argumentsList.includes("rm")) {
     virtualTime += milliseconds;
     return Promise.resolve();
   };
-  const components = composition({
-    ...(scenario === "unsupported" ? { unsupported: true } : {}),
-    ...(scenario === "failure" ? { unauthorized: true } : {}),
-    ...(scenario === "uncertain" ? { fault: "lost-create" as const } : {}),
-    ...(scenario === "cleanup" ? { fault: "cleanup" as const } : {}),
-    ...(scenario === "restart" ? { fault: "residual" as const } : {}),
+  const components = v2Composition({ bootstrap: scenario === "success", purge: 405, ...(scenario === "unsupported" ? { setter: 405 } : {}) });
+  if (scenario === "observed-init") components.init.data = recordedInit().data;
+  if (scenario === "restart") components.items.set(99, { ...components.items.get(11)!, id: 99, name: "old-live-probe" });
+  components.before.push((call) => {
+    if (scenario === "failure") return { status: 401 };
+    if (scenario === "unsupported" && ["versions", "share"].includes(call.route)) return { status: 405 };
+    if (scenario === "cleanup" && call.route === "trash") throw new Error("private-cleanup-canary");
+    return undefined;
+  });
+  components.faults.push((call) => {
+    if (scenario === "uncertain" && call.route === "create") throw new Error("private-create-canary");
+    return undefined;
   });
   const wire = await wireComposition(components);
   const provenance = { run: "123", attempt: 1, sha: "a".repeat(40) };
@@ -118,18 +125,6 @@ if (argumentsList.includes("rm")) {
   process.argv = [process.execPath, entryPath, mode ?? ""];
   try {
     await entry.main({
-      // Synthetic protocol decisions exercise the downstream launcher; they
-      // are not claims about unobserved provider response contracts.
-      ...(scenario === "observed-init"
-        ? {}
-        : {
-            checks: {
-              ...components.checks,
-              share: () => components.provider.shareState(),
-              versions: (reply: { status: number }) =>
-                reply.status === 200 ? [1] : undefined,
-            },
-          }),
       api: (route, method, body) =>
         route.includes("/environments/")
           ? Promise.resolve(policy(route))

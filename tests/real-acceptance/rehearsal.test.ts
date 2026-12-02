@@ -49,16 +49,7 @@ function rehearsalEnvironment(directory: string, scenario: string) {
     GITHUB_RUN_ATTEMPT: "1",
     GITHUB_SHA: "a".repeat(40),
     ACCEPTANCE_A_TOKEN: scenario === "absent-A" ? "" : "private-canary",
-    ACCEPTANCE_A_IDENTITY: JSON.stringify({ account: "8", user: "9" }),
-    ACCEPTANCE_A_DRIVES: "[101,102]",
-    ACCEPTANCE_PROBE: JSON.stringify({
-      drive: 101,
-      prefix: 10,
-      anchor: 11,
-      anchorName: "private-anchor",
-      initial: "synthetic initial",
-      modified: 1000,
-    }),
+
   };
 }
 function fakeDocker(directory: string) {
@@ -178,7 +169,7 @@ const supported = {
   share: "qualified",
   timestamp: "qualified",
   trash: "qualified",
-  versionDelete: "not qualified",
+  versionDelete: "qualified",
   trashPurge: "not qualified",
 };
 const unavailableBoundary = {
@@ -190,7 +181,7 @@ const expectedResults: Record<string, Record<string, string>> = {
   success: supported,
   unsupported: {
     ...supported,
-    anchor: "not qualified",
+    anchor: "not run",
     versions: "not qualified",
     share: "not qualified",
     timestamp: "not qualified",
@@ -201,9 +192,8 @@ const expectedResults: Record<string, Record<string, string>> = {
   failure: unavailableBoundary,
   uncertain: {
     ...notRun,
-    versionDelete: "not qualified",
+    identity: "not qualified",
     trash: "qualified",
-    trashPurge: "not qualified",
   },
   cleanup: { ...supported, trash: "not run" },
   cancel: { B: "pending setup" },
@@ -301,7 +291,7 @@ const outcomes = [
   },
 ];
 it.each(outcomes)(
-  "TestBR470_whole_qualification_procedure_rehearsal: $scenario",
+  "TestBR470_v2_whole_qualification_procedure_rehearsal",
   async (outcome) => {
     const directory = mkdtempSync(join(tmpdir(), "qualification-double-"));
     testDirectories.push(directory);
@@ -360,7 +350,12 @@ it.each(outcomes)(
       failure: outcome.failure,
       localState: outcome.localState,
     });
-    expect(summary.results).toEqual(expectedResults[outcome.scenario]);
+    expect(summary.version).toBe(2);
+    expect(summary).toHaveProperty("fieldPresence");
+    expect(summary).toHaveProperty("identityBinding");
+    expect(summary.results).toMatchObject(expectedResults[outcome.scenario]);
+    if (outcome.scenario === "success") expect(summary.identityBinding).toBe("first-create-bound");
+    if (outcome.scenario === "observed-init") expect(summary.identityBinding).toBe("not-attempted");
     const finalizer = runTarget(
       "real-acceptance-finalize",
       docker,
@@ -417,6 +412,7 @@ it.each(outcomes)(
       "qualification",
     ]);
     expect(invocations).not.toContain("private-canary");
+    for (const legacy of ["a-identity", "a-drives", "b-token", "probe.json"]) expect(invocations).not.toContain(legacy);
     expect(checkoutListing()).toEqual(before);
   },
   30_000,
