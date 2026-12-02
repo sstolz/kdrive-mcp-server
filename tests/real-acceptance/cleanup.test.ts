@@ -314,11 +314,13 @@ it.each(removalFailures)(
       { route: "upload", id: 11 },
       { route: "timestamp", id: 11 },
     ]);
-    expect(c.attempted.slice(-3)).toEqual([
-      route === "share-delete" ? "item:GET" : "children:GET",
-      "item:GET",
-      "download:GET",
-    ]);
+    // Restoration verifies the anchor once; the clean final state then lists
+    // the prefix without re-verifying the anchor (87-code-decision-4-fable F1).
+    expect(c.attempted.slice(-3)).toEqual(
+      route === "share-delete"
+        ? ["item:GET", "item:GET", "download:GET"]
+        : ["item:GET", "download:GET", "children:GET"],
+    );
     const signal = new AbortController().signal;
     const item = await request(
       "item",
@@ -388,11 +390,13 @@ it.each(["lost-response", "contradicted-readback", "unverifiable"])(
               "share:GET:12",
             ],
     );
-    expect(c.attempted.slice(-3)).toEqual([
-      fault === "unverifiable" ? "item:GET" : "children:GET",
-      "item:GET",
-      "download:GET",
-    ]);
+    // Restoration verifies the anchor once; the clean final state then lists
+    // the prefix without re-verifying the anchor (87-code-decision-4-fable F1).
+    expect(c.attempted.slice(-3)).toEqual(
+      fault === "unverifiable"
+        ? ["item:GET", "item:GET", "download:GET"]
+        : ["item:GET", "download:GET", "children:GET"],
+    );
     expect(
       await request(
         "item",
@@ -517,11 +521,17 @@ it.each(candidateDenials)(
       },
     });
     expect(c.provider.trashed).toBe(true);
-    expect(c.attempted.slice(-3)).toEqual([
-      route === "share-delete" ? "item:GET" : "children:GET",
-      "item:GET",
-      "download:GET",
-    ]);
+    // Restoration verifies the anchor once; the clean final state then lists
+    // the prefix without re-verifying it (87-code-decision-4-fable F1). With
+    // the timestamp setter unqualified the anchor is never written, so only
+    // the final state verifies it, after listing the prefix.
+    const finalCalls: Record<string, string[]> = {
+      "share-delete": ["item:GET", "item:GET", "download:GET"],
+      timestamp: ["children:GET", "item:GET", "download:GET"],
+    };
+    expect(c.attempted.slice(-3)).toEqual(
+      finalCalls[route] ?? ["item:GET", "download:GET", "children:GET"],
+    );
     expect(
       await request(
         "item",
@@ -1034,5 +1044,32 @@ it.each(["empty-filter", "partial-filter", "honored"])(
         [...c.items.values()].filter((item) => item.status === "trashed"),
       ).toHaveLength(Math.min(run + 1, 8));
     }
+  },
+);
+
+it.each([undefined, null, {}, 88])(
+  "BR-465 v2 init-match first child owner mismatch is a contradiction",
+  async (owner) => {
+    const c = v2Composition({ initUser: 9 });
+    c.faults.push((call, reply) => {
+      if (call.route === "create" && call.method === "POST") {
+        const id = (reply.data as { id: number }).id;
+        c.items.get(id)!.created_by = owner;
+      }
+      return undefined;
+    });
+    const result = await c.summary();
+    expect(result).toMatchObject({
+      success: false,
+      identityBinding: "contradiction",
+    });
+    expect(c.writes.map((call) => call.route)).toEqual(["create", "trash"]);
+    const child = c.writes[1]!.params.id!;
+    expect(c.journal.targets.has(child)).toBe(true);
+    expect(c.items.get(child)?.status).toBe("trashed");
+    expect(c.writes[0]!.params.name).toBe(c.items.get(child)?.name);
+    expect(c.writes[0]!.params.parent).toBe(10);
+    expect(c.content.get(11)).toBe(canonical);
+    expect(c.items.get(11)?.last_modified_at).toBe(canonicalTime);
   },
 );

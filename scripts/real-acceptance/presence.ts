@@ -80,7 +80,11 @@ export class Presence {
     )
       this.flags.initUnknownKeys = true;
   }
-  observe(route: string, value: unknown) {
+  observe(
+    route: string,
+    value: unknown,
+    params: { parent?: number; id?: number } = {},
+  ) {
     const raw = record(value),
       data = record(raw.data);
     if (route === "init") this.observeInit(raw, data);
@@ -106,7 +110,8 @@ export class Presence {
       for (const version of Array.isArray(raw.data) ? raw.data : [])
         this.flag("versionId", record(version), "id");
     if (route === "trash-read") {
-      this.flag("scopedTrashHasMore", raw, "has_more");
+      if (params.parent !== undefined && params.id === undefined)
+        this.flag("scopedTrashHasMore", raw, "has_more");
       this.flag("trashStatus", data, "status");
       this.flag("trashParentId", data, "parent_id");
       this.flag("trashCreatedBy", data, "created_by");

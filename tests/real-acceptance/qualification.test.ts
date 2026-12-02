@@ -222,7 +222,7 @@ it.each(["routes", "predicates"])(
   },
 );
 
-it("BR-467 all candidate routes and 302 downloads finish in 38 v2 cleanup attempts", async () => {
+it("BR-467 all candidate routes and 302 downloads finish in 35 v2 cleanup attempts", async () => {
   const c = routeComposition("anchor", "none");
   const request = c.provider.request.bind(c.provider);
   let content = "";
@@ -248,8 +248,8 @@ it("BR-467 all candidate routes and 302 downloads finish in 38 v2 cleanup attemp
   const attempts = c.operator
     .metrics()
     .reduce((sum, row) => sum + row.count, 0);
-  // Includes target revalidation and four downloads with their storage hops.
-  expect(attempts - cleanupStarts).toBe(38);
+  // Includes target revalidation and three downloads with their storage hops.
+  expect(attempts - cleanupStarts).toBe(35);
   expect(attempts - cleanupStarts).toBeLessThanOrEqual(48);
   expect(result).toEqual({
     identityBinding: "init-match",
@@ -330,6 +330,9 @@ import {
   recordedInit,
   jsonReply,
   anchorName,
+  retained,
+  canonical,
+  canonicalTime,
 } from "./v2-double.ts";
 import { productionProvider } from "../../scripts/real-acceptance/provider.ts";
 import { startUpstream, transport } from "../helpers/kdrive.ts";
@@ -986,3 +989,55 @@ it.each([null, 0, ""])(
     });
   },
 );
+
+it("BR-467 v2 eighth fallback run verifies cleanup in 46 attempts", async () => {
+  const c = v2Composition({ privateMarker: true, initUser: 9, purge: 405 });
+  for (let id = 100; id < 107; id++) c.items.set(id, retained(id));
+  c.before.push((call) =>
+    call.route === "trash-read" && call.params.parent !== undefined
+      ? { status: 400 }
+      : undefined,
+  );
+  let content = "";
+  c.faults.push((call, reply) => {
+    if (call.route !== "download") return undefined;
+    content = reply.content ?? "";
+    return { status: 302, location: "https://storage.invalid/exact" };
+  });
+  c.provider.storage = (location) => {
+    expect(location).toBe("https://storage.invalid/exact");
+    return Promise.resolve({ status: 200, content });
+  };
+  let cleanupStarts = 0;
+  const cleanup = c.operator.cleanup.bind(c.operator);
+  c.operator.cleanup = async () => {
+    cleanupStarts = c.operator
+      .metrics()
+      .reduce((sum, row) => sum + row.count, 0);
+    await cleanup();
+  };
+  const result = await c.summary();
+  const attempts = c.operator
+    .metrics()
+    .reduce((sum, row) => sum + row.count, 0);
+  expect(attempts - cleanupStarts).toBe(46);
+  expect(attempts - cleanupStarts).toBeLessThanOrEqual(48);
+  expect(result).toMatchObject({
+    success: true,
+    failure: "none",
+    cleanup: "retained trash/history",
+    results: {
+      share: "qualified",
+      timestamp: "qualified",
+      trash: "qualified",
+      trashPurge: "not qualified",
+    },
+    fieldPresence: { scopedTrashHasMore: false },
+  });
+  expect(c.journal.unresolved).toBe(false);
+  expect(c.content.get(11)).toBe(canonical);
+  expect(c.items.get(11)?.last_modified_at).toBe(canonicalTime);
+  expect(
+    [...c.items.values()].filter((item) => item.status === "trashed"),
+  ).toHaveLength(8);
+});

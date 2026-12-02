@@ -232,7 +232,7 @@ export async function qualifyDiscovered(
             !["status", "headers", "content", "location"].includes(key),
         ),
       );
-    presence.observe(route, raw);
+    presence.observe(route, raw, params);
     return reply;
   };
   const exact = async (
@@ -476,7 +476,7 @@ export async function qualifyDiscovered(
           child = id;
           journal.targets.add(id);
         }
-        if (bootstrap) bind(item);
+        if (bootstrap || name === childName) bind(item);
         else if (actor(item.created_by) !== setup.identity.user)
           throw new Error("owner contradiction");
         if (!directory && (await content(id)) !== bytes)
@@ -744,7 +744,7 @@ export async function qualifyDiscovered(
       });
     return restored;
   };
-  const verifyFinalState = async () => {
+  const verifyFinalState = async (anchorVerified: boolean) => {
     const verified = await guard(async () => {
       const remaining = await list(setup.prefix);
       if (
@@ -752,7 +752,7 @@ export async function qualifyDiscovered(
         (setup.anchor && remaining[0]?.id !== setup.anchor)
       )
         throw new Error("cleanup residual");
-      if (setup.anchor) await verifyAnchor(CONTENT, true);
+      if (setup.anchor && !anchorVerified) await verifyAnchor(CONTENT, true);
     });
     if (verified) {
       result.cleanup =
@@ -769,7 +769,7 @@ export async function qualifyDiscovered(
     const shareClean = await cleanupChild(bound);
     const restored = await restoreAnchor(bound);
     if (child && disposed && shareClean && restored && !hasPending())
-      await verifyFinalState();
+      await verifyFinalState(anchorChanged && bound && restored);
     else if (pending) result.cleanup = "unresolved";
     if (operator.rateLimited) result.cleanup = "unresolved";
     if (result.cleanup === "unresolved") journal.unresolved = true;

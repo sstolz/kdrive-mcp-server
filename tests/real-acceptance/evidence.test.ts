@@ -196,7 +196,7 @@ it.each(rawPresenceCases)(
   ({ route, raw, keys }) => {
     const presence = new Presence();
     expect(presence.snapshot()).toEqual(v2Summary().fieldPresence);
-    presence.observe(route, raw);
+    presence.observe(route, raw, { parent: 10 });
     expect(presence.snapshot()).toEqual(
       Object.fromEntries(
         presenceFields.map((key) => [
@@ -398,17 +398,31 @@ it.each(propertyPaths)(
         target = next;
       });
       target[segments.at(-1)!] = value;
-      presence.observe(route, raw);
+      presence.observe(route, raw, { parent: 10 });
       expect(
         presence.snapshot()[flag as keyof ReturnType<Presence["snapshot"]>],
       ).toBe(true);
       delete target[segments.at(-1)!];
       const absent = new Presence();
-      absent.observe(route, raw);
+      absent.observe(route, raw, { parent: 10 });
       expect(
         absent.snapshot()[flag as keyof ReturnType<Presence["snapshot"]>],
       ).toBe(false);
       expect(JSON.stringify(presence.snapshot())).not.toContain("private-");
     }
+  },
+);
+
+it.each([
+  { label: "unfiltered fallback", params: {} },
+  { label: "unfiltered cross-check", params: {} },
+  { label: "exact trash GET", params: { id: 20 } },
+  { label: "filtered collection", params: { parent: 10 } },
+])(
+  "BR-472 scoped trash presence uses only $label coordinates",
+  ({ params }) => {
+    const presence = new Presence();
+    presence.observe("trash-read", { has_more: false }, params);
+    expect(presence.snapshot().scopedTrashHasMore).toBe("parent" in params);
   },
 );

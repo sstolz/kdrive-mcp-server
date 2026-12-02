@@ -163,7 +163,7 @@ it.each(["probe", "cleanup"])(
       }
       return undefined;
     });
-    const result = await c.run();
+    const result = await c.summary();
     expect(limitedAt).toBeGreaterThan(0);
     expect(result.success).toBe(false);
     expect(result.cleanup).not.toBe("clean");
@@ -179,8 +179,21 @@ it.each(["probe", "cleanup"])(
             call.params.id === limitedCall.params.id,
         ),
     ).toEqual([]);
-    if (phase === "probe" && c.calls.length > limitedAt)
-      expect(c.starts[limitedAt]! - limitedTime).toBeGreaterThanOrEqual(60_000);
+    expect(c.calls.length).toBeGreaterThan(limitedAt);
+    if (phase === "probe")
+      expect(c.starts[limitedAt]! - limitedTime).toBe(60_000);
+    if (phase === "cleanup") {
+      const laterStarts = c.starts.slice(limitedAt);
+      expect(laterStarts.length).toBeGreaterThan(0);
+      let previous = limitedTime;
+      for (const start of laterStarts) {
+        expect(start - previous).toBe(1200);
+        previous = start;
+      }
+      expect(
+        c.operator.metrics().reduce((sum, row) => sum + row.rateLimited, 0),
+      ).toBe(1);
+    }
     expect(c.operator.maximumWindow).toBeLessThanOrEqual(50);
     expect(c.calls.length).toBeLessThanOrEqual(176);
   },

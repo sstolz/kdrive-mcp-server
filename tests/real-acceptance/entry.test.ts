@@ -71,9 +71,8 @@ it("TestBR461_setup_pending_B_and_token_failure", async () => {
       "item",
       "item",
       "download",
+      // Clean final state lists the prefix; the anchor was verified just above.
       "children",
-      "item",
-      "download",
     ];
     const expected = A.map((route) => ({ route, token: c.setup.token }));
     expect(c.provider.tokenCalls).toEqual(expected);
