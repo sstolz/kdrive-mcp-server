@@ -2,7 +2,7 @@
 id: F-057
 title: Protected real-acceptance qualification in CI — token-only setup
 ticket: "#87"
-status: draft
+status: frozen
 version: 2
 ---
 
@@ -388,8 +388,10 @@ consumer scenario or qualify B-to-A sharing.
   unresolved prior intent also refuses. Before any disposable-child create,
   whatever the filtered selection, cross-check once with unfiltered
   `GET /3/drive/{d}/trash?limit=50` under the same completeness and per-entry
-  predicates before any disposable-child create; the capacity bound applies to
-  the cross-check's selection. Never infer completeness from an empty
+  predicates; when the 4xx fallback already ran, its response is the
+  cross-check and no second unfiltered call follows. The capacity bound applies
+  to the unfiltered selection. A filtered entry missing from the unfiltered
+  selection reports `not qualified` and runtime unsuccessful. Never infer completeness from an empty
   or short page. Runtime qualifies semantics rather than assuming a filter is
   honored: after item-to-trash of this run's child, repeat `trash-read` as a
   positive control. If the filtered control misses this run's child, run
@@ -774,7 +776,10 @@ is claimed by this draft. Fault injection occurs only on the double.
   filter `not qualified` and runtime unsuccessful. A double whose filter always
   returns an empty terminal page over nine runs: the pre-create unfiltered
   cross-check counts retained children and the ninth run's child create is
-  refused. Only exactly one verified match for this run's child
+  refused. A double whose filter returns some but not all of 8 retained
+  children: exactly one pre-create unfiltered cross-check and the ninth child
+  create is refused. A filtered entry absent from the unfiltered selection
+  reports `not qualified` and runtime unsuccessful. Only exactly one verified match for this run's child
   in the filtered control qualifies the filter; final control failures are
   `not qualified` and runtime unsuccessful, with no purge before control.
   Verify at most one disposable child per run,
@@ -1088,3 +1093,4 @@ is claimed by this draft. Fault injection occurs only on the double.
 - 87-spec-decision-5-fable F5 (minor) — retained — BR-472 adds the mandatory closed identityBinding enum with AC-06/13 and named-test assertions; BR-465 reports contradictions through it, and BR-465/AC-07 explicitly include the unfiltered read-only fallback before binding.
 - 87-spec-review-14-opus N1 (minor) — retained — BR-466 cross-checks a zero-selection filtered pre-create inspection once with the unfiltered route (capacity bound applies to it), and a child found only by the unfiltered control reports the filter `not qualified` and the run unsuccessful; AC-07 adds the always-empty-filter nine-run case.
 - 87-spec-review-15-opus N2 (minor) — retained — BR-464, BR-465, AC-07 and D7 name the pre-create cross-check beside the unfiltered fallback as read-only inspection allowed before binding. The reviewer's residual risk (a filter returning only some retained children) is removed: the unfiltered cross-check runs once before every disposable-child create, whatever the filtered selection.
+- 87-spec-review-16-opus (3 minor) — retained — Removed the duplicate clause; the 4xx fallback response serves as the cross-check with no second call; capacity uses the unfiltered selection and a filtered entry absent from it is `not qualified`; AC-07 adds the partial-filter double.
