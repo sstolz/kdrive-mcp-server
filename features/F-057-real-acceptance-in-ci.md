@@ -1,31 +1,33 @@
 ---
 id: F-057
-title: Protected real-acceptance qualification in CI — phase 1
+title: Protected real-acceptance qualification in CI — token-only setup
 ticket: "#87"
-status: frozen
-version: 1
+status: draft
+version: 2
 ---
 
 ## Context
 
-Owner decision `87-decision-2-owner` (2026-11-29) limits F-057 v1 to phase 1:
-protect the credential boundary, deliver a dedicated qualification workflow and
-isolated sanitized publisher, and measure a bounded account-A provider probe.
-Maintainers need measured provider contracts before designing automated real
-acceptance; contributors need a secret-free rehearsal in normal PR CI.
-The earlier objective of unattended real acceptance remains a later-version
-objective. One-time provisioning may occur in two steps: A first, B later
-(owner fact, 2026-11-29). This work starts after 1.0.
+F-057 v2 revises frozen v1 under the owner go of 2026-12-01 and binding
+`87-decision-4-owner` (2026-12-02). Maintainers need a token-only protected
+qualification setup with an owner-created root marker, measured provider fields
+and usable fail-closed discovery. Contributors retain a secret-free rehearsal.
+The recorded init response lacks the pagination and identity fields assumed by
+v1; the current `boundary()` therefore throws after its first GET. V2 replaces
+that unsatisfiable completeness test, without claiming unmeasured identity or
+provider routes work. Owner decisions `87-decision-1/2/3-owner` remain in force:
+gating stays disabled until measured, ownership uses `created_by`, and B stays
+pending setup/deferred. Unattended full acceptance remains a later objective.
 
 This is security-sensitive: a public repository executes code with real account
 credentials. Strong spec approval and a strongest-tier decision pass precede
 freeze; corresponding code reviews precede merge. This draft neither freezes
 a contract nor authorizes provisioning or a real run.
 
-Repository baseline relevant to phase 1:
+Repository baseline relevant to this qualification:
 
 - [F-011](F-011-pre-merge-quality-gates.md) isolates dependency execution from
-  analysis secrets. BR-015 v7 is extended below. Normal CI uses hosted
+  analysis secrets. BR-015 v8 is extended below. Normal CI uses hosted
   `ubuntu-24.04` under BR-225 v3; the disabled self-hosted acceptance workflow
   remains disabled.
 - [API observations](../docs/observations/kdrive-api.md) evidence version upload
@@ -52,17 +54,17 @@ per rolling 60 seconds and records any 429 without seeking the ceiling.
 
 ## Scope
 
-Only the following phase-1 contracts are normative in v1. Test names and new
+Only the following qualification contracts are normative in v2. Test names and new
 paths below are planned implementation contracts, not claims of completed work.
 
 | Deliverable | Rules | Acceptance |
 | --- | --- | --- |
-| Main-only protected credential boundary and two-step setup | BR-460–BR-462, BR-465 | AC-01–AC-03, AC-06 |
-| Dedicated dispatch-only qualification workflow and CI policy | BR-463, BR-015 v8 | AC-01, AC-04 |
-| Bounded A-only direct provider qualification, cleanup and metrics | BR-464–BR-468 | AC-05–AC-09 |
-| Isolated sanitized evidence publication | BR-462, BR-469 | AC-03, AC-10 |
-| Whole-procedure normal-PR-CI rehearsal | BR-470, BR-015 v8 | AC-11 |
-| Phase-1 documentation, pending records and measured-result status | BR-471 | AC-12 |
+| Main-only token-only boundary, marker and discovered setup | BR-460 v1, BR-461 v2, BR-462 v2, BR-465 v2 | AC-01–AC-03, AC-06 |
+| Dedicated dispatch-only qualification workflow and CI policy | BR-463 v1, BR-015 v9 | AC-01, AC-04 |
+| Bounded A-only direct provider qualification, cleanup and metrics | BR-464–467 v2, BR-468 v1 | AC-05–AC-09 |
+| Isolated sanitized evidence publication | BR-462 v2, BR-469 v2, BR-472 v1, BR-473 v1 | AC-03, AC-10, AC-13/14 |
+| Whole-procedure normal-PR-CI rehearsal | BR-470 v2, BR-015 v9 | AC-11 |
+| Phase-1 documentation, pending records and measured-result status | BR-471 v2 | AC-12 |
 
 Implementation includes minimal probe protocol code, Make/Compose entry points,
 workflow/policy tests, sanitizer/publisher and phase-1 operator documentation.
@@ -101,7 +103,7 @@ consumer scenario or qualify B-to-A sharing.
 
 ### Versioned CI contract
 
-- **BR-015 v8** (from v7) — Normal CI retains its job set, secret exceptions
+- **BR-015 v9** (from v8) — Normal CI retains its job set, secret exceptions
   and mandatory gates; `make test` includes BR-470's entire secret-free rehearsal.
   Workflow policy inspects every workflow and admits acceptance-secret references
   only in BR-463's protected runtime provisioning/run/finalizer steps. It rejects
@@ -110,10 +112,12 @@ consumer scenario or qualify B-to-A sharing.
   are rejected everywhere, including reusable workflow calls. Validation parses
   expressions/environment forms rather than checking only named secret references.
   Normal PR CI cannot reach real credentials or a real acceptance environment.
-  All other v7 clauses remain. Verified by: AC-01, AC-11;
-  `TestBR015_v8_acceptance_secret_policy`.
+  Only `ACCEPTANCE_A_TOKEN` is admitted as a provider-secret reference; legacy
+  identity/drive/probe and B-secret references are rejected. All other v8 clauses
+  remain. Verified by: AC-01, AC-02, AC-11;
+  `TestBR015_v9_acceptance_secret_policy`.
 
-### New phase-1 rules
+### Qualification rules (v1 retained or revised as cited)
 
 - **BR-460 v1** — Real credential admission requires the canonical repository,
   `workflow_dispatch`, `refs/heads/main`, and a clean checkout of the selected
@@ -128,42 +132,42 @@ consumer scenario or qualify B-to-A sharing.
   A setup; a dispatch before any secret is stored validates policy readability
   and admission without credential exposure. Verified by: AC-01;
   `TestBR460_admission_and_environment_matrix`.
-- **BR-461 v1** — Protected environment secrets supply dedicated synthetic-test
-  account A's token, exact identity allowlist, drive selectors/allowlist and
-  pre-provisioned private probe prefix/journal anchor reference. Tokens have the
-  provider's product-wide `drive` scope only; v1 adds no identity scope.
-  Scope alone does not bound drive access.
-  Values are never workflow inputs, repository variables or artifacts. Private
-  setup records token expiry and rotation instructions; CI never refreshes tokens.
-  Missing A setup refuses admission. B may be provisioned later: every B-dependent
-  qualification item with B absent reports exactly `pending setup`, with zero
-  calls for that item, including A-side received discovery (the specific B-share
-  lookup calls only), and never success. A's complete reachable-drive enumeration
-  is always performed, including received test drives.
-  A-only qualification proceeds. V1 makes no B-dependent mutation/probe even when
-  B exists; every such item reports exactly `deferred in v1`, never success or
-  `pending setup`. A present B token, if admitted, is
-  used only for its identity/drive-boundary checks under BR-465, isolated from
-  A's probe. No bearer, browser-login or OAuth-callback secret is required by v1.
-  The first 401 on identity/admission or expected-access routes stops without
-  retry using only `ACCEPTANCE_TOKEN_INVALID_OR_ACCESS_LOST: token invalid or
-  access lost; verify test-drive access or replace the affected account token
-  in the protected real-acceptance environment and update its expiry setup record`.
-  A deliberately asserted denial is classified as that assertion, not a token
-  failure. Verified by: AC-02; `TestBR461_setup_pending_B_and_token_failure`.
-- **BR-462 v1** — Credentials, account identifiers, fixture IDs/names/paths,
+- **BR-461 v2** — The sole protected provider secret is `ACCEPTANCE_A_TOKEN`
+  for dedicated synthetic account A, with product-wide `drive` scope only.
+  No identity/drive allowlist, selector, prefix/anchor reference or initial-state
+  secret is supplied; none is accepted via inputs, variables or private files.
+  No identity scope, token refresh, bearer-login or OAuth-callback secret is added.
+  Missing A token refuses after BR-460's secret-free policy check. Expiry,
+  revocation and rotation instructions stay in private owner setup records.
+  B is not provisioned or called by v2: absent B is exactly `pending setup`;
+  any legacy B-setup presence is reported `deferred` without loading its credential
+  or making B-dependent calls (including A-side B-share discovery). It cannot
+  enable B probing. A's inventory always includes every reachable drive.
+  The first unexpected 401 on a repository-observed method/route, including
+  init, item reads and observed teardown routes, sets `tokenLost`, stops further
+  calls without retry and emits only
+  `ACCEPTANCE_TOKEN_INVALID_OR_ACCESS_LOST: token invalid or access lost; verify test-drive access or replace the affected account token in the protected real-acceptance environment and update its expiry setup record`.
+  Never-observed candidate methods/routes, including GET versions and GET link,
+  remain exploratory even after synthetic success: their 401 means `not qualified`,
+  never `tokenLost` or a thrown token-failure diagnostic. Known-target teardown
+  proceeds within proven-state bounds. Deliberate denial assertions stay exempt.
+  Classification is a fixed reviewed method/route table grounded in repository
+  evidence, not a blanket GET rule. Verified by: AC-02;
+  `TestBR461_v2_token_only_and_candidate_401`.
+- **BR-462 v2** — Credentials, account identifiers, fixture IDs/names/paths,
   hostnames, private URLs, cursors, ETags, cookies, raw responses/errors and
   content never cross into logs, artifacts, job outputs or public summaries.
   Only schema-validated allowlisted fields cross the private probe boundary;
   every public value is an enum, bounded number, SHA, run/attempt ID or date,
-  never a free-form string. Masking alone is insufficient. The bearer is sent
+  or BR-472's boolean presence flags, never a free-form string. Masking alone
+  is insufficient. The bearer is sent
   only to the fixed provider API origin; storage hops carry no Authorization
   or Cookie header and are admitted only under BR-192's existing redirect rule.
   Install/build run without secrets; runtime
   mounts secrets read-only outside checkout/build contexts/caches. Private state
   is owner-only, tracing/raw subprocess output is disabled, and teardown removes
   local credentials/state while execution remains available. Verified by: AC-03;
-  `TestBR462_secret_lifetime_and_evidence_canaries`.
+  `TestBR462_v2_secret_lifetime_and_evidence_canaries`.
 - **BR-463 v1** — `.github/workflows/real-acceptance.yml` has only
   `workflow_dispatch`, with one required choice input `mode`, default and sole
   allowed value `qualification`. It has top-level `permissions: {}`, fixed
@@ -183,7 +187,7 @@ consumer scenario or qualify B-to-A sharing.
   id-token write. Pending replacement is cancelled/blocked, never qualification
   success. No schedule, release trigger, reusable call or `release.yml` change
   is introduced. Verified by: AC-04; `TestBR463_closed_qualification_workflow`.
-- **BR-464 v1** — The bounded account-A probe tests complete reachable-drive
+- **BR-464 v2** — The bounded account-A probe tests complete reachable-drive
   enumeration, journal-anchor read/write/exact read-back, share/trash/version
   routes where testable using A alone, and timestamp setter/exact read-back on
   synthetic owned items. Fixed concrete routes and ownership/read-back predicate
@@ -194,63 +198,128 @@ consumer scenario or qualify B-to-A sharing.
   B-dependent routes report BR-461's status rather than borrowed A-only success.
   Journal-write uncertainty is tested against the double and read-reconciled
   privately in Real if encountered, never deliberately induced on the provider.
-  No full fixture journal, baseline or product/client run is performed.
-  Verified by: AC-05; `TestBR464_A_only_route_qualification`.
-- **BR-465 v1** — Before fixture access or mutation, each admitted token's
-  complete reachable-drive set equals its protected test-drive allowlist,
-  including every page and any intentionally received test drive. Extra, missing, ambiguous or
-  truncated inventories fail closed: this equality is the safety property.
-  The identity source is the account/user fields of the fixed public-code route
-  `GET /2/drive/init?with=drives`, if the probe qualifies those fields with the
-  `drive`-only token. Available identity must match its protected exact allowlist;
-  unavailable identity reports `not qualified` and does not block other probes
-  when complete reachable-drive equality passes. No extra scope is requested.
-  The bounded identity/enumeration probe is the sole exception permitted before
-  enumeration is qualified; it qualifies
-  the route and terminal-page/completeness predicate, never relies on a setup
-  assertion as a substitute. Unavailable enumeration qualification reports
-  `not qualified` and blocks dependent access/mutation, leaving only safe independent boundary
-  checks. Verified by: AC-06; `TestBR465_identity_and_reachable_drive_equality`.
-- **BR-466 v1** — Every probe write, including journal, share, version and
-  cleanup changes, is confined to a fixed protected A-owned probe prefix and
-  verified descendants; exact target identity/ownership/ancestry is checked before use.
-  The pre-provisioned journal anchor is a dedicated disposable probe slot within
-  that prefix, with a protected known initial state; other anchor data is untouched.
-  The anchor's known initial state covers content and live metadata, not version
-  history or trash entries. Version/share/trash probes use only probe-created
-  disposable children, removable by the already-observed item-to-trash route;
-  they never depend on newly qualified version deletion or trash purge to
-  restore the anchor. Retained child history/scoped trash is reported separately;
-  unsupported deletion/purge reports `not qualified`, never successful erasure.
-  When identity is `not qualified`, before the first probe write the run reads
-  the provider owner field of the anchor and of the prefix root; each must equal
-  exactly the user field of the protected A identity allowlist. If either
-  mismatches or is unavailable, every new probe write is blocked and only
-  read-only probes run. Teardown of items already verified as probe-created stays
-  allowed within the existing proven-state bounds.
-  Before a write, retain a bounded private intent with exact target, expected
-  state and dispatch status; a definite result and read-back precede dependence.
-  An uncertain write is never replayed or recreated by name. Only bounded reads
-  of its exact reference may reconcile it; for a create whose response was lost,
-  that reference is the verified parent ID plus the run-unique name recorded in
-  the intent, used only for read-only reconciliation, never another create.
-  Unresolved state stops dependent writes.
-  Always-run teardown removes probe-created items, versions, shares and scoped
-  trash where qualified, otherwise trashes the disposable child using the
-  observed route, and restores the anchor's known initial state using only
-  proven state and reserved bounds. No drive-wide purge or blind cleanup retry is allowed.
-  A child verified trashed at its exact reference is known disposal state;
-  unsupported history deletion/purge does not make that state unresolved or
-  block a later run. Unverified disposal remains incomplete cleanup.
-  Uncertain cleanup or runner loss is reported as unresolved, never clean;
-  a later invocation cannot repeat writes over unresolved state without a
-  separately reviewed reconciliation procedure. Every new run first reads the
-  fixed prefix and anchor: residual live probe data, unresolved scoped trash,
-  unexpected anchor state or ambiguous ownership blocks mutations, never
-  triggers automatic repair.
-  Verified by: AC-07;
-  `TestBR466_probe_write_uncertainty_and_cleanup`.
-- **BR-467 v1** — The serial direct-call operator reserves counters and pace
+  Qualify the timestamp setter on a disposable child before changing the anchor.
+  If that setter is not qualified, the skipped anchor probe reports `not run`,
+  not `not qualified`; no anchor mutation occurs. No full fixture journal,
+  baseline or product/client run is performed.
+  Verified by: AC-05; `TestBR464_v2_A_only_route_qualification`.
+- **BR-465 v2** — Before any write, a complete token-reachable inventory contains
+  exactly one drive and its complete root listing contains exactly one exact-name
+  `kdrive-mcp-acceptance-marker` match, of type `dir`, live, on that drive and
+  directly under root ID 1 (`status: ok`, as recorded). The owner creates this
+  public-name marker once in the web interface; CI never creates, renames, repairs or deletes it. A same-name
+  file, zero/multiple matches or drives, malformed/incomplete/truncated inventory
+  refuses before any write, including bootstrap and teardown. Discovery reads
+  needed to prove this boundary are permitted; no content download precedes it.
+
+  **Drive completeness:** `GET /2/drive/init?with=drives` is the recorded
+  non-paginated snapshot route. Accept one terminal HTTP 200, fully received,
+  bounded, valid JSON `result: success` / object `data` / array `data.drives`,
+  with at most 32 entries, each a unique positive safe-integer `id` and nonempty
+  string `role`. Reject body truncation, framing/declared-length mismatch,
+  overflow and duplicate IDs. In both envelope and data, `cursor`, `next`,
+  `next_cursor` and `next_page` must be absent/null/empty; `has_more`, `truncated`
+  and `incomplete` must be absent or false; `total` and `total_count`, if present,
+  must be safe integers equal to the array length. A new unrecognized pagination
+  shape is not qualified and requires reviewed predicate changes, never guessing.
+  To enforce this, init envelope keys are limited to `result`, `data`,
+  `response_at` and the continuation/count keys just listed; data keys to
+  `drives`, `ips`, `user`, `account` and those continuation/count keys. Unknown
+  envelope/data keys fail closed. These are conservative probe restrictions,
+  not claims that the provider emits those optional fields.
+  Absence of `has_more` and `cursor` is valid for this snapshot, not for folder lists. Do not invent cursor requests on init.
+  Basis: [recorded init](../tests/fixtures/kdrive/recorded-20261109095250.json)
+  has the `{result, data}` shape; the dated init observations describe
+  projections of accessible drives, not a page API.
+  This is an observed snapshot contract, not proof against an undetectably
+  omitted server entry; runtime measures the envelope/shape and rejects any
+  detected contradiction rather than claiming an exhaustive provider guarantee.
+
+  **Folder completeness:** enumerate root children using observed
+  `GET /3/drive/{d}/files/1/files?limit=50` with the product's reviewed listing
+  query fields. Require explicit boolean `has_more` on every page, terminal
+  false, and a nonempty unseen cursor of at most 1024 characters for each
+  true page; maximum
+  8 pages / 400 entries, unique IDs, no malformed records, cycles or bound
+  exhaustion. Scan all pages before deciding marker uniqueness, never stop at
+  the first match. Apply the same predicate to prefix/anchor name lookup and
+  lost-create reconciliation. Exact item GET confirms drive, parent, name,
+  live status and type of every selected match. Recorded list envelopes and
+  measured children pagination support this predicate; missing fields are
+  `not qualified`, never inferred terminal from a short page.
+
+  **Identity:** at run start inspect `data.user.id` and optional `data.account.id`
+  from that same init response; scalar IDs are nonempty strings or positive
+  safe integers, normalized with `String()`. `data.user.id` is the required
+  actor identity; account ID is diagnostic only. These identity fields are not
+  in the recording: runtime qualifies their presence/shape without assuming
+  support, requesting extra scope, reading token claims or deriving the actor
+  from a target's `created_by`. Missing/invalid actor identity is `not qualified`
+  and blocks every write; independent bounded discovery reads can finish.
+  Verified by: AC-06; `TestBR465_v2_snapshot_marker_and_identity`.
+- **BR-466 v2** — Every write is confined to the verified marker's dedicated
+  prefix and descendants, except creating that prefix directly under the marker.
+  Fixed public names are `kdrive-mcp-acceptance-probe` (directory) and
+  `kdrive-mcp-acceptance-anchor.txt` (file directly inside it). Before each write,
+  verify exact target/parent IDs, drive, live type/status and the parent chain
+  through prefix and marker to root 1, without cycles or gaps. Marker, existing
+  prefix, anchor and disposable targets have `created_by`, normalized with
+  `String()`, equal to the actor discovered at run start; root 1 is only an
+  ancestry boundary, not an owned probe target. Missing actor/owner, mismatch or
+  ambiguous ancestry blocks new writes. Teardown can use already proven
+  probe-created targets within the same execution's journal; never adopt foreign
+  objects or infer identity from ownership.
+
+  Create-or-find first completes the verified parent's listing: one exact-name
+  match is validated, several or a wrong type refuses; zero permits one create
+  only after safety checks and the entire action/cleanup reservation. Directory
+  creation uses the observed POST directory route; anchor creation uses observed
+  upload with `conflict=error`, never overwrite-on-find. A create intent is flushed
+  privately before dispatch, recording parent, name, expected type/content and
+  status. Lost response or collision receives only bounded read-only parent+name
+  reconciliation and exact item/content verification; never a second create in
+  the execution. A single fully verified match resolves its reference; zero,
+  several, incomplete listing or mismatch stays unresolved. Bootstrap creates
+  use fixed names; disposable children use run-unique names. A probe-phase
+  unresolved create gets exactly one further bounded read-only reconciliation
+  pass in the finalizer, charged to cleanup reserve. Only a uniquely verified
+  disposable child may then be disposed; prefix/anchor remain persistent.
+  Unresolved bootstrap intent never authorizes speculative repair or deletion.
+
+  Anchor canonical state is fixed public UTF-8 bytes
+  `kdrive-mcp-acceptance-anchor-v2\n`, exact name/type/parent/owner/live status,
+  and `last_modified_at` equal to whole Unix seconds `1700000000`. Before first
+  anchor creation, qualify setting that timestamp and exact read-back on a
+  disposable child. If unavailable, leave anchor absent and anchor probe `not run`.
+  A newly created, journal-proven anchor receives canonical content, then that
+  proven timestamp setter, with exact content and metadata read-back before ACK.
+  A later run accepts only the entire canonical state: different content,
+  timestamp or metadata refuses mutations, never snapshots it as a new baseline
+  or repairs it. Interrupted bootstrap can therefore require separately reviewed
+  owner reconciliation. History/trash are excluded from canonical live state.
+
+  Before any new run's writes, complete prefix and scoped-trash inspection:
+  prefix has only the canonical anchor or is empty for bootstrap, no residual
+  live child; scoped trash has one explicitly terminal page, at most 8 retained
+  children with exact prefix parent, matching owner, run-unique qualification
+  name and `status: trashed`, each confirmed at its exact reference. Unknown
+  scope/filter semantics, incomplete page, ninth child or unresolved prior
+  intent refuses. Runtime qualifies unobserved scoped-list semantics rather
+  than assuming the directory filter is honored. An empty newly created prefix
+  still requires this check before dependent writes.
+
+  Every mutation has bounded private intent/dispatch/ACK state; definite result
+  and exact read-back precede dependence. No uncertain write is replayed.
+  Anchor mutation occurs only after setter qualification and cleanup reservation;
+  finalization restores canonical bytes and timestamp using proven state only.
+  Share/version/trash probes use disposable children, never anchor history.
+  Always-run cleanup removes qualified shares/versions/scoped trash or uses the
+  observed item-to-trash fallback and reports retained history/trash separately.
+  Exact verified trash disposal permits later runs within the retained bound;
+  unverified disposal, runner loss or uncertain restore is unresolved, never
+  clean. No broad purge, automatic repair or write replay on restart exists.
+  Verified by: AC-07; `TestBR466_v2_bootstrap_anchor_and_finalizer_reconciliation`.
+- **BR-467 v2** — The serial direct-call operator reserves counters and pace
   before each request attempt, including admission, redirects/storage hops,
   reconciliation and cleanup. Across admitted tokens combined it sends at most
   50 requests per rolling 60 seconds, with at least 1,200 ms after the prior
@@ -283,7 +352,10 @@ consumer scenario or qualify B-to-A sharing.
   no retry of the rate-limited call. Before cleanup after a 429, spend a 60-second
   quiet period from its reserve. A cleanup-call 429 is definite non-execution,
   never an uncertain write or successful cleanup. Verified by: AC-08;
-  `TestBR467_direct_call_pacing_and_budget_bounds`.
+  `TestBR467_v2_direct_call_pacing_and_budget_bounds`.
+  Bootstrap and the one finalizer reconciliation pass consume these unchanged
+  caps. Through `qualify`, a probe-phase or cleanup-phase 429 always makes
+  runtime unsuccessful; non-execution is never rendered as clean cleanup.
 - **BR-468 v1** — Monotonic per-route direct-attempt latency starts after
   pacing admission and ends at terminal response/error/body completion. Report
   fixed method/route alias, counts, success/timeout/error/429 counts, arithmetic
@@ -302,7 +374,7 @@ consumer scenario or qualify B-to-A sharing.
   the maximum sample (including p95/p99 at ten samples).
   No latency pass threshold or extra sampling requests
   are introduced. Verified by: AC-09; `TestBR468_direct_route_metrics`.
-- **BR-469 v1** — Runtime uploads only
+- **BR-469 v2** — Runtime uploads only
   `real-acceptance-summary-<run_id>-<run_attempt>-<SHA>/summary.json`, with 30-day
   retention, containing a fixed bounded schema of phase-1 results and public
   provenance. The isolated publisher independently verifies the canonical repo,
@@ -313,7 +385,11 @@ consumer scenario or qualify B-to-A sharing.
   with exactly one matching runtime-job window across the run's attempts and
   that window belonging to the current attempt. Missing, incomplete or ambiguous
   windows refuse publication; artifact names/JSON cannot supply this binding.
-  The SHA must be proven reachable from current canonical main.
+  The SHA must be proven reachable from current canonical main: in the GitHub
+  compare API with evidence SHA as base and current main as head (the existing
+  `compare/<SHA>...main` direction), `identical` and `ahead` are admissible;
+  `behind` and `diverged` refuse. Missing/unknown
+  comparison or ancestry evidence refuses.
   A name or self-attesting JSON is not
   provenance. Missing/mismatched/unavailable provenance or invalid/oversized schema
   fails closed. Valid partial results may be published from a failed runtime,
@@ -325,8 +401,8 @@ consumer scenario or qualify B-to-A sharing.
   Each record includes date, command, actual-main SHA, run/attempt and unique
   `87-qualification-<run_id>.<run_attempt>-real-acceptance-workflow` identifier;
   run ID and attempt make it unique. Verified by: AC-10;
-  `TestBR469_publisher_provenance_and_fixed_destination`.
-- **BR-470 v1** — Normal secret-free PR CI runs the actual phase-1 Make/Compose
+  `TestBR469_v2_publisher_provenance_and_fixed_destination`.
+- **BR-470 v2** — Normal secret-free PR CI runs the actual phase-1 Make/Compose
   launcher, admission, probe, metrics, sanitizer, publisher and finalizer end to
   end against provider/GitHub policy/Actions/evidence doubles, using synthetic
   credentials and Git state. Success, refusal, failure, uncertain write/cleanup,
@@ -334,24 +410,75 @@ consumer scenario or qualify B-to-A sharing.
   is confined to the external probe/test composition; the shipped product gains
   no origin, TLS or CA override. Calling only internals or bypassing admission
   does not satisfy rehearsal. Verified by: AC-11;
-  `TestBR470_whole_qualification_procedure_rehearsal`.
-- **BR-471 v1** — Phase-1 docs describe placeholder setup, A-then-B provisioning,
-  identity/drive boundaries, fixed prefix/anchor, bounds, result schema and safe
+  `TestBR470_v2_whole_qualification_procedure_rehearsal`.
+- **BR-471 v2** — V2 docs replace legacy setup with the sole A token,
+  owner-created root marker, runtime identity/drive discovery and fixed-name
+  bootstrap/canonical state, bounds, presence schema and safe
   failure/reconciliation instructions. Create `real-acceptance` explicitly with
   its main-only deployment policy before storing any secret; do not rely on
   implicit environment creation. Run the secret-free policy/admission dispatch
   of BR-460 before provisioning A. Qualification completion is distinct from
   full real acceptance: all supported A-only probe assertions and cleanup must
   pass for runtime success; measured unsupported routes or B `pending setup` /
-  `deferred in v1`
+  `deferred`
   remain explicit and never count as qualified or full acceptance. Admission
   failure, contradiction/429, assertion failure, uncertainty, timeout or incomplete
   cleanup makes runtime unsuccessful; valid partial evidence remains publishable.
-  No cold/warm or release-activation claim is emitted. Pending records link to
+  A skipped anchor due to unqualified setter is `not run`, an explicit
+  qualification limitation rather than an assertion failure; the schema permits
+  this single dependency skip in an otherwise successful run only with verified
+  disposal/restoration, qualified boundary/identity and no other failure.
+  Identity unavailable, failed bootstrap, changed anchor or unproven boundary
+  cannot produce success. No cold/warm or release-activation claim is emitted.
+  Pending records link to
   phase-1 evidence; reusable measured facts are curated in a reviewed observation
   update, with no per-run repository files. Phase-1 evidence cannot close #75 or
   the whole #87 objective. Verified by: AC-12;
-  `TestBR471_phase1_records_and_result_status`.
+  `TestBR471_v2_records_and_result_status`.
+  The implementation PR prepares pending histories for every bumped/new BR,
+  capability and Unreleased lines and the `docs/real-acceptance.md` setup update;
+  each bumped history records version/date/F-057 v2 and the changed clause;
+  none is promoted before actual-main acceptance. It curates the zsh `noclobber`
+  learning (`>|` for existing output, check the brief/log head before running
+  an author) and pipeline status learning (`set -o pipefail` before `| tail`).
+
+- **BR-472 v1** — Summary schema version 2 adds exactly one mandatory
+  `fieldPresence` object of boolean flags, never provider values. Fixed keys
+  and raw-field paths are:
+
+  | Key | Field checked on the corresponding response |
+  | --- | --- |
+  | `initDrives` | init `data.drives` |
+  | `initDriveId`, `initDriveRole` | init `data.drives[].id`, `.role` |
+  | `initUserId`, `initAccountId` | init `data.user.id`, `data.account.id` |
+  | `initHasMore`, `initCursor` | init envelope `has_more`, `cursor` |
+  | `childrenHasMore`, `childrenCursor` | children envelope `has_more`, `cursor` |
+  | `itemId`, `itemDriveId`, `itemParentId`, `itemName`, `itemType` | item `data.id`, `.drive_id`, `.parent_id`, `.name`, `.type` |
+  | `itemStatus`, `itemCreatedBy`, `itemLastModifiedAt` | item `data.status`, `.created_by`, `.last_modified_at` |
+  | `shareEnabled` | candidate link `data.enabled` |
+  | `versionId` | candidate versions `data[].id` |
+  | `trashStatus`, `trashParentId`, `trashCreatedBy` | exact trash `data.status`, `.parent_id`, `.created_by` |
+  | `scopedTrashHasMore` | scoped trash envelope `has_more` |
+
+  A flag starts false and becomes true only when its own raw JSON property is
+  present in at least one bounded successfully parsed response in this run;
+  null/invalid values still mean present, not qualified. Array-element flags
+  require at least one element with the property; empty arrays yield false.
+  Absent/unvisited responses leave false; result enums distinguish not run from
+  unavailable. Flags never substitute for validation, completeness or identity.
+  Sanitization emits all and only these keys, with strict booleans; missing/extra
+  keys, strings/numbers, dynamic field names and summaries over 64 KiB refuse.
+  Checkpoints and publisher use the same schema; rendering shows only fixed
+  labels and yes/no, no raw error or value. Verified by: AC-13;
+  `TestBR472_field_presence_schema_and_canaries`.
+- **BR-473 v1** — Direct requests reuse the product header set in
+  `src/kdrive/transport.ts`: API JSON Accept where applicable, product User-Agent,
+  identity encoding and API-only bearer; storage uses product User-Agent and
+  identity encoding without bearer/Cookie. DELETE sends no body and no
+  Content-Type (zero Content-Length is allowed as in the product transport).
+  No serialization of `undefined` to `{}` occurs. Other mutation content types
+  remain those of the product upload/JSON routes. Verified by: AC-14;
+  `TestBR473_product_headers_and_bodyless_delete`.
 
 ## Acceptance criteria
 
@@ -360,7 +487,7 @@ normal secret-free PR CI (`make test`/`make check`); **Real** means the protecte
 qualification dispatch on actual main after AC-11 rehearsal. No test/run result
 is claimed by this draft. Fault injection occurs only on the double.
 
-- **AC-01 (BR-460, BR-015 v8)** — Given parsed workflows and synthetic clean,
+- **AC-01 (BR-460 v1, BR-015 v9)** — Given parsed workflows and synthetic clean,
   dirty, stale/mismatched main, canonical/fork, event/ref and environment-policy
   cases, When admission/policy runs, Then only the canonical current-main
   protected dispatch admits credentials; all refusals make zero provider calls.
@@ -370,20 +497,21 @@ is claimed by this draft. Fault injection occurs only on the double.
   acceptance secrets in other steps/jobs/workflows, `toJSON(secrets)`, dynamic
   `secrets[...]`, inheritance/reusable calls, arbitrary checkout and excessive
   permissions. Verified by **Double** `TestBR460_admission_and_environment_matrix`
-  and `TestBR015_v8_acceptance_secret_policy` in
+  and `TestBR015_v9_acceptance_secret_policy` in
   `tests/real-acceptance/policy.test.ts`; **Real** environment-policy and
   actual-main admission outcomes from the qualification launcher.
-- **AC-02 (BR-461)** — Given complete A setup, absent A, absent/later B and
-  expired/revoked tokens, When setup and boundary admission execute, Then
-  absent A refuses, absent B makes every B-dependent item exactly `pending setup`
-  with zero item calls while A-only probes proceed, present B makes every
-  B-dependent item exactly `deferred in v1` (never success or `pending setup`),
-  and the first unexpected
-  401 stops with the fixed diagnostic and no retry/raw error. Expected denials
-  remain denial assertions; no B-dependent real probe is enabled by v1.
-  Verified by **Double** `TestBR461_setup_pending_B_and_token_failure` in
-  `tests/real-acceptance/entry.test.ts`; **Real** sanitized setup/status outcomes.
-- **AC-03 (BR-462)** — Given invalid external secret/state paths and planted
+- **AC-02 (BR-461 v2, BR-015 v9)** — Given token-only A setup, missing token,
+  forbidden legacy setup references and expired tokens, When the actual launcher
+  loads setup and dispatches observed/candidate calls, Then only A token is read,
+  absent A refuses after policy inspection, B remains pending setup/deferred with
+  zero calls, and all legacy setup dependencies are rejected. Observed-route
+  401 sets tokenLost and stops; candidate GET versions/link 401 yields not
+  qualified without tokenLost, and known-target teardown is still attempted.
+  Deliberate denials remain assertions. Verified by **Double**
+  `TestBR461_v2_token_only_and_candidate_401` in
+  `tests/real-acceptance/entry.test.ts` (including `qualify` integration) and
+  `TestBR015_v9_acceptance_secret_policy`; **Real** sanitized setup outcomes.
+- **AC-03 (BR-462 v2)** — Given invalid external secret/state paths and planted
   credential/private-identifier canaries in every raw result/error, When the
   launcher, build, probe and publisher run, Then path refusals precede runtime,
   install/build cannot read secrets, runtime receives only admitted files,
@@ -392,9 +520,9 @@ is claimed by this draft. Fault injection occurs only on the double.
   double, the bearer is confined to the fixed API origin; storage hops omit
   Authorization/Cookie and redirects satisfy BR-192 or are refused before send.
   Verified by **Double**
-  `TestBR462_secret_lifetime_and_evidence_canaries` in
+  `TestBR462_v2_secret_lifetime_and_evidence_canaries` in
   `tests/real-acceptance/entry.test.ts`; **Real** sanitized finalizer outcome.
-- **AC-04 (BR-463, BR-460)** — Given workflow mutations and concurrent synthetic
+- **AC-04 (BR-463 v1, BR-460 v1)** — Given workflow mutations and concurrent synthetic
   dispatches, When contract/orchestration validation runs, Then exactly the
   qualification choice, two jobs, pinned steps, guards, permissions, concurrency
   and timeouts are admitted; schedule/release/free-form mode mutations refuse,
@@ -402,58 +530,67 @@ is claimed by this draft. Fault injection occurs only on the double.
   Verified by **Double** `TestBR463_closed_qualification_workflow` in
   `tests/real-acceptance/policy.test.ts`; **Real** qualification dispatch job
   metadata, with no release run requested.
-- **AC-05 (BR-464)** — Given protected A-only synthetic targets and supported,
+- **AC-05 (BR-464 v2)** — Given protected A-only synthetic targets and supported,
   unavailable and contradictory route variants, When the probe runs, Then
   journal anchor read/write/exact read-back, A-only share/trash/version routes
   and timestamp setter/read-back each get independent qualified/not-qualified
-  results without a fixture baseline or product process; version/share/trash
-  probes use disposable children, never the anchor. Rehearsal asserts that
+  results, with the setter-dependent skipped anchor exactly `not run`, without
+  a fixture baseline or product process; version/share/trash probes use
+  disposable children, never the anchor. Rehearsal asserts that
   no route or predicate is read from secrets. No A result qualifies
-  B-to-A sharing. Verified by **Double** `TestBR464_A_only_route_qualification`
+  B-to-A sharing. Verified by **Double** `TestBR464_v2_A_only_route_qualification`
   in `tests/real-acceptance/qualification.test.ts`; **Real** the same bounded
   A-only probe, publishing only fixed route aliases/results.
-- **AC-06 (BR-465)** — Given exact and mismatched identity allowlists, paginated
-  reachable inventories, extra/missing drives, ambiguous/truncated pages and
-  unavailable identity fields or enumeration/completeness predicate, When boundary
-  qualification runs with `drive` scope only, Then complete set equality enables
-  fixture access only with matching identity when available; unavailable identity
-  from the fixed init route reports `not qualified` without blocking other probes.
-  Identity mismatch or unavailable/unequal enumeration blocks access; no protected
-  setup assertion substitutes for enumeration. B absence
-  does not trigger B or A-side B-share lookup calls; A's complete reachable-drive
-  enumeration, including received test drives, always runs. Verified by **Double**
-  `TestBR465_identity_and_reachable_drive_equality` in
-  `tests/real-acceptance/qualification.test.ts`; **Real** bounded identity and
-  complete reachable-drive enumeration before A probe mutations.
-- **AC-07 (BR-466)** — Given foreign/ambiguous targets and injected loss before
-  and after every intent, dispatch, read-back and cleanup boundary, When the
-  actual probe/finalizer executes and a restart is attempted, Then only verified
-  prefix-owned targets are touched, uncertain writes are never replayed,
-  cleanup uses exact references, unresolved state refuses restart mutations,
-  and lost/uncertain cleanup is never reported clean. A lost create response is
-  reconciled read-only by verified parent ID plus intent's run-unique name.
-  With identity `not qualified`, an anchor or prefix-root owner field that
-  mismatches the allowlisted A user field or is absent before the first write
-  yields zero probe write attempts and the run reports read-only probes only.
-  Unsupported version deletion/purge falls back to verified child trashing,
-  reports the retained history/trash and leaves the anchor restorable; known
-  disposal permits restart, unresolved disposal blocks it. Verified by **Double**
-  `TestBR466_probe_write_uncertainty_and_cleanup` in
-  `tests/real-acceptance/cleanup.test.ts`; **Real** qualified removal or verified
-  child trashing with retained-state reporting and anchor restoration, or explicit uncertainty.
-- **AC-08 (BR-467)** — Given virtual time, redirects, timeout/429, counter N+1
+- **AC-06 (BR-465 v2)** — Given the unchanged recorded init fixture, synthetic
+  one-drive snapshots, zero/multiple/duplicate drives, missing pagination fields,
+  truncation/continuation/count contradictions, root matches on first/later pages,
+  wrong-type/missing/duplicate marker and missing/invalid actor identity, When
+  production discovery predicates execute, Then recorded init parses as a complete
+  snapshot but refuses its multiple-drive boundary and unavailable identity;
+  a complete one-drive snapshot needs no invented has_more. Only complete root
+  traversal plus one exact live marker and qualified actor permits writes.
+  Missing terminal children flags, repeated cursors, page/body bounds and any
+  unsafe case produce zero writes including bootstrap/finalizer. Missing identity
+  remains not qualified; created_by never supplies the actor. Verified by
+  **Double** `TestBR465_v2_snapshot_marker_and_identity` in
+  `tests/real-acceptance/qualification.test.ts`; **Real** the same bounded
+  discovery predicates and sanitized presence/results (no success assumed).
+- **AC-07 (BR-466 v2, BR-465 v2, BR-464 v2)** — Given absent/existing prefix
+  and anchor, duplicates, wrong owner/type/ancestry, lost or colliding creates,
+  canonical and changed anchor states, interrupted bootstrap and uncertain
+  mutations, When `qualify` and its finalizer run and a restart is rehearsed,
+  Then each missing fixed-name object gets at most one create after full safety
+  proof; existing objects are exact-verified, never overwritten to initialize.
+  A new anchor reaches fixed bytes/timestamp via qualified setter/read-back;
+  changed or incomplete existing state refuses without repair. Missing actor or
+  owner mismatch sends zero writes. With an unqualified setter the anchor probe
+  stays not run and existing anchor is unchanged. For lost creates, complete
+  parent+name lookup gives one probe pass and, if unresolved, one cleanup-reserved
+  finalizer pass; zero/multiple/incomplete/mismatched results never replay a
+  create or claim clean. A uniquely reconciled child is safely disposed; permanent
+  prefix/anchor are retained. Inject loss at each intent/dispatch/read-back/ACK
+  boundary. Verify canonical restoration, scoped trash bound/filter failure,
+  retained-disposal restart and refusal after unresolved state. Verified by
+  **Double** `TestBR466_v2_bootstrap_anchor_and_finalizer_reconciliation` in
+  `tests/real-acceptance/cleanup.test.ts` and
+  `TestBR464_v2_A_only_route_qualification`; **Real** bounded bootstrap,
+  canonical-state checks and qualified cleanup or explicit unresolved outcome.
+- **AC-08 (BR-467 v2)** — Given virtual time, redirects, timeout/429, counter N+1
   and insufficient remaining time for a write plus cleanup, When direct-call
   admission runs, Then all hops share the rolling-window ledger, quiet start
   and spacing, no action starts without its worst-case reservation, stage/global
   exhaustion sends nothing further, and cleanup retains BR-467's reserve. A 429
   stops new qualification and is not retried; cleanup first spends a 60-second
   quiet period from its reserve, and cleanup 429 means definite non-execution.
+  The `qualify` integration double injects probe-phase and cleanup-phase 429,
+  proving definite non-execution, runtime failure and never clean cleanup (not
+  only operator counters). Bootstrap and finalizer retry fit unchanged reserves.
   No product is driven and no product-request wait/hook is installed.
   Verified by **Double**
-  `TestBR467_direct_call_pacing_and_budget_bounds` in
+  `TestBR467_v2_direct_call_pacing_and_budget_bounds` in
   `tests/real-acceptance/metrics.test.ts`; **Real** direct-call counters,
   pacing-wait totals and capped probe outcomes.
-- **AC-09 (BR-468)** — Given scripted terminal durations, pre-send failures,
+- **AC-09 (BR-468 v1)** — Given scripted terminal durations, pre-send failures,
   cancellation, no-sample routes and censored timeouts, When metrics settle,
   Then each attempt counts exactly once and means, nearest-rank percentiles,
   buckets, low-sample markers, maximum rolling-60-second request count and
@@ -463,70 +600,95 @@ is claimed by this draft. Fault injection occurs only on the double.
   **Double** `TestBR468_direct_route_metrics` in
   `tests/real-acceptance/metrics.test.ts`; **Real** sanitized direct-route
   distributions on success and failure, explicitly distinct from #77 runs.
-- **AC-10 (BR-469, BR-462, BR-463)** — Given valid/partial summaries and forged
+- **AC-10 (BR-469 v2, BR-462 v2, BR-463 v1)** — Given valid/partial summaries and forged
   same-name artifacts from wrong repo/workflow/event/ref/SHA/attempt/job, failed
   provenance APIs, malformed schemas, open/closed/unreadable #87 and publish
   failure, When the isolated publisher runs, Then only independently validated
   current-attempt summaries reach fixed rendering/destination; artifact creation
   times outside or ambiguously inside runtime-job windows, including incomplete
-  attempt metadata, refuse publication. Free-form public values refuse validation.
+  attempt metadata, refuse publication. GitHub compare doubles cover identical,
+  ahead (main advanced from the evidence ancestor), behind and diverged
+  (refused), plus unavailable
+  ancestry. Free-form public values refuse validation.
   Failed runtime remains failed, closed tickets get no comment, and any validation/state failure
   fails evidence completion. No account secrets, artifact execution or provider
   retry occurs. Each record uses exactly
   `87-qualification-<run_id>.<run_attempt>-real-acceptance-workflow`, with distinct
   run IDs or attempts producing distinct identifiers. Verified by **Double**
-  `TestBR469_publisher_provenance_and_fixed_destination` in
+  `TestBR469_v2_publisher_provenance_and_fixed_destination` in
   `tests/real-acceptance/evidence.test.ts`; **Real** provenance-checked artifact,
   workflow summary and an open-#87 comment, if applicable.
-- **AC-11 (BR-470, BR-015 v8)** — Given a normal PR checkout with synthetic
+- **AC-11 (BR-470 v2, BR-015 v9)** — Given a normal PR checkout with synthetic
   secrets/services, When `make real-acceptance MODE=qualification` and
   `make real-acceptance-evidence` are driven through the actual launcher under
   `make test` with a stand-in Docker CLI via `DOCKER=<fake>`, following
   `tests/dev-environment.test.ts` (the dev container has no Docker socket), Then
-  admission, all probe routes, timing, sanitizer, publication
+  admission, token-only discovery, bootstrap, all probe routes, timing, sanitizer,
+  publication
   and cleanup complete end to end on success and every defined failure/restart
   refusal path with zero external provider requests and no prompt. Verified by
-  **Double** `TestBR470_whole_qualification_procedure_rehearsal` in
+  **Double** `TestBR470_v2_whole_qualification_procedure_rehearsal` in
   `tests/real-acceptance/rehearsal.test.ts` and
-  `TestBR015_v8_acceptance_secret_policy`. **Real:** real Compose execution is
+  `TestBR015_v9_acceptance_secret_policy`. **Real:** real Compose execution is
   exercised only on Real; successful PR-CI rehearsal is required before requesting
   the real phase-1 procedure.
-- **AC-12 (BR-471)** — Given phase-1 docs, pending records and supported,
+- **AC-12 (BR-471 v2)** — Given phase-1 docs, pending records and supported,
   unsupported, B-absent and B-present, contradictory and uncertain outcomes, When content
   checks and status rendering run, Then BR histories/test references match this
   version, docs cover setup/bounds/safe recovery, status preserves measured
   limitations, environment creation/main-only policy and a secret-free admission
   dispatch precede secret storage,
+  docs/records include marker setup, canonical anchor state, BR histories, pending
+  capability/Unreleased lines, `>|`/brief-head and `set -o pipefail` learnings;
   B-dependent items report `pending setup` when B is absent and
-  `deferred in v1` when B is present (never success), and no result claims full
-  acceptance, #75/#87 closure or activation.
-  Verified by **Double** `TestBR471_phase1_records_and_result_status` in
+  `deferred` when legacy B presence is detected (never success or B calls), and no result claims full
+  acceptance, #75/#87 closure or activation; setter-dependent anchor skipping is
+  not run and unavailable identity never permits success.
+  Verified by **Double** `TestBR471_v2_records_and_result_status` in
   `tests/real-acceptance/records.test.ts`; **Real** sanitized actual-main
   qualification evidence and a reviewed dated observation update linked to it.
+
+- **AC-13 (BR-472 v1, BR-462 v2, BR-469 v2)** — Given every listed field
+  present/absent/null/invalid, empty arrays, unvisited routes and private canaries,
+  When raw response sanitization, checkpoint validation and publication run,
+  Then all fixed flags reflect property presence only and rendering emits yes/no
+  without any value; missing/extra/dynamic keys, nonbooleans and oversized
+  summaries refuse. Presence never qualifies an invalid field. Verified by
+  **Double** `TestBR472_field_presence_schema_and_canaries` in
+  `tests/real-acceptance/evidence.test.ts` and
+  `TestBR462_v2_secret_lifetime_and_evidence_canaries`; **Real** schema-validated
+  field-presence summary from the bounded run.
+- **AC-14 (BR-473 v1)** — Given observed and candidate GET/POST/DELETE routes
+  and API/storage hops, When the real provider adapter is driven against the
+  network double, Then captured requests match product headers, DELETE body is
+  absent with no Content-Type, and storage has no bearer/Cookie. Verified by
+  **Double** `TestBR473_product_headers_and_bodyless_delete` in
+  `tests/real-acceptance/qualification.test.ts`; **Real** uses that adapter,
+  with no raw headers or traffic published.
 
 ## Decisions
 
 - **D1 — Phase 1 only (87-decision-2-owner, 2026-11-29).** Deliver the protected
   boundary, qualification-only workflow, isolated publisher and minimal A-only
   probe. Reject implementing later phases before provider measurements: doing so
-  assumes unqualified routes and budgets. Only BR-015 changes an existing rule
-  (v7 → v8); all fixture, recording, consumer and release-rule bumps are dropped.
+  assumes unqualified routes and budgets. Only BR-015 changed an existing rule
+  in v1 (v7 → v8); v2 revisions below retain all deferred scope.
 - **D2 — Bound direct calls, never product traffic.** BR-467's bounds are probe
   policy, not a change to product deadlines.
   The first allocation fits `128 × 6,200 + 60,000 = 853,600 ms`; cleanup fits
   `48 × 6,200 = 297,600 ms`, or `357,600 ms` with the post-429 quiet period,
   within its 600,000 ms reserve. No baseline, consumer, measurement-run or release
-  budget exists in v1.
+  budget exists in v2.
   Reject the former 1,000 ms service-time premise and product-hook pacing:
-  neither is established by measurement, and v1 does not drive product traffic.
-- **D3 — Minimal journal qualification and safe probe cleanup.** Use the protected
+  neither is established by measurement, and v2 does not drive product traffic.
+- **D3 — Minimal journal qualification and safe probe cleanup.** Use the CI-created canonical
   provider-side disposable anchor in the fixed prefix to measure direct
   read/write/read-back; use disposable probe-created children for A-only
   version/share/trash routes, with observed item-to-trash disposal as fallback.
   Keep only bounded probe intents
   privately for this execution; this is not the future durable fixture operator.
   Permit only read-only lost-create reconciliation by verified parent ID plus
-  intent's run-unique name; reject blind name-based recreation,
+  intent's fixed bootstrap name or run-unique child name; reject blind name-based recreation,
   blind uncertain-write retries and general journal
   compaction implementation before measured support. Any inability to reconcile
   or clean up is explicit evidence and blocks further dependent mutation.
@@ -540,21 +702,53 @@ is claimed by this draft. Fault injection occurs only on the double.
   Actions and locked repository dependencies installed with lifecycle scripts
   disabled before secret admission. Validate pristine selected code/configuration
   before materialization. No runtime install/pull, shared runtime cache or
-  published SDK dependency resolution is needed. Dedicated identities plus exact
-  reachable-drive equality bound the residual exposure of trusted runtime code.
-- **D6 — What v2 must settle from measured facts.** A later reviewed/frozen
+  published SDK dependency resolution is needed. A dedicated identity, exactly
+  one reachable drive and the owner-created root marker bound trusted runtime
+  exposure.
+- **D6 — Deferred beyond v2, to settle from measured facts.** A later reviewed/frozen
   F-057 version must choose fixture/journal protocols, cleanup/restart semantics,
   baseline allocation, consumer/client matrix, independent timestamp expectations,
   product-call pacing and measurement budgets, schedule and release/activation
   policy. It needs qualified concrete route/hop/completeness and ownership
   predicates, journal read-back/uncertainty behavior, A-only share/trash/version
   and setter results, latency distributions, all 429/contradictions and cleanup
-  outcomes. B-to-A facts remain unmeasured until separately qualified. No v1
+  outcomes. B-to-A facts remain unmeasured until separately qualified. No v2
   result silently authorizes those later operations or reuses old budget arithmetic.
+
+- **D7 — Token-only marker boundary (87-decision-4-owner, 2026-12-02).**
+  Exactly one reachable drive plus one owner-created root folder named
+  `kdrive-mcp-acceptance-marker` replaces secret allowlists. Reject one drive
+  without a marker: accidental production-drive targeting lacks owner intent.
+  Reject a marker file with secret content: it reintroduces secret provisioning
+  and content handling. Marker presence does not establish actor identity.
+- **D8 — Separate observed snapshot and paginated lists.** Init uses its
+  recorded non-paginated envelope, not v1's impossible has_more requirement;
+  folder lookup uses observed explicit terminal-page semantics. No search-based
+  uniqueness or short-page inference is admitted. Root visibility, marker
+  ownership/ancestry, missing identity and unobserved scoped-trash semantics
+  qualify at runtime and fail closed. Repeating an init GET would not prove
+  completeness and is rejected as substitute evidence.
+- **D9 — Canonical persistent bootstrap state.** Choose fixed names, bytes and
+  timestamp instead of capturing arbitrary found content/metadata as baseline.
+  Setter qualification precedes anchor creation/mutation; lost writes reconcile
+  read-only, with one finalizer pass, never replay. Later changed anchor state
+  refuses even if plausibly left by a prior run. Persistent prefix/anchor survive
+  successful cleanup; only disposable children are removed. A failed bootstrap
+  may need separately reviewed reconciliation; automatic repair is excluded.
+- **D10 — Version and evidence migration.** BR-015 v8 → v9 and BR-461, BR-462,
+  BR-464–467, BR-469–471 v1 → v2 retain their purposes; BR-460/463/468 remain v1.
+  BR-472/473 are new, using the next free IDs in the current repository (recheck
+  on main before freeze/PR). Implementation updates pending histories and tests;
+  this draft changes only F-057. Summary schema v2 adds fixed presence booleans
+  and B `deferred`; older schema cannot attest v2. Historical stress-test entries
+  below are preserved as v1 decisions, not exceptions to this v2 contract.
 
 ## Open questions
 
 ## Stress-test
+
+### v1 (preserved)
+
 - 87-spec-review-1-opus F1 (major) — moved out of v1 by 87-decision-2-owner
 - 87-spec-review-1-opus F2 (major) — moved out of v1 by 87-decision-2-owner
 - 87-spec-review-1-opus F3 (major) — moved out of v1 by 87-decision-2-owner
@@ -617,3 +811,5 @@ is claimed by this draft. Fault injection occurs only on the double.
 - 87-spec-review-9-opus F1–F3 (minor) — retained — BR-466 and AC-07: the owner check runs on the anchor and prefix root before the first write, compares exactly to the allowlisted A user field, and a mismatch or absence blocks every new probe write; teardown of verified probe-created items stays allowed.
 - 87-spec-review-10-opus F1 (minor) — rejected for v1 text, applied in tests — AC-07's "zero probe write attempts" already governs: an owner check failing before the first write leaves no probe-created item, so teardown performs no write (no anchor restore, no earlier-run cleanup); the AC-07 tests assert zero write attempts including teardown.
 - 87-spec-review-10-opus F2 (minor, optional) — rejected — descendants are already covered by the BR-466 ancestry check; no change.
+
+### v2
