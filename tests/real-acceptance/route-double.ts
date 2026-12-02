@@ -20,6 +20,7 @@ interface State {
   removedShare: boolean;
   purged: boolean;
   anchorWritten: boolean;
+  childWritten: boolean;
 }
 function selected(candidate: Candidate, [route, method, params]: Request) {
   if (route !== candidateRoutes[candidate]) return false;
@@ -54,8 +55,9 @@ function contradictsDownload(
   id: number | undefined,
   state: State,
 ) {
+  // V2 also downloads the initial child; corrupt only the version read-back.
   return (
-    (candidate === "versions" && id === 12) ||
+    (candidate === "versions" && id === 12 && state.childWritten) ||
     (candidate === "anchor" && id === 11 && state.anchorWritten)
   );
 }
@@ -112,6 +114,7 @@ export function routeComposition(candidate: Candidate, fault: Fault) {
     removedShare: false,
     purged: false,
     anchorWritten: false,
+    childWritten: false,
   };
   const attempted: string[] = [];
   c.provider.request = async (...parameters) => {
@@ -135,6 +138,7 @@ export function routeComposition(candidate: Candidate, fault: Fault) {
     const reply = await request(...parameters);
     if (route === "upload" && params.id === 11)
       state.anchorWritten = parameters[3] !== c.setup.initial;
+    if (route === "upload" && params.id === 12) state.childWritten = true;
     return readReply(state, candidate, fault, parameters, reply);
   };
   return { ...c, attempted };

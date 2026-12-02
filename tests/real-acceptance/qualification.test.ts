@@ -86,7 +86,7 @@ it.each(candidates)(
     }
     expect(result).toEqual({
       identityBinding: "init-match",
-      fieldPresence: expect.any(Object),
+      fieldPresence: expect.any(Object) as unknown,
       success: !["anchor", "trash"].includes(candidate),
       results: expected,
       failure: ["anchor", "trash"].includes(candidate)
@@ -173,7 +173,7 @@ it.each(contradictions)(
     const result = await qualify(c.setup, c.provider, c.operator, c.journal);
     expect(result).toEqual({
       identityBinding: "init-match",
-      fieldPresence: expect.any(Object),
+      fieldPresence: expect.any(Object) as unknown,
       success: false,
       results: { ...qualifiedResults, ...changes },
       failure: "probe failed",
@@ -222,7 +222,7 @@ it.each(["routes", "predicates"])(
   },
 );
 
-it("BR-467 all candidate routes and 302 downloads finish in 36 v2 cleanup attempts", async () => {
+it("BR-467 all candidate routes and 302 downloads finish in 38 v2 cleanup attempts", async () => {
   const c = routeComposition("anchor", "none");
   const request = c.provider.request.bind(c.provider);
   let content = "";
@@ -248,11 +248,12 @@ it("BR-467 all candidate routes and 302 downloads finish in 36 v2 cleanup attemp
   const attempts = c.operator
     .metrics()
     .reduce((sum, row) => sum + row.count, 0);
-  expect(attempts - cleanupStarts).toBe(36);
+  // Includes target revalidation and four downloads with their storage hops.
+  expect(attempts - cleanupStarts).toBe(38);
   expect(attempts - cleanupStarts).toBeLessThanOrEqual(48);
   expect(result).toEqual({
     identityBinding: "init-match",
-    fieldPresence: expect.any(Object),
+    fieldPresence: expect.any(Object) as unknown,
     success: true,
     failure: "none",
     cleanup: "clean",

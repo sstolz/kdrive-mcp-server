@@ -91,7 +91,7 @@ it.each(blockedOwners)(
     );
     expect(result).toEqual({
       identityBinding: variant === "normal" ? "init-match" : "not-attempted",
-      fieldPresence: expect.any(Object),
+      fieldPresence: expect.any(Object) as unknown,
       success: false,
       failure: "probe failed",
       cleanup: "not needed",
@@ -218,11 +218,12 @@ it("BR-466 known disposed retained trash permits a fresh restart", async () => {
     failure: "none",
     cleanup: "retained trash/history",
   });
+  // Four capacity reads, four disposal/control reads, one purge-target read.
   expect(
     components.provider.calls
       .slice(requestsBefore)
       .filter((route) => route === "trash-read"),
-  ).toHaveLength(8);
+  ).toHaveLength(9);
   expect(
     components.provider.writes.filter((write) => write.route === "create"),
   ).toHaveLength(2);
@@ -497,7 +498,7 @@ it.each(candidateDenials)(
     expect(c.operator.tokenLost).toBe(false);
     expect(result).toEqual({
       identityBinding: "init-match",
-      fieldPresence: expect.any(Object),
+      fieldPresence: expect.any(Object) as unknown,
       success,
       cleanup,
       failure: success ? "none" : "probe failed",
@@ -699,6 +700,7 @@ it.each(["missing", "null", "invalid", "foreign"])(
     for (const bootstrap of [false, true]) {
       const c = v2Composition({ bootstrap });
       let created: number | undefined;
+      let contradicted = false;
       c.faults.push((call, reply) => {
         if (
           (call.route === "directory" || call.route === "create") &&
@@ -706,9 +708,11 @@ it.each(["missing", "null", "invalid", "foreign"])(
         )
           created = (reply.data as { id: number }).id;
         if (
+          created !== undefined &&
           ["item", "trash-read"].includes(call.route) &&
           call.params.id === created
         ) {
+          contradicted = true;
           const data = { ...(reply.data as Record<string, unknown>) };
           if (variant === "missing") delete data.created_by;
           else
@@ -719,6 +723,7 @@ it.each(["missing", "null", "invalid", "foreign"])(
         return undefined;
       });
       const result = await c.summary();
+      expect(contradicted).toBe(true);
       expect(result).toMatchObject({
         success: false,
         identityBinding: "contradiction",

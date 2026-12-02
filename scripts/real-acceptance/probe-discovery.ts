@@ -53,6 +53,15 @@ function snapshot(raw: Record<string, unknown>, length: number) {
     )
       throw new Error("incomplete snapshot");
 }
+const DELETE_ALIASES = new Set([
+  "trash",
+  "share-delete",
+  "version-delete",
+  "trash-purge",
+]);
+const mutationMethod = (route: string): "DELETE" | "POST" =>
+  DELETE_ALIASES.has(route) ? "DELETE" : "POST";
+
 export interface MutationBoundary {
   marker: number;
   prefix: number;
@@ -98,18 +107,30 @@ function validateUpload(
   )
     throw new Error("upload target refused");
 }
+function isCreateAlias(route: Alias) {
+  return route === "directory" || route === "create";
+}
 /** BR-464 v2: validate provider write coordinates before dispatch. */
 export function validateMutationAlias(
   route: Alias,
   params: Partial<Params>,
   target: MutationBoundary,
 ) {
-  if (route === "directory") return validateDirectory(params, target);
-  if (route === "create") return validateCreate(params, target);
+  if (route === "directory") {
+    validateDirectory(params, target);
+    return;
+  }
+  if (route === "create") {
+    validateCreate(params, target);
+    return;
+  }
   const child =
     target.childName !== "" && target.child !== 0 && params.id === target.child;
   const anchor = target.anchor !== 0 && params.id === target.anchor;
-  if (route === "upload") return validateUpload(params, target, child, anchor);
+  if (route === "upload") {
+    validateUpload(params, target, child, anchor);
+    return;
+  }
   if (route === "timestamp") {
     if (!child && !(anchor && target.setterQualified))
       throw new Error("timestamp target refused");
@@ -363,11 +384,11 @@ export async function qualifyDiscovered(
     verify: (reply: Reply) => Promise<void>,
     bootstrap = false,
   ) => {
-    operator.reserve(route === "directory" || route === "create" ? 24 : 12, 48);
+    const create = isCreateAlias(route);
+    operator.reserve(create ? 24 : 12, 48);
     await ancestry();
     if (!safe) throw new Error("boundary unavailable");
     await verifyMutationTarget(route, params, bootstrap);
-    const create = route === "directory" || route === "create";
     if (route === "create" && params.name === childName)
       childCreateAttempted = true;
     const intent: Intent = {
@@ -391,16 +412,7 @@ export async function qualifyDiscovered(
       binding = "unresolved";
     }
     try {
-      const reply = await read(
-        route,
-        params,
-        ["trash", "share-delete", "version-delete", "trash-purge"].includes(
-          route,
-        )
-          ? "DELETE"
-          : "POST",
-        body,
-      );
+      const reply = await read(route, params, mutationMethod(route), body);
       if (settleUnavailable(reply, route, params, intent)) return reply;
       good(reply);
       await verify(reply);
