@@ -33,7 +33,7 @@ it("TestBR464_A_only_route_qualification", async () => {
     c.provider.writes
       .filter((w) => w.id === c.setup.anchor)
       .map((w) => w.route),
-  ).toEqual(["upload", "upload", "timestamp"]);
+  ).toEqual(["upload", "timestamp"]);
 });
 it("TestBR465 single discovered drive replaces protected allowlist equality", async () => {
   const c = v2Composition();
@@ -85,6 +85,9 @@ it.each(candidates)(
       });
     }
     expect(result).toEqual({
+      shareAbsence: expect.any(String) as unknown,
+      shareCleanupAbsence: expect.any(String) as unknown,
+      mutationFailureStatus: expect.any(Object) as unknown,
       identityBinding: "init-match",
       fieldPresence: expect.any(Object) as unknown,
       success: !["anchor", "trash"].includes(candidate),
@@ -139,16 +142,13 @@ const contradictions = [
     cleanup: "clean",
     changes: {
       anchor: "not run",
-      timestamp: "not run",
-      versions: "not run",
-      share: "not run",
-      versionDelete: "not run",
+      timestamp: "not qualified",
     },
   },
   {
     candidate: "share",
     cleanup: "clean",
-    changes: { share: "not run", versionDelete: "not run" },
+    changes: { share: "not qualified", versionDelete: "not run" },
   },
   {
     candidate: "versionDelete",
@@ -172,11 +172,14 @@ it.each(contradictions)(
     const c = routeComposition(candidate, "contradiction");
     const result = await qualify(c.setup, c.provider, c.operator, c.journal);
     expect(result).toEqual({
+      shareAbsence: expect.any(String) as unknown,
+      shareCleanupAbsence: expect.any(String) as unknown,
+      mutationFailureStatus: expect.any(Object) as unknown,
       identityBinding: "init-match",
       fieldPresence: expect.any(Object) as unknown,
-      success: false,
+      success: candidate === "timestamp",
       results: { ...qualifiedResults, ...changes },
-      failure: "probe failed",
+      failure: candidate === "timestamp" ? "none" : "probe failed",
       cleanup,
     });
     expect(c.journal.unresolved).toBe(cleanup === "unresolved");
@@ -222,7 +225,7 @@ it.each(["routes", "predicates"])(
   },
 );
 
-it("BR-467 all candidate routes and 302 downloads finish in 35 v2 cleanup attempts", async () => {
+it("BR-467 all candidate routes and 302 downloads finish in 28 v3 cleanup attempts", async () => {
   const c = routeComposition("anchor", "none");
   const request = c.provider.request.bind(c.provider);
   let content = "";
@@ -249,9 +252,12 @@ it("BR-467 all candidate routes and 302 downloads finish in 35 v2 cleanup attemp
     .metrics()
     .reduce((sum, row) => sum + row.count, 0);
   // Includes target revalidation and three downloads with their storage hops.
-  expect(attempts - cleanupStarts).toBe(35);
+  expect(attempts - cleanupStarts).toBe(28);
   expect(attempts - cleanupStarts).toBeLessThanOrEqual(48);
   expect(result).toEqual({
+    shareAbsence: expect.any(String) as unknown,
+    shareCleanupAbsence: expect.any(String) as unknown,
+    mutationFailureStatus: expect.any(Object) as unknown,
     identityBinding: "init-match",
     fieldPresence: expect.any(Object) as unknown,
     success: true,
@@ -268,13 +274,9 @@ it.each(["unsupported", "contradiction"] as const)(
     const c = routeComposition("timestamp", fault);
     const result = await qualify(c.setup, c.provider, c.operator, c.journal);
     expect(result.results.anchor).toBe("not run");
-    expect(result.results.timestamp).toBe(
-      fault === "unsupported" ? "not qualified" : "not run",
-    );
+    expect(result.results.timestamp).toBe("not qualified");
     expect(result.cleanup).toBe("clean");
-    expect(result.failure).toBe(
-      fault === "unsupported" ? "none" : "probe failed",
-    );
+    expect(result.failure).toBe("none");
     expect(
       c.provider.writes.filter((write) => write.id === c.setup.anchor),
     ).toEqual([]);
@@ -612,7 +614,7 @@ it.each([
   "versions",
   "share",
   "trash-purge",
-])("TestBR464_v2_A_only_route_qualification", async (variant) => {
+])("TestBR464_v3_A_only_route_qualification", async (variant) => {
   const c = v2Composition({ bootstrap: variant === "bootstrap" });
   c.before.push((call) =>
     call.route === variant ||
@@ -745,7 +747,7 @@ it.each([
   { route: "upload", method: "DELETE" },
   { route: "directory", method: "DELETE" },
 ] as const)(
-  "TestBR464_v2_A_only_route_qualification",
+  "TestBR464_v3_A_only_route_qualification",
   async ({ route, method }) => {
     let requests = 0;
     const provider = await productionProvider({
@@ -782,7 +784,7 @@ it.each([
   { route: "upload", id: 99 },
   { route: "share", id: 11 },
   { route: "share-delete", id: 11 },
-])("TestBR464_v2_A_only_route_qualification", async ({ route, id }) => {
+])("TestBR464_v3_A_only_route_qualification", async ({ route, id }) => {
   const c = v2Composition();
   // Valid discovered ancestors and a distinct current-run child ensure these
   // targets are refused by the v2 boundary before any provider dispatch.
@@ -885,6 +887,15 @@ import {
 } from "../../scripts/real-acceptance/probe-discovery.ts";
 import type { Alias } from "../../scripts/real-acceptance/operator.ts";
 import type { Params } from "../../scripts/real-acceptance/probe.ts";
+const validBoundary: MutationBoundary = {
+  marker: 3,
+  prefix: 10,
+  child: 20,
+  childName: "child",
+  anchor: 11,
+  setterQualified: true,
+  childCreateAttempted: false,
+};
 const refusedMutations: {
   reason: string;
   route: Alias;
@@ -920,9 +931,49 @@ const refusedMutations: {
   {
     reason: "anchor timestamp before setter",
     route: "timestamp",
-    params: { id: 11 },
+    params: {
+      id: 11,
+      parent: 10,
+      name: anchorName,
+      conflict: "version",
+      modified: 1700000000,
+    },
     boundary: { setterQualified: false },
   },
+  ...[
+    {
+      id: 20,
+      name: "child",
+      valid: 1700000001,
+      invalid: [1700000000, 1700000002],
+    },
+    { id: 11, name: anchorName, valid: 1700000000, invalid: [1700000001] },
+  ].flatMap(({ id, name, valid, invalid }) => {
+    const params = {
+      id,
+      parent: 10,
+      name,
+      conflict: "version" as const,
+      modified: valid,
+    };
+    return [
+      ...invalid.map((modified) => ({
+        reason: `timestamp ${id} off-set ${modified}`,
+        route: "timestamp" as const,
+        params: { ...params, modified },
+      })),
+      ...["created_at", "extra"].map((key) => ({
+        reason: `timestamp ${id} forbidden ${key}`,
+        route: "timestamp" as const,
+        params: { ...params, [key]: 1 },
+      })),
+      {
+        reason: `timestamp ${id} conflict`,
+        route: "timestamp" as const,
+        params: { ...params, conflict: "error" as const },
+      },
+    ];
+  }),
   {
     reason: "second child create",
     route: "create",
@@ -952,16 +1003,14 @@ it.each(refusedMutations)(
   async ({ route, params, boundary }) => {
     const c = v2Composition();
     const dispatch = async () => {
-      validateMutationAlias(route, params, {
-        marker: 3,
-        prefix: 10,
-        child: 20,
-        childName: "child",
-        anchor: 11,
-        setterQualified: true,
-        childCreateAttempted: false,
-        ...boundary,
-      });
+      try {
+        validateMutationAlias(route, params, {
+          ...validBoundary,
+          ...boundary,
+        });
+      } catch (error) {
+        throw new Error(`validator: ${(error as Error).message}`);
+      }
       await c.provider.request(
         route,
         "POST",
@@ -971,10 +1020,25 @@ it.each(refusedMutations)(
         c.setup.token,
       );
     };
-    await expect(dispatch()).rejects.toThrow();
+    await expect(dispatch()).rejects.toThrow(/^validator: .*refused$/);
     expect(c.calls).toEqual([]);
     expect(c.writes).toEqual([]);
     expect(c.journal.entries).toEqual([]);
+  },
+);
+it.each([
+  { id: 20, name: "child", modified: 1700000001 },
+  { id: 11, name: anchorName, modified: 1700000000 },
+])(
+  "BR-464 v3 timestamp starting params $id pass the validator",
+  ({ id, name, modified }) => {
+    expect(() => {
+      validateMutationAlias(
+        "timestamp",
+        { id, parent: 10, name, conflict: "version", modified },
+        validBoundary,
+      );
+    }).not.toThrow();
   },
 );
 it.each([null, 0, ""])(
@@ -990,7 +1054,7 @@ it.each([null, 0, ""])(
   },
 );
 
-it("BR-467 v2 eighth fallback run verifies cleanup in 46 attempts", async () => {
+it("BR-467 v2 eighth fallback run verifies cleanup in 38 attempts", async () => {
   const c = v2Composition({ privateMarker: true, initUser: 9, purge: 405 });
   for (let id = 100; id < 107; id++) c.items.set(id, retained(id));
   c.before.push((call) =>
@@ -1020,7 +1084,7 @@ it("BR-467 v2 eighth fallback run verifies cleanup in 46 attempts", async () => 
   const attempts = c.operator
     .metrics()
     .reduce((sum, row) => sum + row.count, 0);
-  expect(attempts - cleanupStarts).toBe(46);
+  expect(attempts - cleanupStarts).toBe(38);
   expect(attempts - cleanupStarts).toBeLessThanOrEqual(48);
   expect(result).toMatchObject({
     success: true,
@@ -1040,4 +1104,80 @@ it("BR-467 v2 eighth fallback run verifies cleanup in 46 attempts", async () => 
   expect(
     [...c.items.values()].filter((item) => item.status === "trashed"),
   ).toHaveLength(8);
+});
+
+it("TestBR473_product_headers_and_bodyless_delete v3 share and timestamp wire", async () => {
+  const captured: {
+    path: string;
+    query: [string, string][];
+    type: unknown;
+    body: string;
+  }[] = [];
+  const upstream = await startUpstream(async (request) => {
+    const chunks: Buffer[] = [];
+    if (request.raw)
+      for await (const chunk of request.raw.req)
+        chunks.push(Buffer.from(chunk as Uint8Array));
+    captured.push({
+      path: request.path,
+      query: [...request.query.entries()],
+      type: request.headers["content-type"],
+      body: Buffer.concat(chunks).toString("utf8"),
+    });
+    return { json: { result: "success", data: { id: 20 } } };
+  });
+  try {
+    const provider = await productionProvider(transport(upstream));
+    const signal = new AbortController().signal;
+    await provider.request(
+      "share",
+      "POST",
+      { drive: 101, id: 20 },
+      {
+        right: "public",
+        can_download: true,
+        can_edit: false,
+        can_see_stats: null,
+      },
+      signal,
+      "private-canary",
+    );
+    await provider.request(
+      "timestamp",
+      "POST",
+      {
+        drive: 101,
+        id: 20,
+        parent: 10,
+        name: "synthetic",
+        conflict: "version",
+        modified: 1700000001,
+      },
+      "qualification-timestamp",
+      signal,
+      "private-canary",
+    );
+    expect(captured).toEqual([
+      {
+        path: "/2/drive/101/files/20/link",
+        query: [],
+        type: "application/json",
+        body: '{"right":"public","can_download":true,"can_edit":false,"can_see_stats":null}',
+      },
+      {
+        path: "/3/drive/101/upload",
+        query: [
+          ["directory_id", "10"],
+          ["file_name", "synthetic"],
+          ["total_size", "23"],
+          ["conflict", "version"],
+          ["last_modified_at", "1700000001"],
+        ],
+        type: "application/octet-stream",
+        body: "qualification-timestamp",
+      },
+    ]);
+  } finally {
+    await upstream.close();
+  }
 });

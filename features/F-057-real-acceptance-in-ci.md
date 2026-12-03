@@ -2,14 +2,64 @@
 id: F-057
 title: Protected real-acceptance qualification in CI — token-only setup
 ticket: "#87"
-status: done
-version: 2
+status: frozen
+version: 3
 ---
 
 ## Context
 
-This version was accepted on main `093bcb2` on 2026-12-03
-([#87 acceptance](https://github.com/sstolz/kdrive-mcp-server/issues/87#issuecomment-7376306129)).
+### v3 revision
+
+F-057 v2 was accepted on main `093bcb2` on 2026-12-03
+([#87 acceptance](https://github.com/sstolz/kdrive-mcp-server/issues/87#issuecomment-7376306129));
+its text is preserved in [history/F-057-v2.md](history/F-057-v2.md). V3 revises
+it under the owner go of 2026-12-03 and is a draft: it neither freezes a
+contract nor authorizes a real run.
+
+Measured (real run 47084847613 on main `093bcb2`, sanitized summary): the share
+create (`POST /2/drive/{d}/files/{f}/link`, body `{enabled: true}`) and the
+timestamp setter (`POST /2/drive/{d}/files/{f}`, body `{last_modified_at}`)
+each made one call, and that call failed; neither was a timeout or a 429. The
+summary does not record the HTTP status. `shareEnabled` presence was false. The
+anchor probe was `not run` because the setter was not qualified. See the
+2026-12-03 entry of [API observations](../docs/observations/kdrive-api.md).
+
+Public source (read 2026-12-03): the official open-source Infomaniak kDrive
+Android client, GitHub `Infomaniak/android-kDrive`, files `ApiRoutes.kt`,
+`ApiRepository.kt`, `models/ShareLink.kt`, `ShareLinkViewModel.kt` and
+`FileShareDetailsFragment.kt`. It uses GET, POST, PUT and DELETE on
+`/2/drive/{d}/files/{f}/link`. Its settings model (`ShareLinkSettings`)
+serializes `right`, the booleans or nulls `can_download`, `can_edit` and
+`can_see_stats`, `valid_until` and an optional `password`, and has no
+`enabled` field. The client's only create builds
+`ShareLinkSettings(right = PUBLIC, canDownload = true, canEdit = false)`, so
+the body it sends is `right: "public"`, `can_download: true`,
+`can_edit: false` and `can_see_stats: null`; `password` is omitted when null;
+`valid_until` (null) is emitted only when the drive is not on the kSuite free
+tier and omitted on that tier. Restricted access in the client UI is
+implemented by DELETE of the link, not by a restricted link object; the
+`inherit` right exists only as an enum mapping and is never sent on create.
+Its response model `ShareLink` has `url`, `file_id`, `right`, `valid_until`
+and `access_blocked`. The client has no route that changes an existing file's
+modification time; it passes `last_modified_at` (and `created_at`), in Unix
+seconds, as query parameters of the direct upload URL. This is client source,
+not a provider measurement: every v3 consequence is qualified at runtime and
+fails closed.
+
+V3 changes only three things: the share probe body (the client's public
+create body, `87-decision-5-owner`), read-back and removal
+predicates (BR-464 v3, BR-466 v3, BR-472 v2); the timestamp mechanism, now a
+confined versioned upload carrying `last_modified_at` (BR-464 v3, BR-466 v3);
+and sanitized HTTP status classes for failed mutations (BR-474 v1, BR-472 v2),
+with the records clause of BR-471 v3. Owner decisions `87-decision-1` to
+`87-decision-4` stay in force, and `87-decision-5-owner` (2026-12-03) fixes
+the share link type; the marker, sole-drive, confinement, cap and
+pacing rules are unchanged; B stays `pending setup`. Every other rule keeps its
+v2 text and version. In retained v2 text, "setter" and "setter qualification"
+mean BR-464 v3's timestamp mechanism and its child qualification, never the
+removed `POST /2/drive/{d}/files/{f}` route.
+
+### v2 context (retained)
 
 F-057 v2 revises frozen v1 under the owner go of 2026-12-01 and binding
 `87-decision-4-owner` (2026-12-02). Maintainers need a token-only protected
@@ -58,17 +108,22 @@ per rolling 60 seconds and records any 429 without seeking the ceiling.
 
 ## Scope
 
-Only the following qualification contracts are normative in v2. Test names and new
+Only the following qualification contracts are normative in v3. Test names and new
 paths below are planned implementation contracts, not claims of completed work.
 
 | Deliverable | Rules | Acceptance |
 | --- | --- | --- |
-| Main-only token-only boundary, marker and discovered setup | BR-460 v1, BR-461 v2, BR-462 v2, BR-465 v2, BR-472 v1 | AC-01–AC-03, AC-06 |
+| Main-only token-only boundary, marker and discovered setup | BR-460 v1, BR-461 v2, BR-462 v2, BR-465 v2, BR-472 v2 | AC-01–AC-03, AC-06 |
 | Dedicated dispatch-only qualification workflow and CI policy | BR-463 v1, BR-015 v9 | AC-01, AC-04 |
-| Bounded A-only direct provider qualification, cleanup and metrics | BR-464–467 v2, BR-468 v1 | AC-05–AC-09, AC-14 |
-| Isolated sanitized evidence publication | BR-462 v2, BR-469 v2, BR-472 v1, BR-473 v1 | AC-03, AC-10, AC-13/14 |
+| Bounded A-only direct provider qualification, cleanup and metrics | BR-464 v3, BR-465 v2, BR-466 v3, BR-467 v2, BR-468 v1 | AC-05–AC-09, AC-14 |
+| Isolated sanitized evidence publication | BR-462 v2, BR-469 v2, BR-472 v2, BR-473 v1, BR-474 v1 | AC-03, AC-10, AC-13–AC-15 |
 | Whole-procedure normal-PR-CI rehearsal | BR-470 v2, BR-015 v9 | AC-11 |
-| Phase-1 documentation, pending records and measured-result status | BR-471 v2 | AC-12 |
+| Phase-1 documentation, pending records and measured-result status | BR-471 v3 | AC-12 |
+
+V3 changes the share probe, the timestamp mechanism and the failure-status
+evidence only. The product upload route (`src/kdrive/routes.ts`,
+F-018 BR-190 v3) keeps its behaviour: the timestamp request is built by a
+probe-only route builder outside the shipped package (BR-464 v3).
 
 Implementation includes minimal probe protocol code, Make/Compose entry points,
 workflow/policy tests, sanitizer/publisher and phase-1 operator documentation.
@@ -192,9 +247,11 @@ consumer scenario or qualify B-to-A sharing.
   id-token write. Pending replacement is cancelled/blocked, never qualification
   success. No schedule, release trigger, reusable call or `release.yml` change
   is introduced. Verified by: AC-04; `TestBR463_closed_qualification_workflow`.
-- **BR-464 v2** — The bounded account-A probe tests complete reachable-drive
+- **BR-464 v3** (from v2: share body and predicates, timestamp mechanism) —
+  The bounded account-A probe tests complete reachable-drive
   enumeration, journal-anchor read/write/exact read-back, share/trash/version
-  routes where testable using A alone, and timestamp setter/exact read-back on
+  routes where testable using A alone, and the timestamp mechanism (a confined
+  versioned upload carrying `last_modified_at`) with exact read-back on
   synthetic owned items. Fixed concrete routes and ownership/read-back predicate
   logic live in reviewed public probe code; no route or predicate is read from
   secrets. Identifiers, names, paths, values and raw responses stay private;
@@ -221,8 +278,8 @@ consumer scenario or qualify B-to-A sharing.
   | `directory` | POST | `/3/drive/{d}/files/{f}/directory` | observed | Create the fixed prefix only; `{f}` is the exact verified marker ID |
   | `create` | POST | `/3/drive/{d}/upload?directory_id={p}&file_name={n}&total_size={s}&conflict=error` | observed | Create the canonical anchor or this run's single child only; `{p}` is the exact verified prefix ID and `{n}` is its journaled name |
   | `upload` | POST | `/3/drive/{d}/upload?directory_id={p}&file_name={n}&total_size={s}&conflict=version` | observed | Exact verified child or anchor ID, selected by its verified prefix parent and exact name; read-back must preserve that ID |
-  | `timestamp` | POST | `/2/drive/{d}/files/{f}` | candidate | Exact verified child or anchor ID; anchor only after child setter qualification |
-  | `share` | POST | `/2/drive/{d}/files/{f}/link` | candidate | Exact verified ID of this run's child only |
+  | `timestamp` | POST | `/3/drive/{d}/upload?directory_id={p}&file_name={n}&total_size={s}&conflict=version&last_modified_at={t}` | candidate | Exact verified child or anchor ID, selected as for `upload`; `{t}` is `1700000001` for the child and `1700000000` for the anchor, anchor only after child qualification |
+  | `share` | POST | `/2/drive/{d}/files/{f}/link` | candidate | Exact verified ID of this run's child only, with the fixed body below and a recognized pre-create absence |
   | `share-delete` | DELETE | `/2/drive/{d}/files/{f}/link` | candidate | Exact verified ID of this run's child only, with proven share state |
   | `version-delete` | DELETE | `/2/drive/{d}/files/{f}/versions/{v}` | candidate | Exact verified ID of this run's child only, and its exact verified version ID |
   | `trash` | DELETE | `/2/drive/{d}/files/{f}` | observed | Exact verified ID of this run's child only |
@@ -237,7 +294,111 @@ consumer scenario or qualify B-to-A sharing.
   binding precedes every candidate mutation route. The read-only `trash-read`
   inspection and its unfiltered fallback or pre-create cross-check (BR-466) may run before binding, because
   the binding create depends on them; no other candidate read precedes binding.
-  Verified by: AC-05, AC-14; `TestBR464_v2_A_only_route_qualification`.
+
+  **Share probe (v3).** After binding and the version probe, on this run's
+  child only. Before the pre-create read, the operator reserves the whole share
+  action under BR-467 v2: 7 probe attempts (the pre-create GET; the create's
+  chain re-read of at most marker, `Private` and prefix, its exact target
+  read, the POST and the read-back GET) and 7 cleanup attempts (BR-466 v3's
+  share cleanup: one GET, then `share-delete` with the same chain and target
+  reads and one removal GET). If either reservation does not fit, share
+  reports `not qualified` and no share request is sent, including the
+  pre-create GET.
+
+  **Per-action reservations (v3).** Every action reserves, before its first
+  request, the figures of D14's per-action reservation table (prefix
+  bootstrap 86 probe, child phase 58 probe, share 7 probe + 7 cleanup, each
+  mutation its row count, each create including its reconciliation). These
+  replace v2's fixed blocks 112 (prefix bootstrap), 64 (child phase), 24
+  (create) and 12 (other mutations). A refused reservation sends nothing for
+  that action.
+
+  1. *Pre-create absence read.* One candidate `GET /2/drive/{d}/files/{f}/link`.
+     The absence predicate admits exactly two forms: `http-404` (HTTP 404; the
+     body is not parsed) and `null-data` (HTTP 2xx, `result: success`, a `data`
+     property whose value is JSON `null`). Any other outcome (another status, a
+     timeout, `data` absent or of any other value, including `false`, `{}` or
+     `[]`, or a malformed body) is unrecognized: share reports
+     `not qualified`, no share create is dispatched, and no link state needs
+     cleanup. BR-472 v2 `shareAbsence` reports the recognized form, or the
+     closed class of an unrecognized outcome: `http-4xx` (a received 4xx
+     other than 404), `http-5xx` (500–599), `object-data` (2xx,
+     `result: success`, a JSON-object `data`, never an array), `other-2xx`
+     (any other 2xx: a non-success or unparseable envelope, `data` absent or
+     any other non-null, non-object value, including an array), `other-status` (any other received status:
+     1xx or 3xx) or `none` (no received status: timeout, network error or
+     abort after dispatch). This form is unmeasured before v3; it fails
+     closed and is measured.
+  2. *Create.* One `share` POST with the JSON body exactly
+     `{"right":"public","can_download":true,"can_edit":false,"can_see_stats":null}`:
+     these four keys in this order, these values, no `valid_until`, no
+     `password` and no `enabled` key (`87-decision-5-owner`, D11). It is the
+     body the official client sends on create. `valid_until` is omitted
+     because the drive tier is unknown and the client omits the field on the
+     kSuite free tier: an absent expiry is the client's free-tier form, and
+     sending `valid_until: null` to a free-tier drive would be a body the
+     client never sends there. No other body, right or field value is
+     admitted. The link URL in any response is never logged, recorded or
+     rendered; only BR-472 v2 presence flags cross the private boundary.
+  3. *Read-back.* One candidate GET link. The link predicate requires HTTP 2xx,
+     `result: success` and an object `data` whose `file_id`, a positive safe
+     integer or a nonempty decimal string normalized with `String()`, equals
+     the child's verified ID, and whose `right` equals `"public"`. Share is
+     `qualified` only when the create returned a definite 2xx and this
+     read-back satisfies the link predicate. For the `share` and `timestamp`
+     aliases, a definite 2xx is an HTTP 2xx response with a parseable
+     `result: success` envelope, the same success test as BR-474 v1; any
+     other 2xx is a failed attempt. A definite-2xx create followed by a
+     read-back whose `file_id` equals the child but whose `right` differs is a
+     contradiction (a link other than the one requested); a definite-2xx
+     create followed by an absent form, or by an object whose valid `file_id`
+     (normalized as above) differs, is a contradiction as well; an object
+     whose `file_id` is absent, null or invalid is `not qualified`. Any other read-back outcome is
+     `not qualified` with the link state unproven, which cleanup resolves
+     under BR-466 v3. A failed create (any attempt that is not a definite
+     2xx: non-2xx, a 2xx without a parseable `result: success` envelope,
+     timeout or error) is `not qualified`. `enabled` is never read or required.
+  4. *Removal.* Cleanup (BR-466 v3) removes the link with bodyless
+     `share-delete` and proves removal by one GET link in either recognized
+     absence form (`http-404` or `null-data`). A form that differs from the
+     pre-create form is a measured observation reported by BR-472 v2
+     `shareCleanupAbsence`, not a cleanup failure. A 2xx `share-delete` with
+     an empty body or a `result: success` envelope is not a failed delete;
+     only the removal read decides whether the link is gone.
+
+  Public evidence of the share probe is limited to the result enum, the
+  BR-472 v2 presence flags, `shareAbsence` and `shareCleanupAbsence`, and
+  BR-474's status class.
+
+  **Timestamp mechanism (v3).** The `timestamp` alias is a versioned upload of
+  an exact verified child or anchor through the same confined validation as
+  `upload` (verified prefix parent, exact journaled name, exact target ID,
+  `conflict=version`), plus one query member `last_modified_at`. Its query has
+  exactly the five members `directory_id`, `file_name`, `total_size`,
+  `conflict`, `last_modified_at`, in that order; `created_at` and every other
+  member are refused before dispatch. `{t}` is a whole Unix-seconds safe
+  integer from the closed set: `1700000001` for the child, `1700000000` for
+  the anchor; any other value, or the anchor value before child
+  qualification, refuses before dispatch. A probe-only route builder in
+  `scripts/real-acceptance/` composes the product's validated
+  `mutationRoutes.upload(…, "version")` result, re-checks that its target has
+  exactly the four product members, and appends `last_modified_at={t}`; the
+  product upload route in `src/kdrive/routes.ts` and its behaviour are not
+  changed. The child qualification uploads the fixed bytes
+  `qualification-timestamp` with `{t}` `1700000001`. Timestamp is `qualified`
+  only when the upload returns a definite 2xx whose `data.id` equals the child,
+  and an exact item read-back of that ID shows the same parent, name, type and
+  live status, content equal to the uploaded bytes and `last_modified_at`
+  equal to `{t}`. That read-back is one item GET and one download with its
+  storage hop, and it is the timestamp upload's only read-back. Whether a versioned upload honours `last_modified_at` is
+  unmeasured: on the child, a verified ID and content with any other
+  `last_modified_at` is `not qualified`, not a contradiction, and leaves the
+  anchor probe `not run`. A failed upload (any attempt that is not a definite
+  2xx as defined for the share create: non-2xx, a 2xx without a parseable
+  `result: success` envelope, timeout or error) is `not qualified`. A changed ID or content is an upload contradiction. On the
+  anchor, after child qualification, any read-back mismatch is a
+  contradiction. The former `POST /2/drive/{d}/files/{f}` setter is removed.
+  Verified by: AC-05, AC-14; `TestBR464_v3_A_only_route_qualification`.
 - **BR-465 v2** — Before any write, a complete token-reachable inventory contains
   exactly one drive. Look up `kdrive-mcp-acceptance-marker` among the direct
   children of drive root ID 1 and of root's direct child folder named exactly
@@ -324,7 +485,8 @@ consumer scenario or qualify B-to-A sharing.
   never binds the token: identity remains unqualified, stop qualification and
   require BR-471 owner recovery. Independent bounded discovery reads may finish.
   Verified by: AC-06, AC-07; `TestBR465_v2_snapshot_marker_and_identity`.
-- **BR-466 v2** — Every write is confined to the verified marker's dedicated
+- **BR-466 v3** (from v2: anchor timestamp bootstrap and restoration through
+  the v3 timestamp mechanism; share cleanup predicate) — Every write is confined to the verified marker's dedicated
   prefix and descendants, except creating that prefix directly under the marker.
   Fixed public names are `kdrive-mcp-acceptance-probe` (directory) and
   `kdrive-mcp-acceptance-anchor.txt` (file directly inside it). Before each write,
@@ -361,10 +523,32 @@ consumer scenario or qualify B-to-A sharing.
   Anchor canonical state is fixed public UTF-8 bytes
   `kdrive-mcp-acceptance-anchor-v2\n`, exact name/type/parent/owner/live status,
   and `last_modified_at` equal to whole Unix seconds `1700000000`. Before first
-  anchor creation, qualify setting that timestamp and exact read-back on a
-  disposable child. If unavailable, leave anchor absent and anchor probe `not run`.
-  A newly created, journal-proven anchor receives canonical content, then that
-  proven timestamp setter, with exact content and metadata read-back before ACK.
+  anchor creation, qualify BR-464 v3's timestamp mechanism and exact read-back
+  on this run's disposable child. If it is not qualified, leave the anchor
+  absent and the anchor probe `not run`. Anchor bootstrap: the observed
+  `create` alias (`conflict=error`, no `last_modified_at`) creates the anchor
+  with the fixed public placeholder bytes
+  `kdrive-mcp-acceptance-anchor-placeholder\n`, distinct from the canonical
+  bytes, verified by the create's own exact read-back; then one `timestamp`
+  upload of the canonical bytes with `{t}` `1700000000` gives it its
+  canonical content and the known modification time, with exact content and
+  metadata read-back before ACK. This is the predicate qualified on the
+  child (a versioned upload whose content differs from the current version),
+  which bootstrap and the restoration after an applied probe write also use;
+  when the probe write was not applied, restoration may be an
+  identical-content upload, whose effect on `last_modified_at` is unmeasured
+  and is decided by the exact read-back; it adds no call (the
+  create and its read-back are the same attempts with other bytes). An
+  anchor left with the placeholder bytes (interrupted bootstrap) is not
+  canonical: a later run refuses mutations and BR-471 owner recovery
+  applies. The bootstrap version this adds to the anchor's history is
+  outside canonical live state. The anchor probe's
+  own write stays the observed `upload` without `last_modified_at`;
+  restoration is one `timestamp` upload of the canonical bytes with `{t}`
+  `1700000000`, followed by the same exact read-back. In both, the timestamp
+  upload's own read-back (BR-464 v3) is that exact read-back: no further
+  anchor read follows it, and final verification does not re-read an anchor
+  whose restoration read-back passed.
   A later run accepts only the entire canonical state: different content,
   timestamp or metadata refuses mutations, never snapshots it as a new baseline
   or repairs it. Interrupted bootstrap requires BR-471's owner recovery
@@ -423,12 +607,39 @@ consumer scenario or qualify B-to-A sharing.
   Anchor mutation occurs only after setter qualification and cleanup reservation;
   finalization restores canonical bytes and timestamp using proven state only.
   Share/version/trash probes use the run's single disposable child, never anchor history.
-  Always-run cleanup removes qualified shares/versions/scoped trash or uses the
+  Always-run cleanup removes shares per the v3 share cleanup below,
+  qualified versions and scoped trash, or uses the
   observed item-to-trash fallback and reports retained history/trash separately.
+  Share cleanup (v3) runs whenever a share create was dispatched, whatever its
+  outcome, before the child is disposed, within the 7 cleanup attempts
+  reserved with the share action (BR-464 v3): one GET link; if it shows either
+  recognized absence form (`http-404` or `null-data`), no link remains and no
+  delete is sent; if it shows an object `data` whose valid `file_id`
+  (normalized as in BR-464 v3) differs from the child, no delete is sent and
+  share cleanup is unresolved; in every other case (an object whose `file_id`
+  equals the child, whatever its `right`; an object whose `file_id` is
+  absent, null or invalid; any other status, a timeout or
+  an unrecognized body) one bodyless `share-delete` follows, then one GET
+  link that must show either recognized absence form. The delete route is
+  keyed by the child's verified ID through BR-464 v3's confined
+  `share-delete` row, so it cannot reach another item's link. The GET that
+  proves absence is
+  reported in BR-472 v2 `shareCleanupAbsence`; a form that differs from the
+  pre-create form is a measured observation, not unresolved. A failed delete
+  is a `share-delete` attempt that is non-2xx, times out or errors; a 2xx
+  with an empty body or a `result: success` envelope is not one, and the
+  removal read alone decides. Any other outcome (a valid `file_id` mismatch, failed
+  delete, or a removal read-back in no recognized absence form) leaves share
+  cleanup unresolved and the cleanup result `unresolved`; it never deletes a
+  link of another item. Child item-to-trash and purge proceed after an
+  unresolved share cleanup, under their own predicates and reservations;
+  whether trashing the child removes its link is unmeasured, so an
+  unresolved share cleanup stays unresolved and BR-471 owner recovery
+  removes the link.
   Exact verified trash disposal permits later runs within the retained bound;
   unverified disposal, runner loss or uncertain restore is unresolved, never
   clean. No broad purge, automatic repair or write replay on restart exists.
-  Verified by: AC-06, AC-07; `TestBR466_v2_bootstrap_anchor_and_finalizer_reconciliation`.
+  Verified by: AC-06, AC-07; `TestBR466_v3_bootstrap_anchor_and_finalizer_reconciliation`.
 - **BR-467 v2** — The serial direct-call operator reserves counters and pace
   before each request attempt, including admission, redirects/storage hops,
   reconciliation and cleanup. Across admitted tokens combined it sends at most
@@ -521,7 +732,7 @@ consumer scenario or qualify B-to-A sharing.
   no origin, TLS or CA override. Calling only internals or bypassing admission
   does not satisfy rehearsal. Verified by: AC-11;
   `TestBR470_v2_whole_qualification_procedure_rehearsal`.
-- **BR-471 v2** — V2 docs replace legacy setup with the sole A token,
+- **BR-471 v3** (from v2: records clause for v3) — V2 docs replace legacy setup with the sole A token,
   owner-created marker, runtime identity/drive discovery and fixed-name
   bootstrap/canonical state, bounds, presence schema and safe
   failure/reconciliation instructions. Tell the owner to create the marker at
@@ -545,7 +756,16 @@ consumer scenario or qualify B-to-A sharing.
   after this verified recovery is a BR-468 measured contradiction for the next
   F-057 version, not a new recovery cycle. If the prefix or its trash entries
   cannot be identified exactly, stop for owner reconciliation. This is owner
-  recovery only, never CI deletion or automatic repair. With a valid replacement
+  recovery only, never CI deletion or automatic repair. When a run reports
+  `shareCleanupAbsence: not-proven` or cleanup `unresolved` after a dispatched
+  share create, or a run ends without a published summary, the owner, signed
+  in as A, permanently deletes every disposable qualification child of the
+  prefix, live or trashed (the set the capacity purge already targets;
+  child names are private, BR-462), since trash proceeds after an unresolved
+  share cleanup and link removal on a trashed item is unmeasured; nothing
+  remains to delete for a child already purged; until then a public link to the
+  child's synthetic content may stay active
+  (`87-decision-5-owner`, D11). With a valid replacement
   token when needed, the next run re-discovers the marker, verifies absence of
   the old prefix/state and re-bootstraps under that marker using the same safety
   and identity-binding checks.
@@ -570,17 +790,35 @@ consumer scenario or qualify B-to-A sharing.
   phase-1 evidence; reusable measured facts are curated in a reviewed observation
   update, with no per-run repository files. Phase-1 evidence cannot close #75 or
   the whole #87 objective. Verified by: AC-12;
-  `TestBR471_v2_records_and_result_status`.
-  The implementation PR prepares pending histories for every bumped/new BR,
-  capability and Unreleased lines and the `docs/real-acceptance.md` setup update;
-  each bumped history records version/date/F-057 v2 and the changed clause;
-  none is promoted before actual-main acceptance. It curates the zsh `noclobber`
-  learning (`>|` for existing output, check the brief/log head before running
-  an author) and pipeline status learning (`set -o pipefail` before `| tail`).
+  `TestBR471_v3_records_and_result_status`.
+  The v3 implementation PR prepares pending histories for BR-464 v3,
+  BR-466 v3, BR-471 v3 and BR-472 v2 (each recording version, date, F-057 v3
+  and the changed clause) and a new pending BR-474 record; pending
+  Unreleased lines; and a `docs/real-acceptance.md` update describing the
+  public share link on the disposable child, its removal and the owner
+  link-removal recovery, the versioned-upload timestamp mechanism and the
+  placeholder-then-canonical anchor bootstrap, and the status-class evidence.
+  None is promoted before actual-main acceptance. The v2 learnings already
+  curated stay unchanged; v3 adds no learning requirement.
 
-- **BR-472 v1** — Summary schema version 2 adds a mandatory
+- **BR-472 v2** (from v1: schema version 3, share-link presence flags,
+  `shareAbsence`, `shareCleanupAbsence` and BR-474's `mutationFailureStatus`)
+  — Summary schema
+  version 3 keeps every schema-2 field and adds three mandatory fields:
+  `shareAbsence`, a closed enum
+  `not-run | http-404 | null-data | http-4xx | http-5xx | object-data | other-2xx | other-status | none`
+  reporting the pre-create absence read of BR-464 v3: the recognized form,
+  or the class of an unrecognized outcome as defined there (`not-run` when
+  that read was not dispatched); `shareCleanupAbsence`, a closed enum
+  `not-run | http-404 | null-data | not-proven` reporting the form of the
+  BR-466 v3 share-cleanup GET that proved no link remains (`not-run` when no
+  share create was dispatched, `not-proven` when a share create was
+  dispatched and no cleanup GET proved absence, whether or not share cleanup
+  ran); and BR-474's `mutationFailureStatus` object. Runtime,
+  checkpoints and publisher accept only version 3; a version-2 summary is
+  refused. Schema version 2 added a mandatory
   `identityBinding` enum and exactly one mandatory `fieldPresence` object of
-  boolean flags, never provider values. `identityBinding` accepts only
+  boolean flags, never provider values; both stay in version 3. `identityBinding` accepts only
   `init-match | first-create-bound | contradiction | unresolved | not-attempted`.
   It starts `not-attempted`; `init-match` means valid init identity equals the
   marker owner; `first-create-bound` means BR-465's definite create response and
@@ -602,7 +840,8 @@ consumer scenario or qualify B-to-A sharing.
   | `childrenHasMore`, `childrenCursor` | children envelope `has_more`, `cursor` |
   | `itemId`, `itemDriveId`, `itemParentId`, `itemName`, `itemType` | item `data.id`, `.drive_id`, `.parent_id`, `.name`, `.type` |
   | `itemStatus`, `itemCreatedBy`, `itemLastModifiedAt` | item `data.status`, `.created_by`, `.last_modified_at` |
-  | `shareEnabled` | candidate link `data.enabled` |
+  | `shareUrl`, `shareFileId`, `shareRight` | candidate link (POST or GET) `data.url`, `.file_id`, `.right` |
+  | `shareValidUntil`, `shareAccessBlocked` | candidate link (POST or GET) `data.valid_until`, `.access_blocked` |
   | `versionId` | candidate versions `data[].id` |
   | `trashStatus`, `trashParentId`, `trashCreatedBy` | exact trash `data.status`, `.parent_id`, `.created_by` |
   | `scopedTrashHasMore` | scoped trash envelope `has_more` |
@@ -621,11 +860,47 @@ consumer scenario or qualify B-to-A sharing.
   Sanitization emits all and only these `fieldPresence` keys, with strict
   booleans; missing/extra flag keys, string/number flags, dynamic field names
   and summaries over 64 KiB refuse.
+  The v1 key `shareEnabled` is removed: a summary carrying it refuses. A share
+  flag is set only from an object `data`; a `null-data` or 404 response sets
+  none. The link URL and every other share value stay private: the URL is
+  never logged, recorded or rendered, and only its presence flag is public.
   Checkpoints and publisher use the same schema; rendering shows only fixed
-  labels, yes/no flags and the closed identity-binding enum, no raw error or
-  value. Missing or unknown `identityBinding` values refuse validation; its
+  labels, yes/no flags, the closed identity-binding, `shareAbsence` and
+  `shareCleanupAbsence` enums and BR-474's closed status classes, no raw
+  error or value. Missing or unknown `identityBinding`, `shareAbsence` or
+  `shareCleanupAbsence` values refuse validation; their
   states and canaries are asserted by the BR-472 test. Verified by: AC-06, AC-13;
-  `TestBR472_field_presence_schema_and_canaries`.
+  `TestBR472_v2_field_presence_schema_and_canaries`.
+- **BR-474 v1** — The summary's mandatory `mutationFailureStatus` object
+  records, for each mutation alias of BR-464 v3's closed table that failed in
+  this run, the HTTP status of its first failed dispatched attempt as a closed
+  class. Keys are only those aliases (`directory`, `create`, `upload`,
+  `timestamp`, `share`, `share-delete`, `version-delete`, `trash`,
+  `trash-purge`); a key is present if and only if that alias failed at least
+  once, so a run without a failed mutation has an empty object. Values are
+  exactly one of `400`, `401`, `403`, `404`, `405`, `409`, `413`, `415`,
+  `422`, `429`, `5xx`, `other`, `none`, as JSON strings. A failed attempt is a
+  dispatched attempt whose terminal outcome is not a 2xx response with a
+  parseable `result: success` envelope, except the empty-body DELETE case
+  below. Mapping: each listed 4xx status maps
+  to itself; 500–599 map to `5xx`; any other received status (including a 2xx
+  with an unparseable or non-success body, 1xx, 3xx and unlisted 4xx) maps to
+  `other`; an attempt with no received status (timeout, network error or
+  abort after dispatch) maps to `none`. A mutation refused before dispatch
+  sends nothing and records nothing. Only the class crosses the private
+  boundary: never a status line, body, header, message or provider error
+  code. Only a dispatch of an alias's own table method sets its key: on the
+  link template, only the `share` POST sets `share` and only the
+  `share-delete` DELETE sets `share-delete`. A failed GET link (pre-create
+  absence read, read-back, cleanup leading read or removal read) never sets
+  a key, even though the implementation's metrics alias for that GET is
+  `share`. For the bodyless DELETE aliases (`share-delete`, `version-delete`,
+  `trash`, `trash-purge`), a 2xx response with an empty body (including 204)
+  is not a failed attempt: whether the deletion took effect is decided solely
+  by its read-back (BR-464 v3, BR-466 v3). Read-back predicate failures after a 2xx
+  are reported through results, contradictions and cleanup, not here. Unknown keys, unknown or non-string values
+  and a missing object refuse schema validation. Verified by: AC-15;
+  `TestBR474_mutation_failure_status_class`.
 - **BR-473 v1** — Direct requests reuse the product header set in
   `src/kdrive/transport.ts`: API JSON Accept where applicable, product User-Agent,
   identity encoding and API-only bearer; storage uses product User-Agent and
@@ -685,7 +960,7 @@ is claimed by this draft. Fault injection occurs only on the double.
   Verified by **Double** `TestBR463_closed_qualification_workflow` in
   `tests/real-acceptance/policy.test.ts`; **Real** qualification dispatch job
   metadata, with no release run requested.
-- **AC-05 (BR-464 v2)** — Given protected A-only synthetic targets and supported,
+- **AC-05 (BR-464 v3)** — Given protected A-only synthetic targets and supported,
   unavailable and contradictory route variants, When the probe runs, Then
   journal anchor read/write/exact read-back, A-only share/trash/version routes
   and timestamp setter/read-back each get independent qualified/not-qualified
@@ -697,11 +972,38 @@ is claimed by this draft. Fault injection occurs only on the double.
   Exercise every row, wrong method/template/ID, anchor purge/version-delete,
   prior-run child, marker and prefix deletion: every disallowed mutation sends
   zero requests. Creation exceptions prove only their journaled new ID.
+  Share (v3): pre-create GET link doubles returning 404, `null-data`, and each
+  unrecognized form (other 4xx, 5xx, 1xx or 3xx, timeout, an object `data`,
+  `data` absent, `false`, `{}`, `[]`, a non-success envelope, malformed) —
+  only the first two permit the create, the others give `not qualified`
+  with zero share POSTs and set `shareAbsence` to their class (`http-4xx`,
+  `http-5xx`, `other-status`, `none`, `object-data` or `other-2xx`); the
+  share POST body equals the fixed four-key public body
+  `{"right":"public","can_download":true,"can_edit":false,"can_see_stats":null}`
+  byte for byte, with no `valid_until`, `enabled` or `password` key;
+  read-back with matching `file_id` and `right: "public"` qualifies; a
+  numeric or decimal-string `file_id` normalizes; a valid, normalized
+  `file_id` that differs, wrong `right` (including `inherit`) or an absent
+  form after a definite-2xx create is a contradiction; an absent, null or
+  invalid `file_id` is `not qualified`; a failed create, including a 2xx with a
+  non-success or unparseable envelope, is `not qualified` and never
+  `qualified`, and the same holds for a timestamp upload; a canary link URL
+  in the POST and GET responses appears in no log, record or rendering; no
+  predicate reads `enabled`; when the remaining probe or cleanup budget cannot hold the
+  share action's 7 + 7 attempts, share is `not qualified` with zero share
+  requests, including the pre-create GET. Timestamp (v3): the child upload with `{t}` `1700000001` and
+  read-back of ID, content and `last_modified_at` qualifies; a 2xx upload
+  whose read-back keeps a different `last_modified_at` gives
+  `not qualified`, anchor `not run`, no contradiction and no anchor
+  mutation; a non-2xx upload gives `not qualified`; a changed ID or content is
+  a contradiction; an off-set `{t}`, a `created_at` or extra query member, a
+  wrong name or parent, or the anchor value before child qualification sends
+  zero requests; no `POST /2/drive/{d}/files/{f}` request is ever sent.
   No A result qualifies
-  B-to-A sharing. Verified by **Double** `TestBR464_v2_A_only_route_qualification`
+  B-to-A sharing. Verified by **Double** `TestBR464_v3_A_only_route_qualification`
   in `tests/real-acceptance/qualification.test.ts`; **Real** the same bounded
   A-only probe, publishing only fixed route aliases/results.
-- **AC-06 (BR-465 v2, BR-466 v2, BR-471 v2, BR-472 v1)** — Given the recorded init fixture, synthetic
+- **AC-06 (BR-465 v2, BR-466 v3, BR-471 v3, BR-472 v2)** — Given the recorded init fixture, synthetic
   one-drive snapshots, zero/multiple/duplicate drives, missing pagination fields,
   continuation/count contradictions and unknown init keys, marker matches on
   first/later pages under root, under `Private`, in both or in neither,
@@ -733,17 +1035,42 @@ is claimed by this draft. Fault injection occurs only on the double.
   Verified by
   **Double** `TestBR465_v2_snapshot_marker_and_identity` in
   `tests/real-acceptance/qualification.test.ts` and
-  `TestBR472_field_presence_schema_and_canaries` (its `initUnknownKeys` and
+  `TestBR472_v2_field_presence_schema_and_canaries` (its `initUnknownKeys` and
   `identityBinding` cases); **Real** the same bounded
   discovery predicates and sanitized presence/results (no success assumed).
-- **AC-07 (BR-466 v2, BR-465 v2, BR-464 v2, BR-461 v2, BR-471 v2)** — Given absent/existing prefix
+- **AC-07 (BR-466 v3, BR-465 v2, BR-464 v3, BR-461 v2, BR-471 v3)** — Given absent/existing prefix
   and anchor, duplicates, wrong owner/type/ancestry, lost or colliding creates,
   canonical and changed anchor states, interrupted bootstrap and uncertain
   mutations, When `qualify` and its finalizer run and a restart is rehearsed,
   Then each missing fixed-name object gets at most one create after full safety
   proof; existing objects are exact-verified, never overwritten to initialize.
-  A new anchor reaches fixed bytes/timestamp via qualified setter/read-back;
-  changed or incomplete existing state refuses without repair. Missing/invalid
+  A new anchor is created by the observed `create` without `last_modified_at`
+  and with the placeholder bytes `kdrive-mcp-acceptance-anchor-placeholder\n`,
+  never the canonical bytes, then reaches its canonical content and timestamp
+  by exactly one `timestamp` upload of the canonical bytes with `{t}` `1700000000` and exact read-back; restoration
+  after the anchor probe is exactly one such upload plus read-back, and the
+  anchor probe's own write carries no `last_modified_at`; an anchor left
+  with the placeholder bytes refuses mutations on the next run. A share create
+  dispatched with any outcome triggers share cleanup before child disposal:
+  either recognized absence form left as is; a link object with the child's
+  `file_id` (any `right`) gets one `share-delete` and a removal read-back;
+  a leading GET that times out, returns another status or an unrecognized
+  body, or an object whose `file_id` is absent, null or invalid, also gets
+  one `share-delete` on the child's link route and a removal read-back; an
+  object whose valid `file_id` (normalized as in BR-464 v3) differs gets no
+  delete and leaves cleanup `unresolved`; after
+  an unresolved share cleanup the child's trash and purge still proceed;
+  a removal read-back in either recognized form resolves the link, including
+  a form other than the pre-create one (404 before and `null-data` after, and
+  the reverse), which sets `shareCleanupAbsence` to the observed form and is
+  not `unresolved`; a 2xx or 204 `share-delete` with an empty body followed by
+  a recognized absence form resolves the link; a valid `file_id` mismatch, a
+  non-2xx, timed-out or errored delete, or a removal
+  read-back in no recognized form leaves cleanup `unresolved`, sets
+  `shareCleanupAbsence` to `not-proven` and sends no delete for another item.
+  The restored anchor's timestamp read-back is not followed by another anchor
+  read.
+  Changed or incomplete existing state refuses without repair. Missing/invalid
   marker owner or present init user ID mismatching that owner sends zero writes
   including finalization. With init user ID absent, verify binding on new prefix
   at bootstrap and on this run's child for an existing prefix, before any anchor
@@ -788,13 +1115,13 @@ is claimed by this draft. Fault injection occurs only on the double.
   Verify at most one disposable child per run,
   eight fallback runs from empty trash and refusal of the ninth until owner
   purge, retained-disposal restart and refusal after unresolved state. Verified by
-  **Double** `TestBR466_v2_bootstrap_anchor_and_finalizer_reconciliation` in
+  **Double** `TestBR466_v3_bootstrap_anchor_and_finalizer_reconciliation` in
   `tests/real-acceptance/cleanup.test.ts` and
-  `TestBR464_v2_A_only_route_qualification` and
+  `TestBR464_v3_A_only_route_qualification` and
   `TestBR461_v2_token_only_and_candidate_401` (both `trash-read` forms);
   **Real** bounded bootstrap,
   canonical-state checks and qualified cleanup or explicit unresolved outcome.
-- **AC-08 (BR-467 v2)** — Given virtual time, redirects, timeout/429, counter N+1
+- **AC-08 (BR-467 v2, BR-464 v3, BR-466 v3)** — Given virtual time, redirects, timeout/429, counter N+1
   and insufficient remaining time for a write plus cleanup, When direct-call
   admission runs, Then all hops share the rolling-window ledger, quiet start
   and spacing, no action starts without its worst-case reservation, stage/global
@@ -804,6 +1131,29 @@ is claimed by this draft. Fault injection occurs only on the double.
   The `qualify` integration double injects probe-phase and cleanup-phase 429,
   proving definite non-execution, runtime failure and never clean cleanup (not
   only operator counters). Bootstrap and finalizer retry fit unchanged reserves.
+  V3 worst case: the counter rehearsal drives the D14 costliest path on the
+  double (marker under `Private`, prefix and anchor bootstrapped in the run,
+  every listing at 8 pages, 7 retained trash entries before the child,
+  filtered positive control answering 4xx, purge qualified, share create
+  dispatched and a link removed, anchor probed and restored, each download
+  answered through one storage hop) and asserts exactly 113 probe attempts,
+  47 cleanup attempts and 160 in total, against the unchanged caps 128, 48
+  and 176; it asserts the finalizer-reconciliation path (a lost anchor create
+  reconciled in the finalizer) stays within 48 cleanup attempts. Each
+  download counts 2 attempts and every other alias 1. With only 6 probe
+  attempts left when the share action begins, it refuses before its
+  pre-create GET and sends no share request; with exactly 7 left it runs the
+  full share action (pre-create GET, `share` POST with its chain and target
+  reads, read-back GET) and ends at the probe cap. Reservations follow D14's
+  per-action table, not v2's blocks: a prefix bootstrap starting at probe
+  count 42 (exactly 86 left) proceeds, and at 43 it is refused with no
+  directory request sent; the child phase starting at count 70 (exactly 58
+  left) proceeds, and at 71 it is refused with no child create sent; each
+  mutation with exactly its table figure left in its allocation (a create's
+  figure including its reconciliation) runs, and with one fewer it is
+  refused before its first chain read; in cleanup, `trash` with exactly 6
+  cleanup attempts left runs, and with 5 left it is refused and cleanup
+  reports `unresolved`.
   No product is driven and no product-request wait/hook is installed.
   Verified by **Double**
   `TestBR467_v2_direct_call_pacing_and_budget_bounds` in
@@ -851,7 +1201,7 @@ is claimed by this draft. Fault injection occurs only on the double.
   `TestBR015_v9_acceptance_secret_policy`. **Real:** real Compose execution is
   exercised only on Real; successful PR-CI rehearsal is required before requesting
   the real phase-1 procedure.
-- **AC-12 (BR-471 v2, BR-468 v1)** — Given phase-1 docs, pending records and supported,
+- **AC-12 (BR-471 v3, BR-468 v1)** — Given phase-1 docs, pending records and supported,
   unsupported, B-absent and B-present, contradictory and uncertain outcomes, When content
   checks and status rendering run, Then BR histories/test references match this
   version, docs cover setup/bounds/safe recovery, status preserves measured
@@ -871,17 +1221,23 @@ is claimed by this draft. Fault injection occurs only on the double.
   after this verified recovery is a BR-468 measured contradiction for the next
   F-057 version, never a new recovery cycle. Checks assert both the ordering
   and the repeat-contradiction outcome. Also verify
-  BR histories, pending
-  capability/Unreleased lines, `>|`/brief-head and `set -o pipefail` learnings;
+  pending histories of BR-464 v3, BR-466 v3, BR-471 v3 and BR-472 v2 citing
+  F-057 v3, a pending BR-474 v1 record, pending Unreleased lines, and
+  `docs/real-acceptance.md` describing the public share link on the
+  disposable child, its removal and the owner link-removal recovery, the
+  versioned-upload timestamp mechanism and the placeholder-then-canonical
+  anchor bootstrap, and
+  the status-class evidence; the v2 `>|`/brief-head and `set -o pipefail`
+  learnings remain;
   B-dependent items always report `pending setup`, even with legacy B presence
   (never success or B calls), and no result claims full
   acceptance, #75/#87 closure or activation; setter-dependent anchor skipping is
   not run and unbound identity never permits success.
-  Verified by **Double** `TestBR471_v2_records_and_result_status` in
+  Verified by **Double** `TestBR471_v3_records_and_result_status` in
   `tests/real-acceptance/records.test.ts`; **Real** sanitized actual-main
   qualification evidence and a reviewed dated observation update linked to it.
 
-- **AC-13 (BR-472 v1, BR-462 v2, BR-469 v2)** — Given every listed field
+- **AC-13 (BR-472 v2, BR-462 v2, BR-469 v2)** — Given every listed field
   present/absent/null/invalid, empty arrays, unvisited routes, all five
   `identityBinding` states and private canaries,
   When raw response sanitization, checkpoint validation and publication run,
@@ -891,22 +1247,54 @@ is claimed by this draft. Fault injection occurs only on the double.
   summaries refuse. Assert `identityBinding` matches each BR-472 state through
   sanitization, checkpoints and rendering; missing, null, nonstring, unknown or
   canary enum values refuse without disclosure. Presence never qualifies an
-  invalid field. Verified by
-  **Double** `TestBR472_field_presence_schema_and_canaries` in
+  invalid field. Schema v3: a version-2 summary and any summary carrying
+  `shareEnabled` refuse; the five share flags follow POST and GET link object
+  responses and stay false for 404 or `null-data`; a canary link URL never
+  appears in any public output; `shareAbsence` takes each of its nine values
+  for the matching AC-05 cases (`not-run` when the read is not dispatched);
+  `shareCleanupAbsence` takes each of its four values for the matching AC-07
+  cases, and is `not-proven` (never `not-run`) when a share create was
+  dispatched and the run stopped before share cleanup ran (token loss); for both enums, missing, unknown or nonstring values refuse. Verified by
+  **Double** `TestBR472_v2_field_presence_schema_and_canaries` in
   `tests/real-acceptance/evidence.test.ts` and
   `TestBR462_v2_secret_lifetime_and_evidence_canaries`; **Real** schema-validated
   field-presence summary from the bounded run.
-- **AC-14 (BR-473 v1, BR-464 v2)** — Given observed and candidate GET/POST/DELETE routes
+- **AC-14 (BR-473 v1, BR-464 v3)** — Given observed and candidate GET/POST/DELETE routes
   and API/storage hops, When the real provider adapter is driven against the
   network double, Then captured requests match product headers, DELETE body is
   absent with no Content-Type, and storage has no bearer/Cookie. Every mutation
   matches BR-464's closed alias/method/template and exact verified target ID;
   off-table combinations and anchor/prior-run purge or version-delete send zero
-  requests. Verified by
+  requests. The share POST carries `application/json` and the fixed five-key
+  body; the `timestamp` request carries `application/octet-stream` and a
+  target whose query is exactly `directory_id`, `file_name`, `total_size`,
+  `conflict=version`, `last_modified_at` in that order, built by the
+  probe-only builder; the product `mutationRoutes.upload` output for the same
+  inputs is unchanged (its existing F-018 BR-190 v3 tests stay green and
+  unmodified). Verified by
   **Double** `TestBR473_product_headers_and_bodyless_delete` in
   `tests/real-acceptance/qualification.test.ts` and
-  `TestBR464_v2_A_only_route_qualification`; **Real** uses that adapter,
+  `TestBR464_v3_A_only_route_qualification`; **Real** uses that adapter,
   with no raw headers or traffic published.
+- **AC-15 (BR-474 v1, BR-472 v2, BR-462 v2)** — Given doubles where each
+  mutation alias fails with each of HTTP 400, 401, 403, 404, 405, 409, 413,
+  415, 422, 429, 500, 503, 302, 418, a 2xx with a non-success body, a timeout
+  and a network error, plus a 2xx and a 204 with an empty body on each
+  bodyless DELETE alias (no key), a failed GET link (non-2xx, timeout or
+  error) at each of the pre-create, read-back, cleanup leading and removal
+  reads (no key from the GET itself), repeated failures of one alias, refused
+  pre-dispatch mutations, a run with no failed mutation, and canaries in
+  status lines, bodies, headers and provider error codes, When the probe,
+  sanitizer, checkpoint validation and publisher run, Then
+  `mutationFailureStatus` holds exactly one key per failed alias, valued with
+  the class of its first failed attempt (`5xx` for 500/503, `other` for
+  302/418/non-success 2xx, `none` for timeout/network error), no key for
+  refused or successful aliases, an empty object for a clean run, and no
+  canary in any public output; unknown keys, unknown or non-string values
+  (including a numeric `400`) and a missing object refuse validation. Verified by
+  **Double** `TestBR474_mutation_failure_status_class` in
+  `tests/real-acceptance/evidence.test.ts`; **Real** the schema-validated
+  status classes of the bounded run.
 
 ## Decisions
 
@@ -998,6 +1386,190 @@ is claimed by this draft. Fault injection occurs only on the double.
   and B always `pending setup`; older schema cannot attest v2. Historical
   stress-test entries
   below are preserved as v1 decisions, not exceptions to this v2 contract.
+
+- **D11 — The official client's public share link (v3).** Chosen, by
+  `87-decision-5-owner` (2026-12-03): the body the official client sends on
+  create, `{"right":"public","can_download":true,"can_edit":false,"can_see_stats":null}`,
+  with `valid_until` omitted, on this run's disposable child (synthetic
+  content) only, qualified on the documented `ShareLink` fields `file_id`
+  (equal to the child) and `right` (equal to `public`), and removed in the
+  same run by DELETE, proven absent in a recognized absence form. The client
+  emits `valid_until: null` only off the kSuite free tier and omits it on
+  that tier; the drive tier is unknown to the probe, so it sends the
+  client's free-tier form, with no expiry, rather than a null the client
+  never sends to a free-tier drive. Residual risk, accepted by the owner: if share
+  cleanup fails or the runner is lost, an anonymously reachable public link
+  to the child's synthetic content stays active until BR-471 owner recovery
+  removes it. Mitigations: the content is synthetic, the child is disposable,
+  share cleanup always runs after a dispatched create and deletes on the
+  child's own link route unless absence is proven or an object with a valid,
+  normalized `file_id` that differs is shown (BR-466 v3), and the link URL is never logged, recorded or rendered
+  (BR-472 v2 publishes presence flags only). Rejected, by
+  `87-decision-5-owner`: `right: "inherit"` (the v3 draft's restricted
+  body), because the client never sends it on create (it exists only as an
+  enum mapping; restricted access is a DELETE of the link), so a probable
+  second `not qualified` would follow; dropping share from the A-only scope,
+  because the owner keeps the share probe. Also rejected: `right: "password"`,
+  because it requires generating and holding a secret; a finite
+  `valid_until`, because its semantics are unmeasured (API observations
+  "Not measured"), it adds a clock dependency and the client does not send
+  one on create; `valid_until: null`, because the client omits it on the
+  free tier and the tier is unknown; the v2 `{enabled: true}` body and
+  `enabled` predicate, because the public client source has no such field and
+  the real run's create failed. Rejected: PUT on the link route, because an
+  update probe needs an existing link and adds surface without a v3 need.
+  The absence form on GET is unmeasured: v3 admits only 404 and `null-data`,
+  measures which one occurs before any create (or the class of any other
+  outcome) and never infers absence from another form.
+- **D12 — Timestamp through a confined versioned upload (v3).** Chosen: the
+  documented client mechanism, `last_modified_at` as a query member of the
+  versioned upload, through the confined `upload` validation and a probe-only
+  route builder; qualified by exact read-back on the child and failing closed
+  to `not qualified` when the provider ignores it. Rejected: keeping
+  `POST /2/drive/{d}/files/{f}`, because the public client source has no
+  route that sets an existing file's modification time and the real run's
+  call failed; adding the member to the product route in
+  `src/kdrive/routes.ts`, because it would change F-018's shipped upload
+  contract for a probe-only need; sending `created_at`, because nothing in v3
+  needs it. Anchor bootstrap: create first with the observed `create` (no
+  `last_modified_at`) and fixed placeholder bytes distinct from the canonical
+  bytes, then one `timestamp` upload of the canonical bytes, so the anchor
+  uses the different-content predicate qualified on the child and used by
+  restoration, at no extra call. Rejected: creating with the canonical bytes
+  and timestamp-uploading the same bytes, because whether an
+  identical-content versioned upload applies `last_modified_at` is
+  unmeasured and on the anchor any mismatch is a contradiction that would
+  wedge the first bootstrap until owner recovery; adding a same-content
+  timestamp upload on the child to qualify that predicate, because it costs
+  8 probe attempts for no v3 need.
+  Rejected: setting the time at creation, because whether `create`
+  (`conflict=error`) honours the member is a separate unmeasured predicate
+  that the child qualification does not test, and adding a member to the
+  create alias would change the route that binds identity (BR-465 v2). The
+  extra bootstrap version stays in anchor history, outside canonical state.
+- **D13 — Sanitized status classes (v3).** Chosen: the closed class set of
+  BR-474 for the first failed attempt of each failed mutation alias.
+  Rejected: raw status numbers (an open numeric domain that BR-462 admits
+  only as bounded numbers and that adds nothing over the classes needed to
+  diagnose 4xx contract errors), any body, header, message or provider error
+  code (free-form and possibly identifying), and recording read failures in
+  the same object (out of the v3 scope; the share absence read is measured by
+  `shareAbsence`).
+- **D14 — Version migration (v3).** BR-464 v2 → v3, BR-466 v2 → v3,
+  BR-471 v2 → v3 and BR-472 v1 → v2 keep their purposes; BR-474 is new, using
+  the next free ID (recheck on main before freeze and PR). All other rules
+  keep their v2 text and version. Summary schema v3 supersedes v2; v2
+  evidence stays valid as v2 evidence but cannot attest v3.
+
+  The caps of BR-467 v2 are unchanged, and the probe and cleanup allocations
+  are counted separately: unused cleanup reserve never offsets a probe call.
+  Worst-case attempts per allocation follow from the spec's own bounds:
+  every mutation re-reads the chain (marker, `Private`, prefix) and its exact
+  target (BR-466); a listing has at most 8 pages (BR-465); at most 7 retained
+  trash entries precede the child and 8 follow it, each confirmed at its
+  exact reference (BR-466); a download is the API GET plus one storage hop
+  (BR-467, charged separately); every other alias is one attempt, redirects
+  being refused. The costliest path has the marker under `Private`, prefix
+  and anchor bootstrapped in the run, the anchor probed and restored, a share
+  create dispatched and a link removed, the filtered positive control
+  answering 4xx, and the purge qualified. The figures below are derived from
+  these rules and from the v2 call sequence in
+  `scripts/real-acceptance/probe-discovery.ts` and `probe-protocol.ts`; they
+  are not measurements.
+
+  | Allocation — step (attempts, hops included) | v2 | v3 |
+  | --- | ---: | ---: |
+  | Probe — init | 1 | 1 |
+  | Probe — marker discovery (root and `Private` listings 8 + 8, `Private` and marker reads) | 18 | 18 |
+  | Probe — prefix (marker listing 8; create: chain 2, POST, item read; prefix listing 8) | 20 | 20 |
+  | Probe — capacity (filtered and unfiltered `trash-read`, each 1 + 7 exact reads) | 16 | 16 |
+  | Probe — child create (chain 3, POST, item read, download 2) | 7 | 7 |
+  | Probe — child timestamp (chain 3, target read, POST, item read; v3 adds download 2) | 6 | 8 |
+  | Probe — anchor bootstrap (create 7; timestamp 6 or 8; v2 separate anchor read 3) | 16 | 15 |
+  | Probe — anchor probe upload (chain 3, target read, POST, download 2) | 7 | 7 |
+  | Probe — child version upload (7) and versions GET (1) | 8 | 8 |
+  | Probe — share pre-create GET | 0 | 1 |
+  | Probe — share create (chain 3, target read, POST, read-back GET) | 6 | 6 |
+  | Probe — version-delete (chain 3, target read, DELETE, versions GET) | 6 | 6 |
+  | **Probe total (cap 128)** | **111** | **113** |
+  | Cleanup — share (GET; `share-delete`: chain 3, target read, DELETE, removal GET) | 7 | 7 |
+  | Cleanup — item-to-trash (chain 3, target read, DELETE, trash exact read) | 6 | 6 |
+  | Cleanup — positive control (filtered 4xx, unfiltered, 8 exact reads) | 10 | 10 |
+  | Cleanup — purge (chain 3, trash exact read, DELETE, trash read) | 6 | 6 |
+  | Cleanup — anchor restore (content check download 2; v2 upload 7 + setter 6 + anchor read 3; v3 one timestamp upload 8) | 18 | 10 |
+  | Cleanup — final prefix listing (restored anchor not re-read) | 8 | 8 |
+  | **Cleanup total (cap 48)** | **55** | **47** |
+  | **Whole operator (cap 176)** | **166** | **160** |
+
+  The finalizer-reconciliation path (a lost create reconciled in the
+  finalizer: listing 8, item read, download 2) replaces the share cleanup and
+  the anchor restore and stays at or below 44 cleanup attempts in both
+  versions; probe-phase failure paths stop earlier than the totals above.
+  Time: probe `113 × 6,200 + 60,000 = 760,600 ms` (cap 900,000); cleanup
+  `47 × 6,200 + 60,000 = 351,400 ms` with the post-429 quiet period (cap
+  600,000); whole `160 × 6,200 + 120,000 = 1,112,000 ms` (cap 1,500,000).
+
+  **Per-action reservations (v3).** Each action reserves the figures below
+  under BR-467 v2 before its first request; a refusal sends nothing for that
+  action. They replace v2's fixed blocks 112 (prefix bootstrap), 64 (child
+  phase), 24 (create) and 12 (other mutations). Every figure is a sum of
+  rows of the table above. A probe-phase reservation checks its probe
+  figure against the probe cap and the cleanup figure against the cleanup
+  cap and the whole time budget; a cleanup-phase reservation checks its
+  figure against the cleanup cap and cleanup time.
+
+  | Action (reserved before) | Probe | Cleanup | Derivation from the table |
+  | --- | ---: | ---: | --- |
+  | Single attempt, as a per-attempt guard (its dispatch) | 1 (download 2) | 47 | the attempt; the cleanup total |
+  | Read-only listing or exact-read set (its first page or read) | 8 per listing, 1 per other read, 2 per download | 47 | marker discovery, marker listing, capacity, prefix listing rows |
+  | Prefix bootstrap (the `directory` chain reads; probe count ≤ 27) | 86 | 47 | 113 − 27 (init 1, marker discovery 18, marker listing 8): prefix remainder 12 (create 4, prefix listing 8), capacity 16, child phase 58 |
+  | Child phase (the child create; probe count ≤ 55 after a bootstrap, ≤ 51 otherwise) | 58 | 47 | 113 − 55: child create 7, child timestamp 8, anchor bootstrap 15, anchor probe upload 7, child version upload and versions GET 8, share 7, version-delete 6 |
+  | `directory` mutation (its chain reads) | 13 | 47 | chain 2, POST, item read; reconciliation listing 8 and item read |
+  | `create` mutation, child or anchor (its chain reads) | 18 | 47 | chain 3, POST, item read, download 2; reconciliation listing 8, item read, download 2 |
+  | `timestamp` mutation, child or anchor bootstrap (its chain reads) | 8 | 47 | chain 3, target read, POST, item read, download 2 |
+  | `upload` mutation, anchor probe or child version (its chain reads) | 7 | 47 | chain 3, target read, POST, download 2 |
+  | Share action (the pre-create GET) | 7 | 7 | pre-create GET 1, share create 6; share cleanup 7 |
+  | `share` mutation (its chain reads) | 6 | 47 | chain 3, target read, POST, read-back GET |
+  | `version-delete` mutation (its chain reads) | 6 | 47 | chain 3, target read, DELETE, versions GET |
+  | Finalizer reconciliation of a lost create (its listing) | — | 11 | listing 8, item read, download 2 |
+  | Share cleanup (its leading GET) | — | 7 | GET 1, `share-delete` 6 |
+  | `share-delete` mutation (its chain reads) | — | 6 | chain 3, target read, DELETE, removal GET |
+  | Item-to-trash, `trash` mutation (its chain reads) | — | 6 | chain 3, target read, DELETE, trash exact read |
+  | Positive control (its filtered read) | — | 10 | filtered 1, unfiltered 1, exact reads 8 |
+  | `trash-purge` mutation (its chain reads) | — | 6 | chain 3, trash exact read, DELETE, trash read |
+  | Anchor restore (its content-check download) | — | 10 | download 2, `timestamp` 8 |
+  | Final prefix listing (its first page) | — | 8 | listing 8 |
+
+  Consistency: in the probe phase no cleanup attempt has been spent, so the
+  cleanup figure 47 checked at every probe attempt also covers the share
+  action's 7. After a bootstrap reserved at count ≤ 27 (27 + 86 = 113), the
+  child phase is reserved at count ≤ 55 (55 + 58 = 113), so it always fits;
+  without a bootstrap it is reserved at count ≤ 51 (109). Inside the child
+  phase the mutation rows sum to 58; a create's 11 reconciliation attempts
+  are spent only when that create fails, after which no later probe step
+  runs, so the highest probe count after a reconciliation is 70 + 7 + 11 =
+  88. The share action is reserved at count ≤ 100 (107) and version-delete
+  at ≤ 107 (113). In cleanup the actions run in the order above and their
+  figures sum to 47 on the costliest path, the last one (final listing 8)
+  being reserved at count ≤ 39; the finalizer-reconciliation path replaces
+  share cleanup and anchor restore and stays at or below 44. Every reachable
+  request therefore belongs to an action whose whole worst case was
+  reserved before its first request.
+
+  Finding: v2's worst-case cleanup demand (55) exceeded the cap; the operator
+  would have refused fail-closed (`unresolved`), never sent more than 48. The
+  v2 claim of a fit was not backed by this derivation, and the v2
+  implementation's fixed block reservations are not it. V3 fits with no cap change, because the
+  restoration becomes one timestamp upload whose own read-back is the anchor
+  verification (BR-466 v3), at the cost of a one-attempt cleanup margin. Any
+  later cleanup call needs a new decision on the caps or on the cleanup
+  path; none is raised here. The decision-pass fixes (placeholder anchor
+  bytes, unconditional share delete after an unresolved leading read) add no
+  attempt: the anchor create keeps its 7 attempts with other bytes, and the
+  share cleanup keeps its GET plus `share-delete` 6 within the reserved 7.
+  The share action reserves its 7 probe and 7
+  cleanup attempts before the pre-create GET (BR-464 v3), and AC-08 asserts
+  the concrete v3 maxima and the per-action reservation boundaries.
 
 ## Open questions
 
@@ -1097,3 +1669,30 @@ is claimed by this draft. Fault injection occurs only on the double.
 - 87-spec-review-14-opus N1 (minor) — retained — BR-466 cross-checks a zero-selection filtered pre-create inspection once with the unfiltered route (capacity bound applies to it), and a child found only by the unfiltered control reports the filter `not qualified` and the run unsuccessful; AC-07 adds the always-empty-filter nine-run case.
 - 87-spec-review-15-opus N2 (minor) — retained — BR-464, BR-465, AC-07 and D7 name the pre-create cross-check beside the unfiltered fallback as read-only inspection allowed before binding. The reviewer's residual risk (a filter returning only some retained children) is removed: the unfiltered cross-check runs once before every disposable-child create, whatever the filtered selection.
 - 87-spec-review-16-opus (3 minor) — retained — Removed the duplicate clause; the 4xx fallback response serves as the cross-check with no second call; capacity uses the unfiltered selection and a filtered entry absent from it is `not qualified`; AC-07 adds the partial-filter double.
+
+### v3
+
+- 87-spec-review-17-opus F1 (major) — retained — D14 now carries a per-allocation worst-case table (probe and cleanup counted separately, chain and target reads, 8-page listings, 8 trash exact reads and storage hops included), derived from the spec's bounds and the v2 call sequence: probe 111 → 113 (cap 128), cleanup 55 → 47 (cap 48), whole 166 → 160 (cap 176). The derivation shows v2's cleanup worst case exceeded its cap; v3 fits without raising any cap because restoration is one timestamp upload whose own read-back is the anchor verification (BR-466 v3, no extra anchor read, margin one cleanup attempt). BR-464 v3 reserves the whole share action (7 probe + 7 cleanup attempts) before the pre-create GET; AC-05 and AC-08 assert the refusal and the concrete v3 maxima.
+- 87-spec-review-17-opus F2 (minor) — retained — BR-474 v1 excludes a 2xx (including 204) with an empty body on the bodyless DELETE aliases from failed attempts, leaving the outcome to the read-back; BR-466 v3 defines a failed share delete as a non-2xx, timed-out or errored attempt; AC-07 and AC-15 cover the empty-body cases.
+- 87-spec-review-17-opus F3 (minor) — retained — BR-464 v3 and BR-466 v3 accept either recognized absence form (`http-404` or `null-data`) as removal proof and for the leading cleanup read; the form that proved absence is reported in the new closed BR-472 v2 enum `shareCleanupAbsence` (`not-run | http-404 | null-data | not-proven`), so a mismatch with `shareAbsence` is a measured observation, not `unresolved`; AC-07 and AC-13 cover it.
+- 87-spec-review-17-opus F4 (minor) — retained — BR-466 v3 now says cleanup removes shares per the v3 share cleanup, qualified versions and scoped trash, removing the contradiction with the dispatched-create trigger.
+- 87-spec-review-17-opus F5 (minor) — retained — D11 states the `inherit` access scope as a client-source assumption, unmeasured, and records the residual risk with its mitigations (read-back `right` check, always-run share cleanup) and their limit (label, not effective access).
+- 87-spec-review-17-opus F6 (minor) — retained — The v3 revision context states that "setter" in retained v2 text means BR-464 v3's timestamp mechanism and its child qualification, never the removed route.
+- 87-spec-review-18-opus F1 (major) — retained — BR-464 v3 and D14 now state per-action reservations derived from the D14 table (prefix bootstrap 86 probe = 113 − 27, child phase 58 = 113 − 55, share 7 probe + 7 cleanup, each mutation its row count, each create including its reconciliation: `directory` 13, `create` 18; cleanup actions 11/7/6/6/10/6/10/8; per-attempt guard 1 or 2 with cleanup 47), replacing v2's blocks 112/64/24/12, with a consistency paragraph showing every reachable request is covered by an action reserved before its first request; AC-08 adds boundary cases (exactly 7 left runs the full share action; prefix bootstrap at 42/43, child phase at 70/71, each mutation at its figure and one fewer, cleanup `trash` at 6/5).
+- 87-spec-review-18-opus F2 (minor) — retained — D14 now says v2's worst-case cleanup demand (55) exceeded the cap and the operator would have refused fail-closed (`unresolved`), never sending more than 48.
+- 87-spec-review-18-opus F3 (minor) — retained — BR-474 v1 states that on the link template only the `share` POST and the `share-delete` DELETE set keys, and a failed GET link (pre-create, read-back, cleanup leading or removal read) never does despite the implementation's `share` metrics alias; AC-15 covers a failed GET link at each of those reads.
+- 87-decision-5-owner (2026-12-03) — applied — The share create body is the official client's public body `{"right":"public","can_download":true,"can_edit":false,"can_see_stats":null}` with `valid_until` omitted (drive tier unknown; the client omits it on the free tier), on the disposable child, qualified on `file_id` and `right: "public"` and removed in the same run; Context and D11 now describe the client accurately; `inherit` and dropping share are rejected by the owner; the residual risk (a public link to synthetic content until owner recovery) is accepted and recorded in D11 and BR-471 v3; the link URL is never logged, recorded or rendered, presence flags only.
+- 87-spec-decision-6-fable F1 (major) — retained — BR-466 v3, D12 and AC-07: the anchor is created with fixed placeholder bytes `kdrive-mcp-acceptance-anchor-placeholder\n`, distinct from the canonical bytes, then timestamp-uploaded with the canonical bytes, the same different-content predicate as the child qualification and the restoration, with no added call; a placeholder anchor is non-canonical and needs owner recovery. The alternative (a same-content child upload, +8 probe) is rejected in D12.
+- 87-spec-decision-6-fable F2 (major) — retained — Settled by 87-decision-5-owner (line above): Context and D11 corrected from the client source; the body is the client's public create body with `valid_until` omitted and its omission justified.
+- 87-spec-decision-6-fable F3 (minor) — retained — BR-466 v3 and AC-07: after a dispatched create, share cleanup sends the one `share-delete` on the child's confined link route unless the leading GET proves absence or shows a present, different `file_id`; a timed-out or unrecognized leading GET or an object without `file_id` now gets the delete; child trash and purge proceed after an unresolved share cleanup. The path stays GET 1 + `share-delete` 6 within the reserved 7; D14 figures and reservations unchanged.
+- 87-spec-decision-6-fable F4 (minor) — retained — BR-464 v3, BR-472 v2 and AC-05/AC-13: `shareAbsence` replaces `unrecognized` with the closed classes `http-4xx | http-5xx | object-data | other-2xx | other-status | none` (`other-status` added so 1xx/3xx stay closed), nine values in all.
+- 87-spec-decision-6-fable F5 (minor) — retained — BR-464 v3 defines a definite 2xx for `share` and `timestamp` as a 2xx with a parseable `result: success` envelope (BR-474 v1's success test); any other 2xx is a failed create or upload, `not qualified`; AC-05 covers both.
+- 87-spec-review-20-opus F1 (minor) — retained — `object-data` requires a JSON-object `data`, never an array; an array `data` is `other-2xx`.
+- 87-spec-review-20-opus F2 (minor) — retained — BR-471 owner recovery is triggered by `shareCleanupAbsence: not-proven` or cleanup `unresolved` after a dispatched share create; the owner identifies the child by its run-unique qualification name in the prefix or its trash and deletes it permanently (link removal on a trashed item is unmeasured).
+- 87-spec-decision-7-fable F1 (minor) — retained — BR-471 link recovery: the owner permanently deletes every disposable qualification child of the prefix, live or trashed (names are private, BR-462); a run ending without a published summary is also a trigger.
+- 87-spec-decision-7-fable F2 (minor) — retained — `shareCleanupAbsence: not-proven` covers a dispatched create whether or not share cleanup ran; AC-13 covers the token-loss stop.
+- 87-spec-decision-7-fable F3 (minor) — retained — only a valid, normalized `file_id` that differs blocks the cleanup delete or makes a read-back contradiction; an absent, null or invalid `file_id` sends the delete and reads back `not qualified`.
+- 87-spec-decision-7-fable F4 (minor) — retained — the different-content claim is scoped to bootstrap and restoration after an applied probe write; otherwise the exact read-back decides.
+- 87-spec-review-21-opus F1 (minor) — retained — AC-07 and the BR-466 v3 unresolved list use the valid, normalized `file_id` wording; an absent, null or invalid `file_id` gets the delete.
+- 87-spec-review-21-opus F2 (minor) — retained — AC-05 separates a valid differing `file_id` (contradiction) from an absent, null or invalid one (`not qualified`).
+- 87-spec-review-22-opus (minor, optional) — retained — the D11 mitigation sentence uses the valid, normalized `file_id` wording.

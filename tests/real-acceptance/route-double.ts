@@ -21,6 +21,7 @@ interface State {
   purged: boolean;
   anchorWritten: boolean;
   childWritten: boolean;
+  shareCreated: boolean;
 }
 function selected(candidate: Candidate, [route, method, params]: Request) {
   if (route !== candidateRoutes[candidate]) return false;
@@ -71,7 +72,8 @@ function readReply(
   if (route === "versions" && state.deletedVersion) return versionReply([]);
   if (route === "share" && method === "GET") {
     return shareReply(
-      !state.removedShare &&
+      state.shareCreated &&
+        !state.removedShare &&
         !(candidate === "share" && fault === "contradiction"),
     );
   }
@@ -115,6 +117,7 @@ export function routeComposition(candidate: Candidate, fault: Fault) {
     purged: false,
     anchorWritten: false,
     childWritten: false,
+    shareCreated: false,
   };
   const attempted: string[] = [];
   c.provider.request = async (...parameters) => {
@@ -126,8 +129,8 @@ export function routeComposition(candidate: Candidate, fault: Fault) {
         return request(
           route,
           method,
-          params,
-          { last_modified_at: c.setup.modified },
+          { ...params, modified: c.setup.modified },
+          parameters[3],
           parameters[4],
           parameters[5],
         );
@@ -136,6 +139,7 @@ export function routeComposition(candidate: Candidate, fault: Fault) {
     const synthetic = syntheticWrite(state, candidate, fault, route);
     if (synthetic) return synthetic;
     const reply = await request(...parameters);
+    if (route === "share" && method === "POST") state.shareCreated = true;
     if (route === "upload" && params.id === 11)
       state.anchorWritten = parameters[3] !== c.setup.initial;
     if (route === "upload" && params.id === 12) state.childWritten = true;

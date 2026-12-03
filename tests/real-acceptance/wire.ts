@@ -39,6 +39,11 @@ function uploadRoute(request: Seen, params: Params, anchorName: string): Alias {
   params.parent = Number(request.query.get("directory_id"));
   params.name = request.query.get("file_name") ?? "";
   params.id = params.name === anchorName ? 11 : 12;
+  if (request.query.has("last_modified_at")) {
+    params.modified = Number(request.query.get("last_modified_at"));
+    params.conflict = "version";
+    return "timestamp";
+  }
   return request.query.get("conflict") === "error" ? "create" : "upload";
 }
 function decodeRoute(request: Seen, params: Params, anchorName: string): Alias {
@@ -71,7 +76,8 @@ async function requestBody(request: Seen, route: Alias): Promise<unknown> {
     }
   }
   const text = Buffer.concat(chunks).toString("utf8");
-  if (route === "upload" || route === "create") return text;
+  if (route === "upload" || route === "create" || route === "timestamp")
+    return text;
   return text ? (JSON.parse(text) as unknown) : undefined;
 }
 function verifyCredentials(request: Seen) {
@@ -128,7 +134,10 @@ export async function wireComposition(components: {
         "name" in body
       )
         params.name = String(body.name);
-      if ((route === "upload" || route === "create") && components.items) {
+      if (
+        (route === "upload" || route === "create" || route === "timestamp") &&
+        components.items
+      ) {
         const existing = [...components.items.values()].find(
           (item) =>
             item.parent_id === params.parent &&

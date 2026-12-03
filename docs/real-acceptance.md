@@ -161,7 +161,7 @@ loss. Known-target teardown stays bounded; deliberate denial assertions are exem
 ## Public evidence and interpretation
 
 Only `real-acceptance-summary-<run_id>-<run_attempt>-<SHA>/summary.json` is uploaded
-for 30 days. Schema version 2 is bounded to 64 KiB with only fixed enums, numbers,
+for 30 days. Schema version 3 is bounded to 64 KiB with only fixed enums, numbers,
 SHA/run/attempt/date and exactly the BR-472 boolean presence fields. Its mandatory
 `identityBinding` is `init-match`, `first-create-bound`, `contradiction`,
 `unresolved` or `not-attempted`. Presence means a raw property exists, including
@@ -193,3 +193,63 @@ The sole successful dependency skip is anchor `not run` with timestamp
 Valid partial evidence remains publishable without changing runtime failure.
 Curate reusable measured facts into a reviewed observation update linked to
 #87 evidence; never add per-run files or claim full acceptance/activation.
+
+## F-057 v3 qualification (pending acceptance)
+
+V3 retains token-only discovery, confinement and the 128/48/176 attempt caps.
+The D14 worst case is 113 probe attempts, 47 cleanup attempts and 160 total;
+per-action reservations replace the v2 blocks. No v3 real-provider result or
+full acceptance is claimed; B remains `pending setup`.
+
+The share pre-create GET admits only HTTP 404 or a successful envelope with
+`data: null`. The public create body is exactly
+`{"right":"public","can_download":true,"can_edit":false,"can_see_stats":null}`.
+The official client omits `valid_until` on the free tier; the probe omits it
+because the tier is unknown. This can create a public link to disposable
+synthetic content. The owner accepted this residual risk for qualification.
+Only matching `file_id` and `right: "public"` qualify it; effective access is
+unmeasured. The URL is never logged, recorded or rendered. Cleanup runs after
+any dispatched share create, including failed or uncertain responses. It reads
+the link, then sends one confined bodyless delete unless absence is proven or
+a valid normalized `file_id` identifies a different item, and proves removal
+by HTTP 404 or `data: null`. Child disposal proceeds even if link removal is
+unresolved; trashing a child is not proof that its public link was removed.
+
+Timestamp qualification uses `conflict=version` direct upload with
+`last_modified_at=1700000001` and different fixed child bytes
+`qualification-timestamp`. The probe-only builder appends that parameter to
+the validated product route; the product upload behavior is unchanged.
+Exact item/content read-back must preserve ID, parent, name, live file type and
+the requested timestamp. An ignored child timestamp is `not qualified`, with
+anchor `not run`. After child qualification, anchor creation first writes
+`kdrive-mcp-acceptance-anchor-placeholder\n` (UTF-8, final newline), then a
+single timestamp upload writes canonical `kdrive-mcp-acceptance-anchor-v2\n`
+and `1700000000`. Probe restoration is that same single canonical upload and
+its own exact read-back. A placeholder anchor is non-canonical and requires
+owner recovery; CI never repairs an interrupted bootstrap on a later run.
+
+Only summary schema 3 is accepted at runtime, checkpoints and publication;
+schema 2 is refused. `shareUrl`, `shareFileId`, `shareRight`, `shareValidUntil`
+and `shareAccessBlocked` are presence booleans, replacing `shareEnabled`.
+`shareAbsence` is `not-run | http-404 | null-data | http-4xx | http-5xx |
+object-data | other-2xx | other-status | none`. `shareCleanupAbsence` is
+`not-run | http-404 | null-data | not-proven`. `mutationFailureStatus` records
+only the first failed dispatched attempt per mutation alias, as
+`400 | 401 | 403 | 404 | 405 | 409 | 413 | 415 | 422 | 429 | 5xx | other | none`.
+GET link failures never set mutation keys; empty-body successful DELETEs do
+not set them either. Read-back failures remain result/cleanup evidence.
+
+### Owner recovery for a residual public link
+
+If a run reports `shareCleanupAbsence: not-proven`, cleanup `unresolved`, or
+publishes no summary, stop dispatching qualification. In the web UI, signed in
+as account A, first verify the dedicated token's sole-drive access and the exact
+owner-created marker boundary. Under that verified marker's dedicated prefix,
+permanently delete every disposable qualification child, whether live or trashed.
+This includes every run-unique `qualification-` child in the prefix and its
+scoped trash, even if the run reported successful child trash/purge. Deleting
+only the link or only a live child is insufficient for this recovery procedure.
+Never broadly purge the drive, adopt another owner's objects, or delete the
+marker. Keep evidence private and sanitized. Restore a non-canonical anchor
+only through the existing owner recovery procedure, preserving the marker;
+repeat contradictions require the next F-057 version before another dispatch.

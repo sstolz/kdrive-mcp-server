@@ -28,6 +28,9 @@ User-facing changes follow Keep a Changelog and Semantic Versioning.
 
 ### Changed
 
+- Pending acceptance: public-share qualification and cleanup, confined timestamp
+  version uploads, schema-v3 status evidence and D14 reservations (#87, F-057 v3).
+
 - #87 / F-057 v2 (accepted 2026-12-03 on main `093bcb2`; [#87 acceptance](https://github.com/sstolz/kdrive-mcp-server/issues/87#issuecomment-7376306129)): token-only protected qualification with
   owner-created marker discovery, first-create identity binding, bounded retained
   trash inspection, schema-v2 presence evidence and product request headers.

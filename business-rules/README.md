@@ -129,7 +129,7 @@ invented obsolete implementations. See the migration evidence (private archive)
 and each record's Verification for preserved historical limits.
 
 All 471 allocated IDs have records, including the pending F-050 rules.
-Withdrawn BR-376/BR-377 remain excluded and never reused. Next free BR-474.
+Withdrawn BR-376/BR-377 remain excluded and never reused. Next free BR-475.
 
 ## Maintaining this index
 
@@ -1282,20 +1282,25 @@ This is phase-1 evidence only: share and timestamp were not qualified, anchor
 was not run, B remains pending setup, and #87 and #75 stay open. No ADR is
 allocated.
 
-| ID                  | Version | Rule                                                                    | Source                                                 | Status      |
-| ------------------- | ------- | ----------------------------------------------------------------------- | ------------------------------------------------------ | ----------- |
-| [BR-460](BR-460.md) | v1      | Protected credential admission and environment matrix.                  | [F-057 v2](../features/F-057-real-acceptance-in-ci.md) | Active (v1) |
-| [BR-461](BR-461.md) | v2      | Token-only A setup; B always pending setup.                             | [F-057 v2](../features/F-057-real-acceptance-in-ci.md) | Active (v2) |
-| [BR-462](BR-462.md) | v2      | Public evidence allowlist with boolean field presence.                  | [F-057 v2](../features/F-057-real-acceptance-in-ci.md) | Active (v2) |
-| [BR-463](BR-463.md) | v1      | Dispatch-only real-acceptance workflow.                                 | [F-057 v2](../features/F-057-real-acceptance-in-ci.md) | Active (v1) |
-| [BR-464](BR-464.md) | v2      | Closed mutation aliases and token-only discovery.                       | [F-057 v2](../features/F-057-real-acceptance-in-ci.md) | Active (v2) |
-| [BR-465](BR-465.md) | v2      | Sole-drive snapshot, marker discovery and first-create binding.         | [F-057 v2](../features/F-057-real-acceptance-in-ci.md) | Active (v2) |
-| [BR-466](BR-466.md) | v2      | Writes confined to the marker prefix; bootstrap, capacity and teardown. | [F-057 v2](../features/F-057-real-acceptance-in-ci.md) | Active (v2) |
-| [BR-467](BR-467.md) | v2      | Serial direct-call operator caps; every 429 unsuccessful.               | [F-057 v2](../features/F-057-real-acceptance-in-ci.md) | Active (v2) |
-| [BR-468](BR-468.md) | v1      | Per-route direct-attempt latency metrics.                               | [F-057 v2](../features/F-057-real-acceptance-in-ci.md) | Active (v1) |
-| [BR-469](BR-469.md) | v2      | Sanitized summaries migrated to schema v2.                              | [F-057 v2](../features/F-057-real-acceptance-in-ci.md) | Active (v2) |
-| [BR-470](BR-470.md) | v2      | Whole-procedure secret-free rehearsal.                                  | [F-057 v2](../features/F-057-real-acceptance-in-ci.md) | Active (v2) |
-| [BR-471](BR-471.md) | v2      | Records, setup documentation and result status.                         | [F-057 v2](../features/F-057-real-acceptance-in-ci.md) | Active (v2) |
-| [BR-472](BR-472.md) | v1      | Summary schema v2 with identity binding and field presence.             | [F-057 v2](../features/F-057-real-acceptance-in-ci.md) | Active (v1) |
-| [BR-473](BR-473.md) | v1      | Product request headers for direct calls.                               | [F-057 v2](../features/F-057-real-acceptance-in-ci.md) | Active (v1) |
-| [BR-015](BR-015.md) | v9      | Token-only acceptance-secret policy in normal CI.                       | [F-057 v2](../features/F-057-real-acceptance-in-ci.md) | Active (v9) |
+| ID                  | Version | Rule                                                                    | Source                                                 | Status             |
+| ------------------- | ------- | ----------------------------------------------------------------------- | ------------------------------------------------------ | ------------------ |
+| [BR-460](BR-460.md) | v1      | Protected credential admission and environment matrix.                  | [F-057 v2](../features/F-057-real-acceptance-in-ci.md) | Active (v1)        |
+| [BR-461](BR-461.md) | v2      | Token-only A setup; B always pending setup.                             | [F-057 v2](../features/F-057-real-acceptance-in-ci.md) | Active (v2)        |
+| [BR-462](BR-462.md) | v2      | Public evidence allowlist with boolean field presence.                  | [F-057 v2](../features/F-057-real-acceptance-in-ci.md) | Active (v2)        |
+| [BR-463](BR-463.md) | v1      | Dispatch-only real-acceptance workflow.                                 | [F-057 v2](../features/F-057-real-acceptance-in-ci.md) | Active (v1)        |
+| [BR-464](BR-464.md) | v3      | Closed mutation aliases and token-only discovery.                       | [F-057 v3](../features/F-057-real-acceptance-in-ci.md) | Pending acceptance |
+| [BR-465](BR-465.md) | v2      | Sole-drive snapshot, marker discovery and first-create binding.         | [F-057 v2](../features/F-057-real-acceptance-in-ci.md) | Active (v2)        |
+| [BR-466](BR-466.md) | v3      | Writes confined to the marker prefix; bootstrap, capacity and teardown. | [F-057 v3](../features/F-057-real-acceptance-in-ci.md) | Pending acceptance |
+| [BR-467](BR-467.md) | v2      | Serial direct-call operator caps; every 429 unsuccessful.               | [F-057 v2](../features/F-057-real-acceptance-in-ci.md) | Active (v2)        |
+| [BR-468](BR-468.md) | v1      | Per-route direct-attempt latency metrics.                               | [F-057 v2](../features/F-057-real-acceptance-in-ci.md) | Active (v1)        |
+| [BR-469](BR-469.md) | v2      | Sanitized summaries migrated to schema v2.                              | [F-057 v2](../features/F-057-real-acceptance-in-ci.md) | Active (v2)        |
+| [BR-470](BR-470.md) | v2      | Whole-procedure secret-free rehearsal.                                  | [F-057 v2](../features/F-057-real-acceptance-in-ci.md) | Active (v2)        |
+| [BR-471](BR-471.md) | v3      | Records, setup documentation and result status.                         | [F-057 v3](../features/F-057-real-acceptance-in-ci.md) | Pending acceptance |
+| [BR-472](BR-472.md) | v2      | Summary schema v3 with share presence, absence and status classes.      | [F-057 v3](../features/F-057-real-acceptance-in-ci.md) | Pending acceptance |
+| [BR-473](BR-473.md) | v1      | Product request headers for direct calls.                               | [F-057 v2](../features/F-057-real-acceptance-in-ci.md) | Active (v1)        |
+| [BR-474](BR-474.md) | v1      | Closed mutation failure status classes.                                 | [F-057 v3](../features/F-057-real-acceptance-in-ci.md) | Pending acceptance |
+| [BR-015](BR-015.md) | v9      | Token-only acceptance-secret policy in normal CI.                       | [F-057 v2](../features/F-057-real-acceptance-in-ci.md) | Active (v9)        |
+
+F-057 v3 (#87), pending acceptance: [BR-464 v3](BR-464.md),
+[BR-466 v3](BR-466.md), [BR-471 v3](BR-471.md), [BR-472 v2](BR-472.md)
+and [BR-474 v1](BR-474.md). Other F-057 rules retain their accepted versions.

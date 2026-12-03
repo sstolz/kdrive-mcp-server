@@ -1,5 +1,15 @@
 # Capability map
 
+## Provisional — Share and timestamp qualification v3
+
+[F-057 v3](features/F-057-real-acceptance-in-ci.md) (#87),
+[BR-464 v3](business-rules/BR-464.md), [BR-466 v3](business-rules/BR-466.md),
+[BR-471 v3](business-rules/BR-471.md), [BR-472 v2](business-rules/BR-472.md)
+and [BR-474 v1](business-rules/BR-474.md) are pending acceptance.
+The implementation probes a disposable public link with removal proof and a
+confined timestamp version upload, and emits schema-v3 sanitized status classes.
+No v3 provider qualification or acceptance is claimed. B remains pending setup.
+
 ## Accepted — Protected token-only phase-1 provider qualification
 
 [F-057 v2](features/F-057-real-acceptance-in-ci.md), [BR-015 v9](business-rules/BR-015.md),

@@ -352,7 +352,10 @@ it.each(outcomes)(
       failure: outcome.failure,
       localState: outcome.localState,
     });
-    expect(summary.version).toBe(2);
+    expect(summary.version).toBe(3);
+    expect(summary).toHaveProperty("shareAbsence");
+    expect(summary).toHaveProperty("shareCleanupAbsence");
+    expect(summary).toHaveProperty("mutationFailureStatus");
     expect(summary).toHaveProperty("fieldPresence");
     expect(summary).toHaveProperty("identityBinding");
     expect(summary.results).toMatchObject(expectedResults[outcome.scenario]!);

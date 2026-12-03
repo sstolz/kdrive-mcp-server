@@ -17,7 +17,7 @@ export interface Provenance {
   date: string;
 }
 export interface Summary extends ProbeResult, Provenance {
-  version: 2;
+  version: 3;
   fieldPresence: FieldPresence;
   identityBinding: IdentityBinding;
   mode: "qualification";
@@ -43,6 +43,9 @@ export async function runQualification(
 ): Promise<Summary> {
   let policy: Summary["policy"] = "refused";
   let result: ProbeResult = {
+    shareAbsence: "not-run",
+    shareCleanupAbsence: "not-run",
+    mutationFailureStatus: {},
     success: false,
     results: {},
     cleanup: "not needed",
@@ -59,17 +62,23 @@ export async function runQualification(
     );
     const setup = await dependencies.load();
     result = {
+      shareAbsence: "not-run",
+      shareCleanupAbsence: "not-run",
+      mutationFailureStatus: {},
       success: false,
       results: { B: "pending setup" },
       cleanup: "unresolved",
       failure: "probe failed",
     };
     await dependencies.checkpoint?.({
-      version: 2,
+      version: 3,
       fieldPresence: new Presence().snapshot(),
       identityBinding: "not-attempted",
       mode: "qualification",
       ...dependencies.context,
+      shareAbsence: "not-run",
+      shareCleanupAbsence: "not-run",
+      mutationFailureStatus: {},
       success: false,
       results: { B: "pending setup" },
       cleanup: "unresolved",
@@ -97,7 +106,7 @@ export async function runQualification(
     }
   }
   return {
-    version: 2,
+    version: 3,
     fieldPresence: new Presence().snapshot(),
     identityBinding: "not-attempted",
     mode: "qualification",

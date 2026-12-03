@@ -70,7 +70,7 @@ import {
   render,
   validateSummary,
 } from "../../scripts/real-acceptance/evidence.ts";
-import { v2Composition } from "./v2-double.ts";
+import { v2Composition, jsonReply } from "./v2-double.ts";
 
 const presenceFields = [
   "initDrives",
@@ -91,16 +91,23 @@ const presenceFields = [
   "itemStatus",
   "itemCreatedBy",
   "itemLastModifiedAt",
-  "shareEnabled",
+  "shareUrl",
+  "shareFileId",
+  "shareRight",
+  "shareValidUntil",
+  "shareAccessBlocked",
   "versionId",
   "trashStatus",
   "trashParentId",
   "trashCreatedBy",
   "scopedTrashHasMore",
 ] as const;
-export function v2Summary() {
+export function v3Summary() {
   return {
-    version: 2,
+    version: 3,
+    shareAbsence: "not-run",
+    shareCleanupAbsence: "not-run",
+    mutationFailureStatus: {},
     mode: "qualification",
     sha: "a".repeat(40),
     run: "123",
@@ -175,7 +182,7 @@ const rawPresenceCases = [
       "itemLastModifiedAt",
     ],
   },
-  { route: "share", raw: { data: { enabled: null } }, keys: ["shareEnabled"] },
+  { route: "share", raw: { data: { url: null } }, keys: ["shareUrl"] },
   { route: "versions", raw: { data: [{ id: null }] }, keys: ["versionId"] },
   {
     route: "trash-read",
@@ -192,10 +199,10 @@ const rawPresenceCases = [
   },
 ] as const;
 it.each(rawPresenceCases)(
-  "TestBR472_field_presence_schema_and_canaries",
+  "TestBR472_v2_field_presence_schema_and_canaries",
   ({ route, raw, keys }) => {
     const presence = new Presence();
-    expect(presence.snapshot()).toEqual(v2Summary().fieldPresence);
+    expect(presence.snapshot()).toEqual(v3Summary().fieldPresence);
     presence.observe(route, raw, { parent: 10 });
     expect(presence.snapshot()).toEqual(
       Object.fromEntries(
@@ -206,7 +213,7 @@ it.each(rawPresenceCases)(
       ),
     );
     presence.observe(route, { data: [] });
-    const summary = { ...v2Summary(), fieldPresence: presence.snapshot() };
+    const summary = { ...v3Summary(), fieldPresence: presence.snapshot() };
     const rendered = render(validateSummary(summary));
     expect(rendered).not.toContain("private-");
     for (const key of presenceFields)
@@ -217,7 +224,7 @@ it.each(rawPresenceCases)(
 );
 
 it.each(["empty", "known", "unknown-null", "unknown-data"])(
-  "TestBR472_field_presence_schema_and_canaries",
+  "TestBR472_v2_field_presence_schema_and_canaries",
   (variant) => {
     const presence = new Presence();
     presence.observe(
@@ -251,30 +258,33 @@ it.each([
   "contradiction",
   "unresolved",
   "not-attempted",
-])("TestBR472_field_presence_schema_and_canaries", async (identityBinding) => {
-  const summary = { ...v2Summary(), identityBinding };
-  expect(validateSummary(summary)).toEqual(summary);
-  expect(render(validateSummary(summary))).toContain(
-    `identityBinding: ${identityBinding}`,
-  );
-  const publisher = githubDouble(summary);
-  await publish(summary, publisher);
-  expect(publisher.comments).toHaveLength(1);
-  expect(publisher.rendered[0]).toContain(
-    `identityBinding: ${identityBinding}`,
-  );
-});
+])(
+  "TestBR472_v2_field_presence_schema_and_canaries",
+  async (identityBinding) => {
+    const summary = { ...v3Summary(), identityBinding };
+    expect(validateSummary(summary)).toEqual(summary);
+    expect(render(validateSummary(summary))).toContain(
+      `identityBinding: ${identityBinding}`,
+    );
+    const publisher = githubDouble(summary);
+    await publish(summary, publisher);
+    expect(publisher.comments).toHaveLength(1);
+    expect(publisher.rendered[0]).toContain(
+      `identityBinding: ${identityBinding}`,
+    );
+  },
+);
 
-it("TestBR472_field_presence_schema_and_canaries", async () => {
+it("TestBR472_v2_field_presence_schema_and_canaries", async () => {
   const invalid: unknown[] = [];
   for (const field of presenceFields) {
-    const missing = { ...v2Summary().fieldPresence };
+    const missing = { ...v3Summary().fieldPresence };
     delete missing[field];
-    invalid.push({ ...v2Summary(), fieldPresence: missing });
+    invalid.push({ ...v3Summary(), fieldPresence: missing });
     for (const value of ["true", 1, null])
       invalid.push({
-        ...v2Summary(),
-        fieldPresence: { ...v2Summary().fieldPresence, [field]: value },
+        ...v3Summary(),
+        fieldPresence: { ...v3Summary().fieldPresence, [field]: value },
       });
   }
   for (const identityBinding of [
@@ -285,25 +295,25 @@ it("TestBR472_field_presence_schema_and_canaries", async () => {
     "unknown",
     "private-binding-canary",
   ])
-    invalid.push({ ...v2Summary(), identityBinding });
+    invalid.push({ ...v3Summary(), identityBinding });
   invalid.push(
     {
-      ...v2Summary(),
-      fieldPresence: { ...v2Summary().fieldPresence, privateDynamic: true },
+      ...v3Summary(),
+      fieldPresence: { ...v3Summary().fieldPresence, privateDynamic: true },
     },
-    { ...v2Summary(), fieldPresence: undefined },
-    { ...v2Summary(), oversized: "x".repeat(65_537) },
+    { ...v3Summary(), fieldPresence: undefined },
+    { ...v3Summary(), oversized: "x".repeat(65_537) },
   );
   for (const summary of invalid) {
     expect(() => validateSummary(summary)).toThrow();
-    const publisher = githubDouble(v2Summary());
+    const publisher = githubDouble(v3Summary());
     await expect(publish(summary, publisher)).rejects.toThrow();
     expect(publisher.comments).toEqual([]);
     expect(publisher.rendered).toEqual([]);
   }
 });
 
-it("TestBR472_field_presence_schema_and_canaries unknown fields expose presence only", async () => {
+it("TestBR472_v2_field_presence_schema_and_canaries unknown fields expose presence only", async () => {
   const c = v2Composition();
   c.init.privateUnknown = "private-envelope-canary";
   (c.init.data as Record<string, unknown>).privateUnknown = null;
@@ -324,7 +334,7 @@ it("TestBR472_field_presence_schema_and_canaries unknown fields expose presence 
 it.each(["identical", "ahead", "behind", "diverged", "missing", "unavailable"])(
   "TestBR469_v2_publisher_provenance_and_fixed_destination",
   async (comparison) => {
-    const summary = v2Summary();
+    const summary = v3Summary();
     const publisher = githubDouble(summary);
     const api = publisher.api;
     const compared: string[] = [];
@@ -373,7 +383,11 @@ const propertyPaths = [
     ["itemCreatedBy", "created_by"],
     ["itemLastModifiedAt", "last_modified_at"],
   ].map(([flag, key]) => ["item", flag!, `data.${key}`]),
-  ["share", "shareEnabled", "data.enabled"],
+  ["share", "shareUrl", "data.url"],
+  ["share", "shareFileId", "data.file_id"],
+  ["share", "shareRight", "data.right"],
+  ["share", "shareValidUntil", "data.valid_until"],
+  ["share", "shareAccessBlocked", "data.access_blocked"],
   ["versions", "versionId", "data.0.id"],
   ["trash-read", "trashStatus", "data.status"],
   ["trash-read", "trashParentId", "data.parent_id"],
@@ -385,7 +399,7 @@ const propertyPaths = [
   path: path!,
 }));
 it.each(propertyPaths)(
-  "TestBR472_field_presence_schema_and_canaries",
+  "TestBR472_v2_field_presence_schema_and_canaries",
   ({ route, flag, path }) => {
     for (const value of [null, {}, "private-field-canary", false, 0]) {
       const presence = new Presence();
@@ -424,5 +438,254 @@ it.each([
     const presence = new Presence();
     presence.observe("trash-read", { has_more: false }, params);
     expect(presence.snapshot().scopedTrashHasMore).toBe("parent" in params);
+  },
+);
+
+it.each([
+  400, 401, 403, 404, 405, 409, 413, 415, 422, 429, 500, 599, 418, 302, 200,
+])("TestBR474_mutation_failure_status_class %s", async (status) => {
+  const c = v2Composition();
+  c.before.push((x) =>
+    x.route === "share" && x.method === "POST" ? { status } : undefined,
+  );
+  const summary = await c.summary();
+  const expected = [400, 401, 403, 404, 405, 409, 413, 415, 422, 429].includes(
+    status,
+  )
+    ? String(status)
+    : status >= 500
+      ? "5xx"
+      : "other";
+  expect(summary.mutationFailureStatus.share).toBe(expected);
+  expect(summary.results.share).toBe("not qualified");
+  expect(
+    c.calls.filter((x) => x.route === "share" && x.method === "POST"),
+  ).toHaveLength(1);
+  expect(validateSummary(summary)).toEqual(summary);
+});
+
+it("TestBR472_v2_field_presence_schema_and_canaries v2 refusal and closed enums", async () => {
+  const c = v2Composition();
+  const summary = await c.summary();
+  expect(summary.version).toBe(3);
+  expect(summary.fieldPresence).toMatchObject({
+    shareUrl: true,
+    shareFileId: true,
+    shareRight: true,
+    shareValidUntil: true,
+    shareAccessBlocked: true,
+  });
+  for (const change of [
+    { version: 2 },
+    { shareAbsence: "canary" },
+    { shareCleanupAbsence: "canary" },
+    { mutationFailureStatus: undefined },
+    { mutationFailureStatus: { share: 400 } },
+    { mutationFailureStatus: { item: "none" } },
+    { mutationFailureStatus: { share: "503" } },
+  ])
+    expect(() => validateSummary({ ...summary, ...change })).toThrow();
+});
+
+const failureCases = [
+  400,
+  401,
+  403,
+  404,
+  405,
+  409,
+  413,
+  415,
+  422,
+  429,
+  500,
+  503,
+  302,
+  418,
+  200,
+  "timeout",
+  "network",
+] as const;
+it.each(
+  MUTATIONS.flatMap((alias) =>
+    failureCases.map((status) => ({ alias, status })),
+  ),
+)(
+  "TestBR474_mutation_failure_status_class $alias $status",
+  async ({ alias, status }) => {
+    const c = v2Composition({ bootstrap: true });
+    const request = c.provider.request.bind(c.provider);
+    c.provider.request = async (...args) => {
+      if (status === "timeout" && args[0] === alias && args[1] !== "GET") {
+        await c.operator.time.sleep(5000);
+        throw new Error("private-timeout-canary");
+      }
+      return request(...args);
+    };
+    c.before.push((x) => {
+      if (x.route !== alias || x.method === "GET") return undefined;
+      if (typeof status === "string") throw new Error("private-status-canary");
+      return {
+        ...jsonReply(
+          {
+            result: "failure",
+            data: "private-body-canary",
+            error: "private-error-canary",
+          },
+          status,
+        ),
+        headers: { "x-private-canary": "private-header-canary" },
+        statusText: "private-status-line-canary",
+      };
+    });
+    const summary = await c.summary();
+    const expected =
+      typeof status === "string"
+        ? "none"
+        : [400, 401, 403, 404, 405, 409, 413, 415, 422, 429].includes(status)
+          ? String(status)
+          : status >= 500
+            ? "5xx"
+            : "other";
+    expect(summary.mutationFailureStatus[alias]).toBe(expected);
+    expect(
+      JSON.stringify(validateSummary(summary)) + render(summary),
+    ).not.toContain("private-");
+  },
+);
+
+it.each(MUTATIONS)(
+  "TestBR474_mutation_failure_status_class first failure %s",
+  (alias) => {
+    const failures = {};
+    recordFailure(failures, alias, { status: 403 });
+    recordFailure(failures, alias, { status: 503 });
+    expect(failures).toEqual({ [alias]: "403" });
+  },
+);
+
+it.each(["share-delete", "version-delete", "trash", "trash-purge"] as const)(
+  "TestBR474_mutation_failure_status_class empty DELETE %s",
+  (alias) => {
+    for (const status of [200, 204]) {
+      const failures = {};
+      recordFailure(failures, alias, { status, emptyBody: true });
+      expect(failures).toEqual({});
+    }
+  },
+);
+
+it.each(["pre-create", "read-back", "cleanup", "removal"])(
+  "TestBR474_mutation_failure_status_class GET $phase sets no key",
+  async (phase) => {
+    const c = v2Composition();
+    let reads = 0;
+    const index =
+      ["pre-create", "read-back", "cleanup", "removal"].indexOf(phase) + 1;
+    c.before.push((x) =>
+      x.route === "share" && x.method === "GET" && ++reads === index
+        ? { status: 503 }
+        : undefined,
+    );
+    const summary = await c.summary();
+    expect(summary.mutationFailureStatus).toEqual({});
+  },
+);
+
+it("TestBR472_v2_field_presence_schema_and_canaries token loss before link cleanup", async () => {
+  const c = v2Composition();
+  let shared = false;
+  c.before.push((x) => {
+    if (x.route === "share" && x.method === "POST") shared = true;
+    if (shared && x.route === "item") return { status: 401 };
+    return undefined;
+  });
+  const summary = await c.summary();
+  expect(summary.shareCleanupAbsence).toBe("not-proven");
+  expect(summary.cleanup).toBe("unresolved");
+  expect(c.writes.filter((x) => x.route === "share-delete")).toHaveLength(0);
+  expect(() =>
+    validateSummary({
+      ...summary,
+      fieldPresence: { ...summary.fieldPresence, shareEnabled: true },
+    }),
+  ).toThrow();
+});
+
+it.each(["shareAbsence", "shareCleanupAbsence"] as const)(
+  "TestBR472_v2_field_presence_schema_and_canaries required closed $key",
+  async (key) => {
+    const summary = await v2Composition().summary();
+    for (const value of [undefined, null, 0, {}, "private-enum-canary"])
+      expect(() => validateSummary({ ...summary, [key]: value })).toThrow();
+  },
+);
+
+import {
+  MUTATIONS,
+  recordFailure,
+} from "../../scripts/real-acceptance/v3-protocol.ts";
+
+it.each(
+  (["share-delete", "version-delete", "trash", "trash-purge"] as const).flatMap(
+    (alias) => [200, 204].map((status) => ({ alias, status })),
+  ),
+)(
+  "TestBR474_mutation_failure_status_class probe empty DELETE $alias $status",
+  async ({ alias, status }) => {
+    const c = v2Composition();
+    const checkpoints: unknown[] = [];
+    c.deps.checkpoint = (summary) => {
+      checkpoints.push(validateSummary(summary));
+    };
+    c.faults.push((x) =>
+      x.route === alias && x.method === "DELETE"
+        ? {
+            status,
+            emptyBody: true,
+            headers: { "x-private-canary": "private-header-canary" },
+          }
+        : undefined,
+    );
+    const summary = await c.summary();
+    expect(c.writes.filter((x) => x.route === alias)).toHaveLength(1);
+    expect(summary.success).toBe(true);
+    expect(summary.cleanup).toBe("clean");
+    expect(summary.mutationFailureStatus).toEqual({});
+    expect(checkpoints.length).toBeGreaterThan(0);
+    const publisher = githubDouble(summary);
+    await publish(validateSummary(summary), publisher);
+    expect(publisher.comments).toHaveLength(1);
+    expect(
+      JSON.stringify(checkpoints) +
+        render(summary) +
+        JSON.stringify(publisher.comments),
+    ).not.toContain("private-");
+  },
+);
+
+import { boundaryComposition } from "./boundary-double.ts";
+
+it.each([
+  "directory",
+  "create",
+  "timestamp",
+  "upload",
+  "share",
+  "version-delete",
+  "share-delete",
+  "trash",
+  "trash-purge",
+] as const)(
+  "TestBR474_mutation_failure_status_class refused probe $alias sets no key",
+  async (alias) => {
+    const c = await boundaryComposition(alias, 1);
+    expect(c.entered).toBe(true);
+    expect(c.actionCalls).toEqual([]);
+    expect(c.laterWrites).toEqual([]);
+    expect(c.summary.mutationFailureStatus).not.toHaveProperty(alias);
+    const publisher = githubDouble(c.summary);
+    await publish(validateSummary(c.summary), publisher);
+    expect(publisher.comments).toHaveLength(1);
   },
 );

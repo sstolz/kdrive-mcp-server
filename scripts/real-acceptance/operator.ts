@@ -140,7 +140,7 @@ export class Operator {
     send: (signal: AbortSignal) => Promise<T>,
     expectedAccess = !exploratory(route, method),
   ): Promise<T> {
-    this.reserve(1, this.finalizing ? 0 : 48);
+    this.reserve(1, this.finalizing ? 0 : 47);
     const now = this.time.now();
     const recent = this.starts.filter((t) => t > now - 60_000);
     const windowWait =
@@ -148,7 +148,7 @@ export class Operator {
         ? (recent[recent.length - 50] ?? now) + 60_000 - now
         : 0;
     await this.wait(Math.max(0, this.end + 1200 - now, windowWait));
-    this.reserve(1, this.finalizing ? 0 : 48);
+    this.reserve(1, this.finalizing ? 0 : 47);
     if (this.finalizing) this.cleanupCount++;
     else this.probeCount++;
     const start = this.time.now();

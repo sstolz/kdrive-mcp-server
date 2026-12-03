@@ -18,7 +18,11 @@ export const PRESENCE_FIELDS = [
   "itemStatus",
   "itemCreatedBy",
   "itemLastModifiedAt",
-  "shareEnabled",
+  "shareUrl",
+  "shareFileId",
+  "shareRight",
+  "shareValidUntil",
+  "shareAccessBlocked",
   "versionId",
   "trashStatus",
   "trashParentId",
@@ -80,6 +84,16 @@ export class Presence {
     )
       this.flags.initUnknownKeys = true;
   }
+  private observeShare(data: Record<string, unknown>) {
+    for (const [key, name] of [
+      ["shareUrl", "url"],
+      ["shareFileId", "file_id"],
+      ["shareRight", "right"],
+      ["shareValidUntil", "valid_until"],
+      ["shareAccessBlocked", "access_blocked"],
+    ] as const)
+      this.flag(key, data, name);
+  }
   observe(
     route: string,
     value: unknown,
@@ -105,7 +119,7 @@ export class Presence {
       ] as const)
         this.flag(key, data, name);
     }
-    if (route === "share") this.flag("shareEnabled", data, "enabled");
+    if (route === "share") this.observeShare(data);
     if (route === "versions")
       for (const version of Array.isArray(raw.data) ? raw.data : [])
         this.flag("versionId", record(version), "id");
