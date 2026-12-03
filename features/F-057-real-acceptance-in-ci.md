@@ -628,7 +628,7 @@ consumer scenario or qualify B-to-A sharing.
   pre-create form is a measured observation, not unresolved. A failed delete
   is a `share-delete` attempt that is non-2xx, times out or errors; a 2xx
   with an empty body or a `result: success` envelope is not one, and the
-  removal read alone decides. Any other outcome (`file_id` mismatch, failed
+  removal read alone decides. Any other outcome (a valid `file_id` mismatch, failed
   delete, or a removal read-back in no recognized absence form) leaves share
   cleanup unresolved and the cleanup result `unresolved`; it never deletes a
   link of another item. Child item-to-trash and purge proceed after an
@@ -982,9 +982,10 @@ is claimed by this draft. Fault injection occurs only on the double.
   `{"right":"public","can_download":true,"can_edit":false,"can_see_stats":null}`
   byte for byte, with no `valid_until`, `enabled` or `password` key;
   read-back with matching `file_id` and `right: "public"` qualifies; a
-  numeric or decimal-string `file_id` normalizes; wrong `file_id`, wrong
-  `right` (including `inherit`) or an absent form after a definite-2xx
-  create is a contradiction; a failed create, including a 2xx with a
+  numeric or decimal-string `file_id` normalizes; a valid, normalized
+  `file_id` that differs, wrong `right` (including `inherit`) or an absent
+  form after a definite-2xx create is a contradiction; an absent, null or
+  invalid `file_id` is `not qualified`; a failed create, including a 2xx with a
   non-success or unparseable envelope, is `not qualified` and never
   `qualified`, and the same holds for a timestamp upload; a canary link URL
   in the POST and GET responses appears in no log, record or rendering; no
@@ -1054,15 +1055,16 @@ is claimed by this draft. Fault injection occurs only on the double.
   either recognized absence form left as is; a link object with the child's
   `file_id` (any `right`) gets one `share-delete` and a removal read-back;
   a leading GET that times out, returns another status or an unrecognized
-  body, or an object without `file_id`, also gets one `share-delete` on the
-  child's link route and a removal read-back; an object whose `file_id` is
-  present and differs gets no delete and leaves cleanup `unresolved`; after
+  body, or an object whose `file_id` is absent, null or invalid, also gets
+  one `share-delete` on the child's link route and a removal read-back; an
+  object whose valid `file_id` (normalized as in BR-464 v3) differs gets no
+  delete and leaves cleanup `unresolved`; after
   an unresolved share cleanup the child's trash and purge still proceed;
   a removal read-back in either recognized form resolves the link, including
   a form other than the pre-create one (404 before and `null-data` after, and
   the reverse), which sets `shareCleanupAbsence` to the observed form and is
   not `unresolved`; a 2xx or 204 `share-delete` with an empty body followed by
-  a recognized absence form resolves the link; a `file_id` mismatch, a
+  a recognized absence form resolves the link; a valid `file_id` mismatch, a
   non-2xx, timed-out or errored delete, or a removal
   read-back in no recognized form leaves cleanup `unresolved`, sets
   `shareCleanupAbsence` to `not-proven` and sends no delete for another item.
@@ -1691,3 +1693,5 @@ is claimed by this draft. Fault injection occurs only on the double.
 - 87-spec-decision-7-fable F2 (minor) — retained — `shareCleanupAbsence: not-proven` covers a dispatched create whether or not share cleanup ran; AC-13 covers the token-loss stop.
 - 87-spec-decision-7-fable F3 (minor) — retained — only a valid, normalized `file_id` that differs blocks the cleanup delete or makes a read-back contradiction; an absent, null or invalid `file_id` sends the delete and reads back `not qualified`.
 - 87-spec-decision-7-fable F4 (minor) — retained — the different-content claim is scoped to bootstrap and restoration after an applied probe write; otherwise the exact read-back decides.
+- 87-spec-review-21-opus F1 (minor) — retained — AC-07 and the BR-466 v3 unresolved list use the valid, normalized `file_id` wording; an absent, null or invalid `file_id` gets the delete.
+- 87-spec-review-21-opus F2 (minor) — retained — AC-05 separates a valid differing `file_id` (contradiction) from an absent, null or invalid one (`not qualified`).
