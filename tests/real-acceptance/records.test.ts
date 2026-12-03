@@ -11,9 +11,7 @@ it("TestBR471_v3_records_and_result_status", () => {
   for (let n = 460; n <= 474; n++) {
     const text = readFileSync(`business-rules/BR-${n}.md`, "utf8");
     const revised = [464, 466, 471, 472, 474].includes(n);
-    expect(text).toContain(
-      `status: ${revised ? "pending acceptance" : "active"}`,
-    );
+    expect(text).toContain("status: active");
     expect(text).toContain(`source: F-057 v${revised ? 3 : 2}`);
     expect(text).toContain(`TestBR${n}_`);
     expect(text).toContain(

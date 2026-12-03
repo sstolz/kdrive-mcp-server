@@ -1,9 +1,10 @@
 # Protected phase-1 real qualification
 
-F-057 v2 (#87) is token-only A-only qualification. Release gating remains disabled.
+F-057 (#87) is token-only A-only qualification. Release gating remains disabled.
 It does not establish full real acceptance, #75/#87 closure, a fixture baseline,
-product latency, client compatibility or activation. All records remain pending
-acceptance until actual-main evidence is recorded in #87.
+product latency, client compatibility or activation. F-057 v3 was accepted on
+main `57b3736` on 2026-12-03 ([#87 acceptance](https://github.com/sstolz/kdrive-mcp-server/issues/87#issuecomment-7387867115)); B remains
+`pending setup`.
 
 ## Owner setup
 
@@ -194,12 +195,13 @@ Valid partial evidence remains publishable without changing runtime failure.
 Curate reusable measured facts into a reviewed observation update linked to
 #87 evidence; never add per-run files or claim full acceptance/activation.
 
-## F-057 v3 qualification (pending acceptance)
+## F-057 v3 qualification
 
 V3 retains token-only discovery, confinement and the 128/48/176 attempt caps.
 The D14 worst case is 113 probe attempts, 47 cleanup attempts and 160 total;
-per-action reservations replace the v2 blocks. No v3 real-provider result or
-full acceptance is claimed; B remains `pending setup`.
+per-action reservations replace the v2 blocks. The accepted run qualified
+share, timestamp and anchor; no full acceptance is claimed and B remains
+`pending setup`.
 
 The share pre-create GET admits only HTTP 404 or a successful envelope with
 `data: null`. The public create body is exactly

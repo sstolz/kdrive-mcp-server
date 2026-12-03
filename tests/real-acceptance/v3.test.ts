@@ -234,7 +234,7 @@ it.each(["absent", "invalid", "different", "timeout", "status", "wrong-right"])(
   },
 );
 
-it("TestBR471_v3_records_and_result_status pending version histories", () => {
+it("TestBR471_v3_records_and_result_status accepted version histories", () => {
   for (const [id, version] of [
     [464, 3],
     [466, 3],
@@ -244,9 +244,12 @@ it("TestBR471_v3_records_and_result_status pending version histories", () => {
   ]) {
     const record = readFileSync(`business-rules/BR-${id}.md`, "utf8");
     expect(record).toContain(`version: ${version}`);
-    expect(record).toContain("status: pending acceptance");
+    expect(record).toContain("status: active");
     expect(record).toContain("source: F-057 v3");
     expect(record).toContain(`v${version} — 2026-12-03 — F-057 v3 —`);
+    expect(record).toContain(
+      `v${version} accepted — 2026-12-03 — [#87 acceptance]`,
+    );
   }
 });
 
