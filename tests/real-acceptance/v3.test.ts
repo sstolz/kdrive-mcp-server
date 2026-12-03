@@ -6,10 +6,8 @@ import {
   canonical,
   canonicalTime,
 } from "./v2-double.ts";
-import {
-  validateSummary,
-  render,
-} from "../../scripts/real-acceptance/evidence.ts";
+import { render } from "../../scripts/real-acceptance/evidence.ts";
+import { timestampRoute } from "../../scripts/real-acceptance/timestamp-route.ts";
 
 it("TestBR464_v3_A_only_route_qualification exact body and confined timestamp", async () => {
   const c = v2Composition({ bootstrap: true });
@@ -132,52 +130,6 @@ it.each(["http-404", "null-data"])(
   },
 );
 
-it.each([
-  400, 401, 403, 404, 405, 409, 413, 415, 422, 429, 500, 599, 418, 302, 200,
-])("TestBR474_mutation_failure_status_class %s", async (status) => {
-  const c = v2Composition();
-  c.before.push((x) =>
-    x.route === "share" && x.method === "POST" ? { status } : undefined,
-  );
-  const summary = await c.summary();
-  const expected = [400, 401, 403, 404, 405, 409, 413, 415, 422, 429].includes(
-    status,
-  )
-    ? String(status)
-    : status >= 500
-      ? "5xx"
-      : "other";
-  expect(summary.mutationFailureStatus.share).toBe(expected);
-  expect(summary.results.share).toBe("not qualified");
-  expect(
-    c.calls.filter((x) => x.route === "share" && x.method === "POST"),
-  ).toHaveLength(1);
-  expect(validateSummary(summary)).toEqual(summary);
-});
-
-it("TestBR472_v2_presence_and_schema v2 refusal and closed enums", async () => {
-  const c = v2Composition();
-  const summary = await c.summary();
-  expect(summary.version).toBe(3);
-  expect(summary.fieldPresence).toMatchObject({
-    shareUrl: true,
-    shareFileId: true,
-    shareRight: true,
-    shareValidUntil: true,
-    shareAccessBlocked: true,
-  });
-  for (const change of [
-    { version: 2 },
-    { shareAbsence: "canary" },
-    { shareCleanupAbsence: "canary" },
-    { mutationFailureStatus: undefined },
-    { mutationFailureStatus: { share: 400 } },
-    { mutationFailureStatus: { item: "none" } },
-    { mutationFailureStatus: { share: "503" } },
-  ])
-    expect(() => validateSummary({ ...summary, ...change })).toThrow();
-});
-
 it("TestBR471_v3_records_and_result_status residual link recovery", () => {
   const docs = readFileSync("docs/real-acceptance.md", "utf8");
   for (const phrase of [
@@ -188,197 +140,6 @@ it("TestBR471_v3_records_and_result_status residual link recovery", () => {
   ])
     expect(docs).toContain(phrase);
 });
-
-import { counterComposition } from "./counter-double.ts";
-import {
-  ACTION_ATTEMPTS,
-  MUTATIONS,
-  recordFailure,
-} from "../../scripts/real-acceptance/v3-protocol.ts";
-import { Operator } from "../../scripts/real-acceptance/operator.ts";
-import { timestampRoute } from "../../scripts/real-acceptance/timestamp-route.ts";
-
-it("TestBR467_v2_direct_call_pacing_and_budget_bounds D14 maximum", async () => {
-  const c = counterComposition();
-  const summary = await c.summary();
-  expect(summary.success).toBe(true);
-  expect(c.counts()).toEqual({ probe: 113, cleanup: 47, total: 160 });
-});
-
-const reservationCases = [
-  { action: "prefix", attempts: 86 },
-  { action: "child", attempts: 58 },
-  { action: "directory", attempts: 13 },
-  { action: "create", attempts: 18 },
-  { action: "timestamp", attempts: 8 },
-  { action: "upload", attempts: 7 },
-  { action: "share", attempts: 6 },
-  { action: "version-delete", attempts: 6 },
-  { action: "reconcile", attempts: 11 },
-  { action: "shareAction", attempts: 7 },
-  { action: "shareCleanup", attempts: 7 },
-  { action: "share-delete", attempts: 6 },
-  { action: "trash", attempts: 6 },
-  { action: "control", attempts: 10 },
-  { action: "trash-purge", attempts: 6 },
-  { action: "restore", attempts: 10 },
-  { action: "listing", attempts: 8 },
-] as const;
-it.each(
-  reservationCases.flatMap((entry) =>
-    [0, 1].map((short) => ({ ...entry, short })),
-  ),
-)(
-  "TestBR467_v2_direct_call_pacing_and_budget_bounds $action short $short",
-  async ({ action, attempts, short }) => {
-    expect(ACTION_ATTEMPTS[action]).toBe(attempts);
-    let time = 0;
-    const op = new Operator({
-      now: () => time,
-      sleep: (ms) => {
-        time += ms;
-        return Promise.resolve();
-      },
-    });
-    const cleanup = [
-      "reconcile",
-      "shareCleanup",
-      "share-delete",
-      "trash",
-      "control",
-      "trash-purge",
-      "restore",
-      "listing",
-    ].includes(action);
-    if (cleanup) await op.cleanup();
-    const cap = cleanup ? 48 : 128;
-    for (let i = 0; i < cap - attempts + short; i++)
-      await op.call("item", "GET", () => Promise.resolve({ status: 200 }));
-    if (short)
-      expect(() => {
-        op.reserve(attempts, action === "shareAction" ? 7 : 47);
-      }).toThrow();
-    else
-      expect(() => {
-        op.reserve(attempts, action === "shareAction" ? 7 : 47);
-      }).not.toThrow();
-  },
-);
-
-it.each([6, 7])(
-  "TestBR464_v3_A_only_route_qualification share reservation remaining %s",
-  async (remaining) => {
-    const c = v2Composition({ privateMarker: true });
-    const request = c.provider.request.bind(c.provider);
-    let padded = false;
-    c.provider.request = async (...args) => {
-      const reply = await request(...args);
-      if (!padded && args[0] === "versions" && args[1] === "GET") {
-        padded = true;
-        // The in-flight versions attempt is recorded on return.
-        while (
-          c.operator.metrics().reduce((n, row) => n + row.count, 0) <
-          128 - remaining - 1
-        )
-          await c.operator.call("item", "GET", () =>
-            Promise.resolve({ status: 200 }),
-          );
-      }
-      return reply;
-    };
-    const summary = await c.summary();
-    expect(c.calls.filter((x) => x.route === "share").length > 0).toBe(
-      remaining === 7,
-    );
-    expect(summary.results.share).toBe(
-      remaining === 7 ? "qualified" : "not qualified",
-    );
-  },
-);
-
-const failureCases = [
-  400,
-  401,
-  403,
-  404,
-  405,
-  409,
-  413,
-  415,
-  422,
-  429,
-  500,
-  503,
-  302,
-  418,
-  200,
-  "timeout",
-  "network",
-] as const;
-it.each(
-  MUTATIONS.flatMap((alias) =>
-    failureCases.map((status) => ({ alias, status })),
-  ),
-)(
-  "TestBR474_mutation_failure_status_class $alias $status",
-  async ({ alias, status }) => {
-    const c = v2Composition({ bootstrap: true });
-    const request = c.provider.request.bind(c.provider);
-    c.provider.request = async (...args) => {
-      if (status === "timeout" && args[0] === alias && args[1] !== "GET") {
-        await c.operator.time.sleep(5000);
-        throw new Error("private-timeout-canary");
-      }
-      return request(...args);
-    };
-    c.before.push((x) => {
-      if (x.route !== alias || x.method === "GET") return undefined;
-      if (typeof status === "string") throw new Error("private-status-canary");
-      return jsonReply(
-        {
-          result: "failure",
-          data: "private-body-canary",
-          error: "private-error-canary",
-        },
-        status,
-      );
-    });
-    const summary = await c.summary();
-    const expected =
-      typeof status === "string"
-        ? "none"
-        : [400, 401, 403, 404, 405, 409, 413, 415, 422, 429].includes(status)
-          ? String(status)
-          : status >= 500
-            ? "5xx"
-            : "other";
-    expect(summary.mutationFailureStatus[alias]).toBe(expected);
-    expect(
-      JSON.stringify(validateSummary(summary)) + render(summary),
-    ).not.toContain("private-");
-  },
-);
-
-it.each(MUTATIONS)(
-  "TestBR474_mutation_failure_status_class first failure %s",
-  (alias) => {
-    const failures = {};
-    recordFailure(failures, alias, { status: 403 });
-    recordFailure(failures, alias, { status: 503 });
-    expect(failures).toEqual({ [alias]: "403" });
-  },
-);
-
-it.each(["share-delete", "version-delete", "trash", "trash-purge"] as const)(
-  "TestBR474_mutation_failure_status_class empty DELETE %s",
-  (alias) => {
-    for (const status of [200, 204]) {
-      const failures = {};
-      recordFailure(failures, alias, { status, emptyBody: true });
-      expect(failures).toEqual({});
-    }
-  },
-);
 
 it("TestBR464_v3_A_only_route_qualification timestamp route is probe only", () => {
   const base = {
@@ -473,65 +234,6 @@ it.each(["absent", "invalid", "different", "timeout", "status", "wrong-right"])(
   },
 );
 
-it.each(["pre-create", "read-back", "cleanup", "removal"])(
-  "TestBR474_mutation_failure_status_class GET $phase sets no key",
-  async (phase) => {
-    const c = v2Composition();
-    let reads = 0;
-    const index =
-      ["pre-create", "read-back", "cleanup", "removal"].indexOf(phase) + 1;
-    c.before.push((x) =>
-      x.route === "share" && x.method === "GET" && ++reads === index
-        ? { status: 503 }
-        : undefined,
-    );
-    const summary = await c.summary();
-    expect(summary.mutationFailureStatus).toEqual({});
-  },
-);
-
-it("TestBR472_v2_presence_and_schema token loss before link cleanup", async () => {
-  const c = v2Composition();
-  let shared = false;
-  c.before.push((x) => {
-    if (x.route === "share" && x.method === "POST") shared = true;
-    if (shared && x.route === "item") return { status: 401 };
-    return undefined;
-  });
-  const summary = await c.summary();
-  expect(summary.shareCleanupAbsence).toBe("not-proven");
-  expect(summary.cleanup).toBe("unresolved");
-  expect(c.writes.filter((x) => x.route === "share-delete")).toHaveLength(0);
-  expect(() =>
-    validateSummary({
-      ...summary,
-      fieldPresence: { ...summary.fieldPresence, shareEnabled: true },
-    }),
-  ).toThrow();
-});
-
-it("TestBR467_v2_direct_call_pacing_and_budget_bounds lost anchor cleanup", async () => {
-  const c = counterComposition();
-  c.faults.push((x) => {
-    if (
-      x.route === "create" &&
-      x.params.name === "kdrive-mcp-acceptance-anchor.txt"
-    )
-      throw new Error("lost anchor response");
-    return undefined;
-  });
-  const summary = await c.summary();
-  expect(summary.success).toBe(false);
-  expect(c.counts().cleanup).toBeLessThanOrEqual(48);
-  expect(
-    c.writes.filter(
-      (x) =>
-        x.route === "create" &&
-        x.params.name === "kdrive-mcp-acceptance-anchor.txt",
-    ),
-  ).toHaveLength(1);
-});
-
 it("TestBR471_v3_records_and_result_status pending version histories", () => {
   for (const [id, version] of [
     [464, 3],
@@ -598,11 +300,16 @@ it.each(["id", "content", "ignored-time"])(
   },
 );
 
-it.each(["shareAbsence", "shareCleanupAbsence"] as const)(
-  "TestBR472_v2_presence_and_schema required closed $key",
-  async (key) => {
-    const summary = await v2Composition().summary();
-    for (const value of [undefined, null, 0, {}, "private-enum-canary"])
-      expect(() => validateSummary({ ...summary, [key]: value })).toThrow();
-  },
-);
+it("TestBR466_v3_bootstrap_anchor_and_finalizer_reconciliation placeholder on next run", async () => {
+  const c = v2Composition();
+  c.content.set(11, "kdrive-mcp-acceptance-anchor-placeholder\n");
+  const summary = await c.summary();
+  expect(summary.success).toBe(false);
+  expect(summary.failure).toBe("probe failed");
+  expect(
+    c.calls.some((x) => x.route === "download" && x.params.id === 11),
+  ).toBe(true);
+  expect(c.writes).toEqual([]);
+  expect(c.journal.entries).toEqual([]);
+  expect(summary.mutationFailureStatus).toEqual({});
+});

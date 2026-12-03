@@ -922,9 +922,49 @@ const refusedMutations: {
   {
     reason: "anchor timestamp before setter",
     route: "timestamp",
-    params: { id: 11 },
+    params: {
+      id: 11,
+      parent: 10,
+      name: anchorName,
+      conflict: "version",
+      modified: 1700000000,
+    },
     boundary: { setterQualified: false },
   },
+  ...[
+    {
+      id: 20,
+      name: "child",
+      valid: 1700000001,
+      invalid: [1700000000, 1700000002],
+    },
+    { id: 11, name: anchorName, valid: 1700000000, invalid: [1700000001] },
+  ].flatMap(({ id, name, valid, invalid }) => {
+    const params = {
+      id,
+      parent: 10,
+      name,
+      conflict: "version" as const,
+      modified: valid,
+    };
+    return [
+      ...invalid.map((modified) => ({
+        reason: `timestamp ${id} off-set ${modified}`,
+        route: "timestamp" as const,
+        params: { ...params, modified },
+      })),
+      ...["created_at", "extra"].map((key) => ({
+        reason: `timestamp ${id} forbidden ${key}`,
+        route: "timestamp" as const,
+        params: { ...params, [key]: 1 },
+      })),
+      {
+        reason: `timestamp ${id} conflict`,
+        route: "timestamp" as const,
+        params: { ...params, conflict: "error" as const },
+      },
+    ];
+  }),
   {
     reason: "second child create",
     route: "create",

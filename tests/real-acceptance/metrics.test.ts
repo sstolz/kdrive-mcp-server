@@ -198,3 +198,174 @@ it.each(["probe", "cleanup"])(
     expect(c.calls.length).toBeLessThanOrEqual(176);
   },
 );
+
+import { counterComposition } from "./counter-double.ts";
+import { ACTION_ATTEMPTS } from "../../scripts/real-acceptance/v3-protocol.ts";
+
+it("TestBR467_v2_direct_call_pacing_and_budget_bounds D14 maximum", async () => {
+  const c = counterComposition();
+  const summary = await c.summary();
+  expect(summary.success).toBe(true);
+  expect(c.counts()).toEqual({ probe: 113, cleanup: 47, total: 160 });
+});
+
+const reservationCases = [
+  { action: "prefix", attempts: 86 },
+  { action: "child", attempts: 58 },
+  { action: "directory", attempts: 13 },
+  { action: "create", attempts: 18 },
+  { action: "timestamp", attempts: 8 },
+  { action: "upload", attempts: 7 },
+  { action: "share", attempts: 6 },
+  { action: "version-delete", attempts: 6 },
+  { action: "reconcile", attempts: 11 },
+  { action: "shareAction", attempts: 7 },
+  { action: "shareCleanup", attempts: 7 },
+  { action: "share-delete", attempts: 6 },
+  { action: "trash", attempts: 6 },
+  { action: "control", attempts: 10 },
+  { action: "trash-purge", attempts: 6 },
+  { action: "restore", attempts: 10 },
+  { action: "listing", attempts: 8 },
+] as const;
+it.each(
+  reservationCases.flatMap((entry) =>
+    [0, 1].map((short) => ({ ...entry, short })),
+  ),
+)(
+  "TestBR467_v2_direct_call_pacing_and_budget_bounds $action short $short",
+  async ({ action, attempts, short }) => {
+    expect(ACTION_ATTEMPTS[action]).toBe(attempts);
+    let time = 0;
+    const op = new Operator({
+      now: () => time,
+      sleep: (ms) => {
+        time += ms;
+        return Promise.resolve();
+      },
+    });
+    const cleanup = [
+      "reconcile",
+      "shareCleanup",
+      "share-delete",
+      "trash",
+      "control",
+      "trash-purge",
+      "restore",
+      "listing",
+    ].includes(action);
+    if (cleanup) await op.cleanup();
+    const cap = cleanup ? 48 : 128;
+    for (let i = 0; i < cap - attempts + short; i++)
+      await op.call("item", "GET", () => Promise.resolve({ status: 200 }));
+    if (short)
+      expect(() => {
+        op.reserve(attempts, action === "shareAction" ? 7 : 47);
+      }).toThrow();
+    else
+      expect(() => {
+        op.reserve(attempts, action === "shareAction" ? 7 : 47);
+      }).not.toThrow();
+  },
+);
+
+it.each([6, 7])(
+  "TestBR467_v2_direct_call_pacing_and_budget_bounds share reservation remaining %s",
+  async (remaining) => {
+    const c = v2Composition({ privateMarker: true });
+    let probeCount = 0;
+    const cleanup = c.operator.cleanup.bind(c.operator);
+    c.operator.cleanup = async () => {
+      probeCount = c.operator.metrics().reduce((n, row) => n + row.count, 0);
+      await cleanup();
+    };
+    const request = c.provider.request.bind(c.provider);
+    let padded = false;
+    c.provider.request = async (...args) => {
+      const reply = await request(...args);
+      if (!padded && args[0] === "versions" && args[1] === "GET") {
+        padded = true;
+        // The in-flight versions attempt is recorded on return.
+        while (
+          c.operator.metrics().reduce((n, row) => n + row.count, 0) <
+          128 - remaining - 1
+        )
+          await c.operator.call("item", "GET", () =>
+            Promise.resolve({ status: 200 }),
+          );
+      }
+      return reply;
+    };
+    const summary = await c.summary();
+    if (remaining === 7) expect(probeCount).toBe(128);
+    expect(c.calls.filter((x) => x.route === "share").length > 0).toBe(
+      remaining === 7,
+    );
+    expect(summary.results.share).toBe(
+      remaining === 7 ? "qualified" : "not qualified",
+    );
+  },
+);
+
+it("TestBR467_v2_direct_call_pacing_and_budget_bounds lost anchor cleanup", async () => {
+  const c = counterComposition();
+  c.faults.push((x) => {
+    if (
+      x.route === "create" &&
+      x.params.name === "kdrive-mcp-acceptance-anchor.txt"
+    )
+      throw new Error("lost anchor response");
+    return undefined;
+  });
+  const summary = await c.summary();
+  expect(summary.success).toBe(false);
+  expect(c.counts().cleanup).toBeLessThanOrEqual(48);
+  expect(
+    c.writes.filter(
+      (x) =>
+        x.route === "create" &&
+        x.params.name === "kdrive-mcp-acceptance-anchor.txt",
+    ),
+  ).toHaveLength(1);
+});
+
+import { boundaryComposition } from "./boundary-double.ts";
+
+const probeBoundaryActions = [
+  "prefix",
+  "child",
+  "directory",
+  "create",
+  "timestamp",
+  "upload",
+  "share",
+  "version-delete",
+  "share-delete",
+  "trash",
+  "trash-purge",
+] as const;
+it.each(
+  probeBoundaryActions.flatMap((action) =>
+    [0, 1].map((short) => ({ action, short })),
+  ),
+)(
+  "TestBR467_v2_direct_call_pacing_and_budget_bounds probe $action short $short",
+  async ({ action, short }) => {
+    const c = await boundaryComposition(action, short);
+    const cleanup = ["share-delete", "trash", "trash-purge"].includes(action);
+    expect(c.entered).toBe(true);
+    expect(c.count).toBe((cleanup ? 48 : 128) - c.remaining);
+    if (short) {
+      expect(c.actionCalls).toEqual([]);
+      expect(c.laterWrites).toEqual([]);
+      if (cleanup) expect(c.summary.cleanup).toBe("unresolved");
+    } else {
+      expect(c.actionCalls[0]).toMatchObject({
+        route: "item",
+        method: "GET",
+        params: { id: 3 },
+      });
+      expect(c.laterWrites.length).toBeGreaterThan(0);
+    }
+  },
+);
