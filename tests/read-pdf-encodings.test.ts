@@ -424,7 +424,9 @@ it("BR-420 AC-12 simple font encoding (v) a 2^30-byte program inflates at most /
     content,
   });
   expect(await text(bytes, content.length + 1000 + 16383)).toBe("Hello");
-});
+  // Building the 2^30-byte level-9 deflate fixture dominates the run time; it
+  // nears the 5,000 ms default under coverage load (#156).
+}, 30_000);
 it.each([
   ["(x) one 16,384-byte chunk", 20000, 16384],
   ["(y) exactly /Length1 bytes", 1000, 1000],

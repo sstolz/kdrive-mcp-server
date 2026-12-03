@@ -156,7 +156,10 @@ it("TestBR426_v1_AC08_worker_exit_precedes_permit_reuse http-process-stderr", as
         async (response) =>
           ((await response.json()) as { result: unknown }).result,
       );
-    for (let i = 0; i < 100 && workers.records.length === 0; i++) {
+    // Wait for the worker on a wall-clock bound, not an event-loop turn count:
+    // under coverage load the request can need more than 100 turns (#156).
+    const deadline = performance.now() + 1500;
+    while (workers.records.length === 0 && performance.now() < deadline) {
       await turn();
       await microtasks();
     }
