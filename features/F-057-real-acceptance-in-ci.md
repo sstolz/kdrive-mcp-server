@@ -2,11 +2,14 @@
 id: F-057
 title: Protected real-acceptance qualification in CI — token-only setup
 ticket: "#87"
-status: frozen
+status: done
 version: 2
 ---
 
 ## Context
+
+This version was accepted on main `093bcb2` on 2026-12-03
+([#87 acceptance](https://github.com/sstolz/kdrive-mcp-server/issues/87#issuecomment-7376306129)).
 
 F-057 v2 revises frozen v1 under the owner go of 2026-12-01 and binding
 `87-decision-4-owner` (2026-12-02). Maintainers need a token-only protected

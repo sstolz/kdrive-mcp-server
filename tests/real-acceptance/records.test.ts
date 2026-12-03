@@ -10,10 +10,8 @@ import { expect, it } from "vitest";
 it("TestBR471_v2_records_and_result_status", () => {
   for (let n = 460; n <= 473; n++) {
     const text = readFileSync(`business-rules/BR-${n}.md`, "utf8");
-    expect(text).toContain("status: pending acceptance");
-    expect(text).toContain(
-      `source: F-057 v${[460, 463, 468].includes(n) ? 1 : 2}`,
-    );
+    expect(text).toContain("status: active");
+    expect(text).toContain("source: F-057 v2");
     expect(text).toContain(`TestBR${n}_`);
     expect(text).toContain(
       `version: ${[460, 463, 468, 472, 473].includes(n) ? 1 : 2}`,

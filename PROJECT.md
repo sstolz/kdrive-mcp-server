@@ -27,8 +27,8 @@ to this repository lives here.
   work (D-3); the per-milestone plan is in the archive's
   `docs/github-backlog.md` ("Review models").
   Light and standard are picked per AGENTS.md §5.
-- **Authoring:** the Codex CLI authors specs, implementations and records; the
-  orchestrator runs the gate, commits, pushes and merges (D-11).
+- **Authoring:** Claude sub-agents or the Codex CLI, chosen per phase; the
+  orchestrator runs the gate, commits, pushes and merges (D-11, D-14).
 - **Toolchain:** Docker-only (D-4). Companion records repository: none.
 
 ## Toolchain rules (Docker-only)
@@ -128,5 +128,15 @@ quote anyone's words.
   head branch when the PR is merged. This is the owner's standing
   authorization required by AGENTS.md §6 for merged head branches only; any
   other branch, file or data deletion still needs its own go.
+- **D-14 — 2026-12-03 — Claude authors again; Codex optional.** Amends D-11.
+  Claude sub-agents, or the orchestrator for short-path and mechanical work
+  (AGENTS.md §1), may again author specs, implementations, review fixes and
+  records, in a fresh author per phase. The Codex CLI remains an available
+  author under the D-11 rules, chosen per phase by the orchestrator. Claude
+  authoring counts toward the sub-agent budget (D-3); Codex usage still counts
+  on the owner's plan and is noted per ticket. Unchanged: the orchestrator runs
+  the gate, commits, pushes, publishes evidence and merges; authors never
+  push, merge or comment on the forge; reviews stay with the strong and
+  strongest tiers, and a reviewer is at least as capable as the author.
 
 D-8 (Fable 5.2) is folded into D-3.

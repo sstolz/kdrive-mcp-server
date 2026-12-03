@@ -6,7 +6,7 @@ User-facing changes follow Keep a Changelog and Semantic Versioning.
 
 ### Added
 
-- #87 / F-057 v1 (pending acceptance): main-only protected A-only provider
+- #87 / F-057 v1 (superseded by F-057 v2 before acceptance): main-only protected A-only provider
   qualification, bounded direct-call metrics, private intent/ACK cleanup and
   isolated provenance-checked evidence; whole-procedure secret-free PR-CI rehearsal.
 
@@ -28,11 +28,11 @@ User-facing changes follow Keep a Changelog and Semantic Versioning.
 
 ### Changed
 
-- Pending acceptance (#87, F-057 v2): token-only protected qualification with
+- #87 / F-057 v2 (accepted 2026-12-03 on main `093bcb2`; [#87 acceptance](https://github.com/sstolz/kdrive-mcp-server/issues/87#issuecomment-7376306129)): token-only protected qualification with
   owner-created marker discovery, first-create identity binding, bounded retained
   trash inspection, schema-v2 presence evidence and product request headers.
 
-- #87 / BR-015 v8 (pending acceptance): workflow-wide qualification-secret and
+- #87 / BR-015 v8 (superseded by v9 of F-057 v2 before acceptance): workflow-wide qualification-secret and
   protected-environment policy. Qualification never activates later acceptance
   phases or closes #75/#87.
 
