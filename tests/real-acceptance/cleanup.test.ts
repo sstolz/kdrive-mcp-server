@@ -90,6 +90,9 @@ it.each(blockedOwners)(
       components.journal,
     );
     expect(result).toEqual({
+      shareAbsence: expect.any(String) as unknown,
+      shareCleanupAbsence: expect.any(String) as unknown,
+      mutationFailureStatus: expect.any(Object) as unknown,
       identityBinding: variant === "normal" ? "init-match" : "not-attempted",
       fieldPresence: expect.any(Object) as unknown,
       success: false,
@@ -311,14 +314,13 @@ it.each(removalFailures)(
       c.provider.writes.filter((write) => write.id === c.setup.anchor),
     ).toEqual([
       { route: "upload", id: 11 },
-      { route: "upload", id: 11 },
       { route: "timestamp", id: 11 },
     ]);
     // Restoration verifies the anchor once; the clean final state then lists
     // the prefix without re-verifying the anchor (87-code-decision-4-fable F1).
     expect(c.attempted.slice(-3)).toEqual(
       route === "share-delete"
-        ? ["item:GET", "item:GET", "download:GET"]
+        ? ["timestamp:POST", "item:GET", "download:GET"]
         : ["item:GET", "download:GET", "children:GET"],
     );
     const signal = new AbortController().signal;
@@ -358,31 +360,44 @@ it.each(["lost-response", "contradicted-readback", "unverifiable"])(
         throw new Error("share response lost");
       if (route === "share" && method === "GET") {
         shareReads++;
-        if (fault === "unverifiable") throw new Error("share unavailable");
-        if (fault === "contradicted-readback" && shareReads === 1)
+        if (fault === "unverifiable" && shareReads > 1)
+          throw new Error("share unavailable");
+        if (fault === "contradicted-readback" && shareReads === 2)
           return shareReply(false);
       }
       return reply;
     };
     const result = await qualify(c.setup, c.provider, c.operator, c.journal);
-    expect(result.success).toBe(false);
-    expect(result.failure).toBe("probe failed");
-    expect(result.results.share).toBe("not run");
+    expect(result.success).toBe(fault === "lost-response");
+    expect(result.failure).toBe(
+      fault === "lost-response" ? "none" : "probe failed",
+    );
+    expect(result.results.share).toBe("not qualified");
     expect(result.cleanup).toBe(
       fault === "unverifiable" ? "unresolved" : "clean",
     );
     expect(c.journal.unresolved).toBe(fault === "unverifiable");
-    expect(calls.filter((call) => call.startsWith("share"))).toEqual(
-      fault === "unverifiable"
-        ? ["share:POST:12", "share:GET:12", "share:GET:12"]
-        : fault === "lost-response"
+    const sharedCalls = calls.filter((call) => call.startsWith("share"));
+    expect(sharedCalls).toEqual(
+      fault === "lost-response"
+        ? [
+            "share:GET:12",
+            "share:POST:12",
+            "share:GET:12",
+            "share-delete:DELETE:12",
+            "share:GET:12",
+          ]
+        : fault === "contradicted-readback"
           ? [
+              "share:GET:12",
               "share:POST:12",
+              "share:GET:12",
               "share:GET:12",
               "share-delete:DELETE:12",
               "share:GET:12",
             ]
           : [
+              "share:GET:12",
               "share:POST:12",
               "share:GET:12",
               "share:GET:12",
@@ -394,7 +409,7 @@ it.each(["lost-response", "contradicted-readback", "unverifiable"])(
     // the prefix without re-verifying the anchor (87-code-decision-4-fable F1).
     expect(c.attempted.slice(-3)).toEqual(
       fault === "unverifiable"
-        ? ["item:GET", "item:GET", "download:GET"]
+        ? ["timestamp:POST", "item:GET", "download:GET"]
         : ["item:GET", "download:GET", "children:GET"],
     );
     expect(
@@ -501,6 +516,9 @@ it.each(candidateDenials)(
     expect(denials).toBe(1);
     expect(c.operator.tokenLost).toBe(false);
     expect(result).toEqual({
+      shareAbsence: expect.any(String) as unknown,
+      shareCleanupAbsence: expect.any(String) as unknown,
+      mutationFailureStatus: expect.any(Object) as unknown,
       identityBinding: "init-match",
       fieldPresence: expect.any(Object) as unknown,
       success,
@@ -526,7 +544,7 @@ it.each(candidateDenials)(
     // the timestamp setter unqualified the anchor is never written, so only
     // the final state verifies it, after listing the prefix.
     const finalCalls: Record<string, string[]> = {
-      "share-delete": ["item:GET", "item:GET", "download:GET"],
+      "share-delete": ["timestamp:POST", "item:GET", "download:GET"],
       timestamp: ["children:GET", "item:GET", "download:GET"],
     };
     expect(c.attempted.slice(-3)).toEqual(
@@ -593,7 +611,7 @@ import {
 } from "./v2-double.ts";
 
 it.each([false, true])(
-  "TestBR466_v2_bootstrap_anchor_and_finalizer_reconciliation",
+  "TestBR466_v3_bootstrap_anchor_and_finalizer_reconciliation",
   async (bootstrap) => {
     const c = v2Composition({ bootstrap });
     const result = await c.summary();
@@ -674,7 +692,7 @@ it.each([
   "duplicate-anchor",
   "live-child",
 ])(
-  "TestBR466_v2_bootstrap_anchor_and_finalizer_reconciliation",
+  "TestBR466_v3_bootstrap_anchor_and_finalizer_reconciliation",
   async (variant) => {
     const c = v2Composition();
     if (variant === "content") c.content.set(11, "changed-canary");
@@ -705,7 +723,7 @@ it.each([
 );
 
 it.each(["missing", "null", "invalid", "foreign"])(
-  "TestBR466_v2_bootstrap_anchor_and_finalizer_reconciliation",
+  "TestBR466_v3_bootstrap_anchor_and_finalizer_reconciliation",
   async (variant) => {
     for (const bootstrap of [false, true]) {
       const c = v2Composition({ bootstrap });
@@ -775,7 +793,7 @@ it.each(["missing", "null", "invalid", "foreign"])(
 );
 
 it.each(["intent", "dispatch", "readback", "ack"])(
-  "TestBR466_v2_bootstrap_anchor_and_finalizer_reconciliation",
+  "TestBR466_v3_bootstrap_anchor_and_finalizer_reconciliation",
   async (checkpoint) => {
     const c = v2Composition({ bootstrap: true });
     let injected = false;
@@ -825,7 +843,7 @@ it.each(["intent", "dispatch", "readback", "ack"])(
 );
 
 it.each(["zero", "multiple", "incomplete", "wrong-owner", "exact"])(
-  "TestBR466_v2_bootstrap_anchor_and_finalizer_reconciliation",
+  "TestBR466_v3_bootstrap_anchor_and_finalizer_reconciliation",
   async (variant) => {
     const c = v2Composition();
     let lost = false;
@@ -882,7 +900,7 @@ it.each([
   "partial-eight",
   "eight",
 ])(
-  "TestBR466_v2_bootstrap_anchor_and_finalizer_reconciliation",
+  "TestBR466_v3_bootstrap_anchor_and_finalizer_reconciliation",
   async (variant) => {
     const c = v2Composition({ purge: 405 });
     const count = ["partial-eight", "eight"].includes(variant) ? 8 : 1;
@@ -936,7 +954,7 @@ it.each([
   "fallback-found",
   "fallback-missing",
 ])(
-  "TestBR466_v2_bootstrap_anchor_and_finalizer_reconciliation",
+  "TestBR466_v3_bootstrap_anchor_and_finalizer_reconciliation",
   async (variant) => {
     const c = v2Composition();
     c.items.set(100, retained(100));
@@ -1003,7 +1021,7 @@ it.each([
 );
 
 it.each(["empty-filter", "partial-filter", "honored"])(
-  "TestBR466_v2_bootstrap_anchor_and_finalizer_reconciliation",
+  "TestBR466_v3_bootstrap_anchor_and_finalizer_reconciliation",
   async (variant) => {
     const c = v2Composition({ purge: 405 });
     c.faults.push((call, reply) =>

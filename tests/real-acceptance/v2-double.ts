@@ -66,7 +66,7 @@ export function v2Composition(
     purge?: number;
   } = {},
 ) {
-  // Expected v2 Setup contract: no caller-supplied identity/drive/target state.
+  // Token-only Setup contract: no caller-supplied identity/drive/target state.
   const setup: Setup = { token: "private-canary" };
   const items = new Map<number, Record<string, unknown>>();
   const content = new Map<number, string>();
@@ -162,7 +162,18 @@ export function v2Composition(
           data: version ? [{ id: 1 }] : [],
         });
       case "share":
-        return jsonReply({ result: "success", data: { enabled: shared } });
+        return jsonReply({
+          result: "success",
+          data: shared
+            ? {
+                url: "private-link-canary",
+                file_id: params.id,
+                right: "public",
+                valid_until: null,
+                access_blocked: false,
+              }
+            : null,
+        });
       case "trash-read":
         return trashResponse(params);
       default:
@@ -204,7 +215,8 @@ export function v2Composition(
     }
     if (route === "timestamp") {
       if (options.setter) return { status: options.setter };
-      Object.assign(items.get(params.id!)!, body);
+      content.set(params.id!, String(body));
+      items.get(params.id!)!.last_modified_at = params.modified;
     } else return modifyResponse(call);
     return jsonReply({ result: "success", data: items.get(params.id!) });
   }

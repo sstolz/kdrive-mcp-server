@@ -1,3 +1,9 @@
+import {
+  ABSENCE_FORMS,
+  CLEANUP_ABSENCE_FORMS,
+  MUTATIONS,
+  FAILURE_CLASSES,
+} from "./v3-protocol.ts";
 import { PRESENCE_FIELDS } from "./presence.ts";
 import { object, array } from "./admission.ts";
 import { ROUTES } from "./operator.ts";
@@ -156,6 +162,7 @@ function validateSuccess(
     if (
       summary.policy !== "qualified" ||
       summary.failure !== "none" ||
+      summary.shareCleanupAbsence === "not-proven" ||
       !["clean", "retained trash/history"].includes(String(summary.cleanup)) ||
       summary.localState !== "removed" ||
       results.inventory !== "qualified" ||
@@ -179,6 +186,9 @@ export function validateSummary(input: unknown): Summary {
     throw new Error("schema size");
   const summary = object(input);
   keys(summary, [
+    "shareAbsence",
+    "shareCleanupAbsence",
+    "mutationFailureStatus",
     "identityBinding",
     "fieldPresence",
     "version",
@@ -197,7 +207,12 @@ export function validateSummary(input: unknown): Summary {
     "pacingWait",
     "localState",
   ]);
-  one(summary.version, [2]);
+  one(summary.version, [3]);
+  one(summary.shareAbsence, ABSENCE_FORMS);
+  one(summary.shareCleanupAbsence, CLEANUP_ABSENCE_FORMS);
+  const failures = object(summary.mutationFailureStatus);
+  keys(failures, [...MUTATIONS]);
+  for (const status of Object.values(failures)) one(status, FAILURE_CLASSES);
   one(summary.identityBinding, [
     "init-match",
     "first-create-bound",

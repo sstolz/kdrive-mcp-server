@@ -1,3 +1,5 @@
+import { timestampRoute } from "./timestamp-route.ts";
+import { SHARE_BODY } from "./v3-protocol.ts";
 import { Agent, request } from "node:https";
 import type { Duplex } from "node:stream";
 import { object } from "./admission.ts";
@@ -95,15 +97,38 @@ export async function productionProvider(
           : routes.trash(params.drive, Number(id(params.id)));
       }
       case "create":
-      case "upload": {
+      case "upload":
+      case "timestamp": {
+        if (alias === "timestamp") {
+          id(params.id);
+          if (
+            Object.keys(params).some(
+              (key) =>
+                ![
+                  "drive",
+                  "id",
+                  "parent",
+                  "name",
+                  "size",
+                  "conflict",
+                  "modified",
+                ].includes(key),
+            ) ||
+            params.conflict !== "version"
+          )
+            throw new Error("timestamp route refused");
+        }
         const bytes = typeof body === "string" ? body : "qualification";
-        return mutationRoutes.upload(
+        const base = mutationRoutes.upload(
           params.drive,
           Number(params.parent),
           params.name ?? "",
           Buffer.byteLength(bytes),
           alias === "create" ? "error" : "version",
         );
+        return alias === "timestamp"
+          ? timestampRoute(base, Number(params.modified))
+          : base;
       }
       case "version-delete":
         return {
@@ -119,11 +144,6 @@ export async function productionProvider(
         return {
           template: "/2/drive/{d}/files/{f}/versions",
           target: `/2/drive/${driveId}/files/${id(params.id)}/versions`,
-        };
-      case "timestamp":
-        return {
-          template: "/2/drive/{d}/files/{f}",
-          target: `/2/drive/${driveId}/files/${id(params.id)}`,
         };
       case "share":
       case "share-delete":
@@ -217,19 +237,20 @@ export async function productionProvider(
     }
   }
   function parse(status: number, body: Buffer | undefined): Reply {
-    if (status < 200 || status >= 300 || !body?.length) return { status };
+    if (status < 200 || status >= 300) return { status };
+    if (!body?.length) return { status, emptyBody: true };
     try {
       const raw = object(JSON.parse(body.toString("utf8")) as unknown);
-      if (raw.result !== "success") throw new Error("envelope");
+
       return {
         status,
         raw,
-        data: raw.data,
+        data: raw.result === "success" ? raw.data : undefined,
         has_more: raw.has_more,
         cursor: raw.cursor,
       };
     } catch {
-      throw new Error("response not qualified");
+      return { status, emptyBody: false };
     }
   }
   return {
@@ -260,7 +281,13 @@ export async function productionProvider(
         lookup: productionLookup,
         connect: productionConnect,
       });
-      const upload = alias === "upload" || alias === "create";
+      if (
+        alias === "share" &&
+        JSON.stringify(body) !== JSON.stringify(SHARE_BODY)
+      )
+        throw new Error("share body refused");
+      const upload =
+        alias === "upload" || alias === "create" || alias === "timestamp";
       const uploadBody = typeof body === "string" ? body : "qualification";
       const payload = upload ? uploadBody : JSON.stringify(body ?? {});
       const bytes = method === "DELETE" ? undefined : Buffer.from(payload);

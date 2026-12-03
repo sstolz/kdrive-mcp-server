@@ -30,6 +30,7 @@ it("TestBR461_setup_pending_B_and_token_failure", async () => {
       "item",
       "timestamp",
       "item",
+      "download",
       ...ancestry,
       "item",
       "upload",
@@ -39,6 +40,7 @@ it("TestBR461_setup_pending_B_and_token_failure", async () => {
       "upload",
       "download",
       "versions",
+      "share",
       ...ancestry,
       "item",
       "share",
@@ -63,12 +65,7 @@ it("TestBR461_setup_pending_B_and_token_failure", async () => {
       "download",
       ...ancestry,
       "item",
-      "upload",
-      "download",
-      ...ancestry,
-      "item",
       "timestamp",
-      "item",
       "item",
       "download",
       // Clean final state lists the prefix; the anchor was verified just above.
@@ -435,7 +432,7 @@ it("TestBR462_v2_secret_lifetime_and_evidence_canaries", async () => {
     request.route === "share"
       ? jsonReply({
           result: "success",
-          data: { enabled: false, privateUrl: "private-url-canary" },
+          data: { url: "private-url-canary", file_id: 20, right: "public" },
           privateError: "private-error-canary",
         })
       : reply,

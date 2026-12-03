@@ -33,9 +33,11 @@ export interface Params {
   size?: number;
   conflict?: "error" | "version";
   version?: number;
+  modified?: number;
 }
 export interface Reply {
   status: number;
+  emptyBody?: boolean;
   raw?: Record<string, unknown>;
   headers?: Record<string, string>;
   result?: unknown;
@@ -91,6 +93,9 @@ export type IdentityBinding =
   | "unresolved"
   | "not-attempted";
 export interface ProbeResult {
+  shareAbsence: import("./v3-protocol.ts").ShareAbsence;
+  shareCleanupAbsence: import("./v3-protocol.ts").CleanupAbsence;
+  mutationFailureStatus: import("./v3-protocol.ts").MutationFailures;
   fieldPresence?: import("./presence.ts").FieldPresence;
   identityBinding?: IdentityBinding;
   success: boolean;
@@ -122,20 +127,23 @@ export async function call(
   expectedAccess = route === "trash-read"
     ? params.id !== undefined
     : !exploratory(route, method),
+  onDispatch?: () => void,
 ) {
-  operator.reserve(route === "download" ? 2 : 1, 24);
+  operator.reserve(route === "download" ? 2 : 1, 47);
   const reply = await operator.call(
     route,
     method,
-    (signal) =>
-      provider.request(
+    (signal) => {
+      onDispatch?.();
+      return provider.request(
         route,
         method,
         { drive: "drive" in setup ? setup.drive : 0, ...params },
         body,
         signal,
         setup.token,
-      ),
+      );
+    },
     expectedAccess,
   );
   if (route === "download" && reply.status === 302) {
@@ -151,8 +159,8 @@ export async function call(
 /** Fixed fail-closed provider predicates; synthetic success is not observation. */
 export const providerChecks = {
   share(reply: Reply): boolean | undefined {
-    const enabled = object(reply.data).enabled;
-    return typeof enabled === "boolean" ? enabled : undefined;
+    const data = object(reply.data);
+    return typeof data.right === "string" ? data.right : undefined;
   },
   versions(reply: Reply): number[] | undefined {
     if (!Array.isArray(reply.data)) return undefined;

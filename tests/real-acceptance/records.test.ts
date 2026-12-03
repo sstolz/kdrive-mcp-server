@@ -7,16 +7,19 @@ import { composition, runtimeDeps } from "./support.ts";
 import { routeComposition } from "./route-double.ts";
 import { readFileSync } from "node:fs";
 import { expect, it } from "vitest";
-it("TestBR471_v2_records_and_result_status", () => {
-  for (let n = 460; n <= 473; n++) {
+it("TestBR471_v3_records_and_result_status", () => {
+  for (let n = 460; n <= 474; n++) {
     const text = readFileSync(`business-rules/BR-${n}.md`, "utf8");
-    expect(text).toContain("status: active");
-    expect(text).toContain("source: F-057 v2");
+    const revised = [464, 466, 471, 472, 474].includes(n);
+    expect(text).toContain(
+      `status: ${revised ? "pending acceptance" : "active"}`,
+    );
+    expect(text).toContain(`source: F-057 v${revised ? 3 : 2}`);
     expect(text).toContain(`TestBR${n}_`);
     expect(text).toContain(
-      `version: ${[460, 463, 468, 472, 473].includes(n) ? 1 : 2}`,
+      `version: ${[464, 466, 471].includes(n) ? 3 : [460, 463, 468, 473, 474].includes(n) ? 1 : 2}`,
     );
-    if (![460, 463, 468, 472, 473].includes(n))
+    if (![460, 463, 468, 472, 473, 474].includes(n))
       expect(text).toMatch(/## History[\s\S]*v2[\s\S]*F-057/u);
   }
   expect(readFileSync("business-rules/BR-015.md", "utf8")).toContain(
@@ -134,7 +137,7 @@ const renderingCases = [
     success: false,
     cleanup: "clean",
     changes: {
-      share: "not run",
+      share: "not qualified",
       versionDelete: "not run",
     },
   },
@@ -153,7 +156,7 @@ const renderingCases = [
 const casesWithB = renderingCases.flatMap((entry) =>
   [false, true].map((B) => ({ ...entry, B })),
 );
-it.each(casesWithB)("TestBR471_v2_records_and_result_status", async (entry) => {
+it.each(casesWithB)("TestBR471_v3_records_and_result_status", async (entry) => {
   const c =
     entry.candidate === "uncertain"
       ? composition({ fault: "cleanup" })
@@ -205,7 +208,7 @@ it.each(casesWithB)("TestBR471_v2_records_and_result_status", async (entry) => {
     expect(render(summary)).toContain(line);
 });
 
-it("TestBR471_v2_records_and_result_status retained capacity documentation", () => {
+it("TestBR471_v3_records_and_result_status retained capacity documentation", () => {
   const docs = readFileSync("docs/real-acceptance.md", "utf8");
   expect(docs).toContain("at most 8 retained children");
   expect(docs).toContain("eight");
@@ -217,7 +220,7 @@ it("TestBR471_v2_records_and_result_status retained capacity documentation", () 
   );
 });
 
-it("TestBR471_v2_records_and_result_status token-only recovery documentation", () => {
+it("TestBR471_v3_records_and_result_status token-only recovery documentation", () => {
   const docs = readFileSync("docs/real-acceptance.md", "utf8");
   for (const phrase of [
     "ACCEPTANCE_A_TOKEN",
@@ -251,7 +254,7 @@ it("TestBR471_v2_records_and_result_status token-only recovery documentation", (
 });
 
 import { v2Composition } from "./v2-double.ts";
-it("TestBR471_v2_records_and_result_status successful unavailable setter status", async () => {
+it("TestBR471_v3_records_and_result_status successful unavailable setter status", async () => {
   const c = v2Composition({ setter: 405 });
   const summary = await c.summary();
   expect(summary).toMatchObject({

@@ -48,7 +48,7 @@ export function providerDouble(setup: Setup, options: Options) {
   const content = new Map<number, string>([[11, setup.initial]]);
   let nextId = 12;
   let lostReadback = false;
-  let shareEnabled = false;
+  let sharePresent = false;
 
   function inventory(): Reply {
     const drives = [{ id: 101, role: "admin" }];
@@ -103,7 +103,7 @@ export function providerDouble(setup: Setup, options: Options) {
       case "versions":
         return options.unsupported ? { status: 405 } : versionReply([1]);
       case "share":
-        return options.unsupported ? { status: 405 } : shareReply(shareEnabled);
+        return options.unsupported ? { status: 405 } : shareReply(sharePresent);
       case "trash-read":
         return params.id === undefined
           ? {
@@ -139,7 +139,8 @@ export function providerDouble(setup: Setup, options: Options) {
   }
   function timestamp(params: Params, body: unknown): Reply {
     if (options.unsupported) return { status: 405 };
-    Object.assign(items.get(params.id!)!, body);
+    content.set(params.id!, String(body));
+    items.get(params.id!)!.last_modified_at = params.modified;
     return { status: 200, data: items.get(params.id!) };
   }
   function dispose(params: Params): Reply {
@@ -172,10 +173,10 @@ export function providerDouble(setup: Setup, options: Options) {
       case "timestamp":
         return timestamp(params, body);
       case "share":
-        if (method === "POST" && !options.unsupported) shareEnabled = true;
+        if (method === "POST" && !options.unsupported) sharePresent = true;
         return read(route, params);
       case "share-delete":
-        shareEnabled = false;
+        sharePresent = false;
         return { status: 200 };
       case "trash":
         return dispose(params);
@@ -194,10 +195,17 @@ export function providerDouble(setup: Setup, options: Options) {
     tokenCalls: [],
     writes: [],
     trashed: false,
-    shareState: () => shareEnabled,
+    shareState: () => sharePresent,
     request: (route, method, params, body, _signal, token) => {
       provider.tokenCalls.push({ route, token });
-      return Promise.resolve().then(() => respond(route, method, params, body));
+      return Promise.resolve().then(() => {
+        const reply = respond(route, method, params, body);
+        return reply.status >= 200 &&
+          reply.status < 300 &&
+          (method !== "DELETE" || reply.data !== undefined)
+          ? { ...reply, result: "success" }
+          : reply;
+      });
     },
   };
   return provider;

@@ -1,3 +1,13 @@
+import {
+  ACTION_ATTEMPTS,
+  SHARE_BODY,
+  definite,
+  linkId,
+  shareAbsence,
+  absent,
+  recordFailure,
+  type MutationFailures,
+} from "./v3-protocol.ts";
 import { randomBytes } from "node:crypto";
 import { array, object } from "./admission.ts";
 import { Presence } from "./presence.ts";
@@ -110,7 +120,7 @@ function validateUpload(
 function isCreateAlias(route: Alias) {
   return route === "directory" || route === "create";
 }
-/** BR-464 v2: validate provider write coordinates before dispatch. */
+/** BR-464 v3: validate provider write coordinates before dispatch. */
 export function validateMutationAlias(
   route: Alias,
   params: Partial<Params>,
@@ -127,12 +137,31 @@ export function validateMutationAlias(
   const child =
     target.childName !== "" && target.child !== 0 && params.id === target.child;
   const anchor = target.anchor !== 0 && params.id === target.anchor;
-  if (route === "upload") {
+  if (route === "upload" || route === "timestamp") {
     validateUpload(params, target, child, anchor);
-    return;
-  }
-  if (route === "timestamp") {
-    if (!child && !(anchor && target.setterQualified))
+    if (
+      route === "timestamp" &&
+      Object.keys(params).some(
+        (key) =>
+          ![
+            "drive",
+            "id",
+            "parent",
+            "name",
+            "size",
+            "conflict",
+            "modified",
+          ].includes(key),
+      )
+    )
+      throw new Error("timestamp query refused");
+    if (params.conflict !== "version")
+      throw new Error("upload conflict refused");
+    if (
+      route === "timestamp" &&
+      (params.modified !== (child ? 1700000001 : 1700000000) ||
+        (anchor && !target.setterQualified))
+    )
       throw new Error("timestamp target refused");
     return;
   }
@@ -148,7 +177,7 @@ export function validateMutationAlias(
   )
     throw new Error("target refused");
 }
-/** BR-464–466 v2: all writable references are obtained in this execution. */
+/** BR-464/466 v3: all writable references are obtained in this execution. */
 export async function qualifyDiscovered(
   input: Setup,
   provider: Provider,
@@ -158,6 +187,9 @@ export async function qualifyDiscovered(
   const presence = new Presence();
   let binding = "not-attempted" as IdentityBinding;
   const result: ProbeResult = {
+    shareAbsence: "not-run",
+    shareCleanupAbsence: "not-run",
+    mutationFailureStatus: {},
     success: false,
     results: {
       identity: "not qualified",
@@ -191,8 +223,7 @@ export async function qualifyDiscovered(
     childName = "",
     childCreateAttempted = false,
     anchorChanged = false;
-  let shareReadUnavailable = false,
-    shareAttempted = false,
+  let shareAttempted = false,
     disposed = false,
     complete = false,
     safe = false;
@@ -213,6 +244,7 @@ export async function qualifyDiscovered(
     params: Partial<Params> = {},
     method: Method = "GET",
     body?: unknown,
+    onDispatch?: () => void,
   ) => {
     const reply = await call(
       setup,
@@ -222,6 +254,8 @@ export async function qualifyDiscovered(
       method,
       params,
       body,
+      undefined,
+      onDispatch,
     );
     // Production preserves the parsed envelope. Doubles can supply its projection.
     const raw =
@@ -257,6 +291,7 @@ export async function qualifyDiscovered(
     return item;
   };
   const list = async (id: number) => {
+    operator.reserve(ACTION_ATTEMPTS.listing, 47);
     const items: Record<string, unknown>[] = [],
       ids = new Set<number>(),
       cursors = new Set<string>();
@@ -385,7 +420,10 @@ export async function qualifyDiscovered(
     bootstrap = false,
   ) => {
     const create = isCreateAlias(route);
-    operator.reserve(create ? 24 : 12, 48);
+    operator.reserve(
+      ACTION_ATTEMPTS[route as keyof typeof ACTION_ATTEMPTS],
+      47,
+    );
     await ancestry();
     if (!safe) throw new Error("boundary unavailable");
     await verifyMutationTarget(route, params, bootstrap);
@@ -412,7 +450,39 @@ export async function qualifyDiscovered(
       binding = "unresolved";
     }
     try {
-      const reply = await read(route, params, mutationMethod(route), body);
+      let dispatched = false;
+      let reply: Reply;
+      try {
+        reply = await read(route, params, mutationMethod(route), body, () => {
+          dispatched = true;
+          if (route === "share") {
+            shareAttempted = true;
+            result.shareCleanupAbsence = "not-proven";
+          }
+        });
+      } catch (error) {
+        if (dispatched)
+          recordFailure(
+            result.mutationFailureStatus,
+            route as keyof MutationFailures,
+          );
+        if (route === "share" || route === "timestamp") {
+          intent.state = "unresolved";
+          journal.record(intent);
+          return { status: 0 };
+        }
+        throw error;
+      }
+      recordFailure(
+        result.mutationFailureStatus,
+        route as keyof MutationFailures,
+        reply,
+      );
+      if ((route === "share" || route === "timestamp") && !definite(reply)) {
+        intent.state = "unresolved";
+        journal.record(intent);
+        return reply;
+      }
       if (settleUnavailable(reply, route, params, intent)) return reply;
       good(reply);
       await verify(reply);
@@ -490,6 +560,7 @@ export async function qualifyDiscovered(
   };
   const reconcile = async () => {
     if (!pending) return;
+    operator.reserve(ACTION_ATTEMPTS.reconcile, 47);
     const intent = pending;
     const matches = (await list(intent.parent)).filter(
       (item) => item.name === intent.name,
@@ -618,6 +689,7 @@ export async function qualifyDiscovered(
     }
     let selected: Record<string, unknown>[];
     try {
+      operator.reserve(ACTION_ATTEMPTS.control, 47);
       selected = await trashPage(!trashFallback, true);
       if (!selected.some((item) => item.id === child) && !trashFallback) {
         selected = await trashPage(false);
@@ -649,20 +721,35 @@ export async function qualifyDiscovered(
       ? "not qualified"
       : "qualified";
   };
-  const stamp = async (id: number, seconds: number) =>
-    mutate("timestamp", { id }, { last_modified_at: seconds }, async () => {
-      if (
-        (
-          await exact(
-            id,
-            setup.prefix,
-            id === child ? childName : ANCHOR,
-            "file",
-          )
-        ).last_modified_at !== seconds
-      )
-        throw new Error("timestamp contradiction");
-    });
+  const stamp = async (id: number, seconds: number, bytes: string) => {
+    let matches = false;
+    const reply = await mutate(
+      "timestamp",
+      {
+        id,
+        parent: setup.prefix,
+        name: id === child ? childName : ANCHOR,
+        conflict: "version",
+        modified: seconds,
+      },
+      bytes,
+      async (answer) => {
+        if (numeric(object(answer.data).id) !== id)
+          throw new Error("upload contradiction");
+        const item = await exact(
+          id,
+          setup.prefix,
+          id === child ? childName : ANCHOR,
+          "file",
+        );
+        if ((await content(id)) !== bytes)
+          throw new Error("upload contradiction");
+        matches = item.last_modified_at === seconds;
+        if (!matches && id !== child) throw new Error("anchor contradiction");
+      },
+    );
+    return { reply, qualified: definite(reply) && matches };
+  };
   const upload = async (id: number, bytes: string) =>
     mutate(
       "upload",
@@ -698,28 +785,34 @@ export async function qualifyDiscovered(
       result.cleanup = "unresolved";
       if (shareAttempted && bound)
         shareClean = await guard(async () => {
-          if (shareReadUnavailable) throw new Error("share read unavailable");
-          const check = await read("share", { id: child });
-          if (check.status === 404) return;
-          if (unsupported(check)) throw new Error("share unresolved");
-          const enabled = providerChecks.share(good(check));
-          if (enabled === false) return;
-          if (enabled !== true) throw new Error("share unresolved");
+          operator.reserve(ACTION_ATTEMPTS.shareCleanup, 47);
+          let check: Reply | undefined;
+          try {
+            check = await read("share", { id: child });
+          } catch {
+            /* Confined removal still follows. */
+          }
+          const form = shareAbsence(check);
+          if (absent(form)) {
+            result.shareCleanupAbsence = form;
+            return;
+          }
+          const different = check && linkId(check);
+          if (different !== undefined && different !== String(child))
+            throw new Error("share unresolved");
+          let removed = false;
           const removal = await mutate(
             "share-delete",
             { id: child },
             undefined,
             async () => {
-              const reply = await read("share", { id: child });
-              if (
-                reply.status !== 404 &&
-                (unsupported(reply) ||
-                  providerChecks.share(good(reply)) !== false)
-              )
-                throw new Error("share unresolved");
+              const form = shareAbsence(await read("share", { id: child }));
+              if (!absent(form)) throw new Error("share unresolved");
+              result.shareCleanupAbsence = form;
+              removed = true;
             },
           );
-          if (unsupported(removal)) {
+          if (!removed || removal.status < 200 || removal.status >= 300) {
             result.results.share = "not qualified";
             throw new Error("share unresolved");
           }
@@ -732,15 +825,12 @@ export async function qualifyDiscovered(
     let restored = true;
     if (anchorChanged && bound)
       restored = await guard(async () => {
+        operator.reserve(ACTION_ATTEMPTS.restore, 47);
         const current = await content(setup.anchor);
         if (current !== anchorExpected && current !== CONTENT)
           throw new Error("anchor unresolved");
-        if (
-          unsupported(await upload(setup.anchor, CONTENT)) ||
-          unsupported(await stamp(setup.anchor, MODIFIED))
-        )
+        if (!(await stamp(setup.anchor, MODIFIED, CONTENT)).qualified)
           throw new Error("restore unavailable");
-        await verifyAnchor(CONTENT, true);
       });
     return restored;
   };
@@ -859,7 +949,7 @@ export async function qualifyDiscovered(
     setup.prefix = await find(marker, PREFIX, "dir");
     if (!setup.prefix) {
       // Reserve bootstrap, all dependent probes and cleanup before its first write.
-      operator.reserve(112, 48);
+      operator.reserve(ACTION_ATTEMPTS.prefix, 47);
       setup.prefix = await create(true, marker, PREFIX, "", true);
     }
     const live = await list(setup.prefix);
@@ -887,22 +977,19 @@ export async function qualifyDiscovered(
     }
   };
   const probeAnchor = async () => {
-    const setter = await stamp(child, MODIFIED + 1);
-    result.results.timestamp = unsupported(setter)
-      ? "not qualified"
-      : "qualified";
-    if (!unsupported(setter)) {
+    const setter = await stamp(child, MODIFIED + 1, "qualification-timestamp");
+    result.results.timestamp = setter.qualified ? "qualified" : "not qualified";
+    if (setter.qualified) {
       if (!setup.anchor) {
         setup.anchor = await create(
           false,
           setup.prefix,
           ANCHOR,
-          CONTENT,
+          "kdrive-mcp-acceptance-anchor-placeholder\n",
           false,
         );
-        if (unsupported(await stamp(setup.anchor, MODIFIED)))
+        if (!(await stamp(setup.anchor, MODIFIED, CONTENT)).qualified)
           throw new Error("anchor timestamp unavailable");
-        await verifyAnchor(CONTENT, true);
       }
       anchorExpected = `${CONTENT}${childName}`;
       anchorChanged = true;
@@ -924,27 +1011,51 @@ export async function qualifyDiscovered(
       ? undefined
       : providerChecks.versions(good(versionReply));
     result.results.versions = versions ? "qualified" : "not qualified";
-    shareAttempted = true;
-    const share = await mutate(
-      "share",
-      { id: child },
-      { enabled: true },
-      async () => {
-        const check = await read("share", { id: child });
-        if (unsupported(check)) {
-          result.results.share = "not qualified";
-          shareReadUnavailable = true;
-          return;
-        }
-        if (providerChecks.share(good(check)) !== true)
-          throw new Error("share contradiction");
-      },
-    );
-    if (unsupported(share)) {
-      shareAttempted = false;
-      result.results.share = "not qualified";
-    } else if (result.results.share !== "not qualified")
-      result.results.share = "qualified";
+    result.results.share = "not qualified";
+    let reserved = false;
+    try {
+      operator.reserve(ACTION_ATTEMPTS.shareAction, 7);
+      reserved = true;
+    } catch {
+      /* No share request on refusal. */
+    }
+    if (reserved) {
+      let pre: Reply | undefined;
+      let preDispatched = false;
+      try {
+        pre = await read("share", { id: child }, "GET", undefined, () => {
+          preDispatched = true;
+        });
+      } catch {
+        /* Absence remains unproven. */
+      }
+      if (preDispatched) result.shareAbsence = shareAbsence(pre);
+      if (absent(result.shareAbsence)) {
+        const share = await mutate(
+          "share",
+          { id: child },
+          SHARE_BODY,
+          async () => {
+            let check: Reply;
+            try {
+              check = await read("share", { id: child });
+            } catch {
+              return;
+            }
+            const form = shareAbsence(check);
+            const id = definite(check) ? linkId(check) : undefined;
+            if (absent(form) || (id !== undefined && id !== String(child)))
+              throw new Error("share contradiction");
+            if (id === String(child)) {
+              if (object(check.data).right !== "public")
+                throw new Error("share contradiction");
+              result.results.share = "qualified";
+            }
+          },
+        );
+        if (!definite(share)) result.results.share = "not qualified";
+      }
+    }
     result.results.versionDelete = "not qualified";
     if (versions?.[0] !== undefined) {
       const version = versions[0];
@@ -970,7 +1081,7 @@ export async function qualifyDiscovered(
     await discoverMarker(data);
     await preparePrefix();
     await prepareCapacity();
-    operator.reserve(64, 48);
+    operator.reserve(ACTION_ATTEMPTS.child, 47);
     childName = runName();
     child = await create(
       false,

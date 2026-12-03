@@ -91,16 +91,23 @@ const presenceFields = [
   "itemStatus",
   "itemCreatedBy",
   "itemLastModifiedAt",
-  "shareEnabled",
+  "shareUrl",
+  "shareFileId",
+  "shareRight",
+  "shareValidUntil",
+  "shareAccessBlocked",
   "versionId",
   "trashStatus",
   "trashParentId",
   "trashCreatedBy",
   "scopedTrashHasMore",
 ] as const;
-export function v2Summary() {
+export function v3Summary() {
   return {
-    version: 2,
+    version: 3,
+    shareAbsence: "not-run",
+    shareCleanupAbsence: "not-run",
+    mutationFailureStatus: {},
     mode: "qualification",
     sha: "a".repeat(40),
     run: "123",
@@ -175,7 +182,7 @@ const rawPresenceCases = [
       "itemLastModifiedAt",
     ],
   },
-  { route: "share", raw: { data: { enabled: null } }, keys: ["shareEnabled"] },
+  { route: "share", raw: { data: { url: null } }, keys: ["shareUrl"] },
   { route: "versions", raw: { data: [{ id: null }] }, keys: ["versionId"] },
   {
     route: "trash-read",
@@ -192,10 +199,10 @@ const rawPresenceCases = [
   },
 ] as const;
 it.each(rawPresenceCases)(
-  "TestBR472_field_presence_schema_and_canaries",
+  "TestBR472_v2_field_presence_schema_and_canaries",
   ({ route, raw, keys }) => {
     const presence = new Presence();
-    expect(presence.snapshot()).toEqual(v2Summary().fieldPresence);
+    expect(presence.snapshot()).toEqual(v3Summary().fieldPresence);
     presence.observe(route, raw, { parent: 10 });
     expect(presence.snapshot()).toEqual(
       Object.fromEntries(
@@ -206,7 +213,7 @@ it.each(rawPresenceCases)(
       ),
     );
     presence.observe(route, { data: [] });
-    const summary = { ...v2Summary(), fieldPresence: presence.snapshot() };
+    const summary = { ...v3Summary(), fieldPresence: presence.snapshot() };
     const rendered = render(validateSummary(summary));
     expect(rendered).not.toContain("private-");
     for (const key of presenceFields)
@@ -217,7 +224,7 @@ it.each(rawPresenceCases)(
 );
 
 it.each(["empty", "known", "unknown-null", "unknown-data"])(
-  "TestBR472_field_presence_schema_and_canaries",
+  "TestBR472_v2_field_presence_schema_and_canaries",
   (variant) => {
     const presence = new Presence();
     presence.observe(
@@ -251,30 +258,33 @@ it.each([
   "contradiction",
   "unresolved",
   "not-attempted",
-])("TestBR472_field_presence_schema_and_canaries", async (identityBinding) => {
-  const summary = { ...v2Summary(), identityBinding };
-  expect(validateSummary(summary)).toEqual(summary);
-  expect(render(validateSummary(summary))).toContain(
-    `identityBinding: ${identityBinding}`,
-  );
-  const publisher = githubDouble(summary);
-  await publish(summary, publisher);
-  expect(publisher.comments).toHaveLength(1);
-  expect(publisher.rendered[0]).toContain(
-    `identityBinding: ${identityBinding}`,
-  );
-});
+])(
+  "TestBR472_v2_field_presence_schema_and_canaries",
+  async (identityBinding) => {
+    const summary = { ...v3Summary(), identityBinding };
+    expect(validateSummary(summary)).toEqual(summary);
+    expect(render(validateSummary(summary))).toContain(
+      `identityBinding: ${identityBinding}`,
+    );
+    const publisher = githubDouble(summary);
+    await publish(summary, publisher);
+    expect(publisher.comments).toHaveLength(1);
+    expect(publisher.rendered[0]).toContain(
+      `identityBinding: ${identityBinding}`,
+    );
+  },
+);
 
-it("TestBR472_field_presence_schema_and_canaries", async () => {
+it("TestBR472_v2_field_presence_schema_and_canaries", async () => {
   const invalid: unknown[] = [];
   for (const field of presenceFields) {
-    const missing = { ...v2Summary().fieldPresence };
+    const missing = { ...v3Summary().fieldPresence };
     delete missing[field];
-    invalid.push({ ...v2Summary(), fieldPresence: missing });
+    invalid.push({ ...v3Summary(), fieldPresence: missing });
     for (const value of ["true", 1, null])
       invalid.push({
-        ...v2Summary(),
-        fieldPresence: { ...v2Summary().fieldPresence, [field]: value },
+        ...v3Summary(),
+        fieldPresence: { ...v3Summary().fieldPresence, [field]: value },
       });
   }
   for (const identityBinding of [
@@ -285,25 +295,25 @@ it("TestBR472_field_presence_schema_and_canaries", async () => {
     "unknown",
     "private-binding-canary",
   ])
-    invalid.push({ ...v2Summary(), identityBinding });
+    invalid.push({ ...v3Summary(), identityBinding });
   invalid.push(
     {
-      ...v2Summary(),
-      fieldPresence: { ...v2Summary().fieldPresence, privateDynamic: true },
+      ...v3Summary(),
+      fieldPresence: { ...v3Summary().fieldPresence, privateDynamic: true },
     },
-    { ...v2Summary(), fieldPresence: undefined },
-    { ...v2Summary(), oversized: "x".repeat(65_537) },
+    { ...v3Summary(), fieldPresence: undefined },
+    { ...v3Summary(), oversized: "x".repeat(65_537) },
   );
   for (const summary of invalid) {
     expect(() => validateSummary(summary)).toThrow();
-    const publisher = githubDouble(v2Summary());
+    const publisher = githubDouble(v3Summary());
     await expect(publish(summary, publisher)).rejects.toThrow();
     expect(publisher.comments).toEqual([]);
     expect(publisher.rendered).toEqual([]);
   }
 });
 
-it("TestBR472_field_presence_schema_and_canaries unknown fields expose presence only", async () => {
+it("TestBR472_v2_field_presence_schema_and_canaries unknown fields expose presence only", async () => {
   const c = v2Composition();
   c.init.privateUnknown = "private-envelope-canary";
   (c.init.data as Record<string, unknown>).privateUnknown = null;
@@ -324,7 +334,7 @@ it("TestBR472_field_presence_schema_and_canaries unknown fields expose presence 
 it.each(["identical", "ahead", "behind", "diverged", "missing", "unavailable"])(
   "TestBR469_v2_publisher_provenance_and_fixed_destination",
   async (comparison) => {
-    const summary = v2Summary();
+    const summary = v3Summary();
     const publisher = githubDouble(summary);
     const api = publisher.api;
     const compared: string[] = [];
@@ -373,7 +383,11 @@ const propertyPaths = [
     ["itemCreatedBy", "created_by"],
     ["itemLastModifiedAt", "last_modified_at"],
   ].map(([flag, key]) => ["item", flag!, `data.${key}`]),
-  ["share", "shareEnabled", "data.enabled"],
+  ["share", "shareUrl", "data.url"],
+  ["share", "shareFileId", "data.file_id"],
+  ["share", "shareRight", "data.right"],
+  ["share", "shareValidUntil", "data.valid_until"],
+  ["share", "shareAccessBlocked", "data.access_blocked"],
   ["versions", "versionId", "data.0.id"],
   ["trash-read", "trashStatus", "data.status"],
   ["trash-read", "trashParentId", "data.parent_id"],
@@ -385,7 +399,7 @@ const propertyPaths = [
   path: path!,
 }));
 it.each(propertyPaths)(
-  "TestBR472_field_presence_schema_and_canaries",
+  "TestBR472_v2_field_presence_schema_and_canaries",
   ({ route, flag, path }) => {
     for (const value of [null, {}, "private-field-canary", false, 0]) {
       const presence = new Presence();
