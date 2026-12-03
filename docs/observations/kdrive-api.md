@@ -203,7 +203,7 @@ parent folder ID.
   `first-create-bound`: it came from the marker's creator and was confirmed by
   reading back the first confined create. Identity, inventory, versions, trash,
   version deletion and trash purge were qualified. Share was not qualified: the
-  share is not enabled and its create returned an error. Timestamp was not
+  share create returned an error (`shareEnabled: no`). Timestamp was not
   qualified. Anchor was not run. The trash read returned 1 error in 7 calls and
   the probe still qualified. The 32 item reads had a p50 of 366 ms and a p95 of
   432 ms. Cleanup was clean.
