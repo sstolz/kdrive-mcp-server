@@ -887,6 +887,15 @@ import {
 } from "../../scripts/real-acceptance/probe-discovery.ts";
 import type { Alias } from "../../scripts/real-acceptance/operator.ts";
 import type { Params } from "../../scripts/real-acceptance/probe.ts";
+const validBoundary: MutationBoundary = {
+  marker: 3,
+  prefix: 10,
+  child: 20,
+  childName: "child",
+  anchor: 11,
+  setterQualified: true,
+  childCreateAttempted: false,
+};
 const refusedMutations: {
   reason: string;
   route: Alias;
@@ -994,16 +1003,14 @@ it.each(refusedMutations)(
   async ({ route, params, boundary }) => {
     const c = v2Composition();
     const dispatch = async () => {
-      validateMutationAlias(route, params, {
-        marker: 3,
-        prefix: 10,
-        child: 20,
-        childName: "child",
-        anchor: 11,
-        setterQualified: true,
-        childCreateAttempted: false,
-        ...boundary,
-      });
+      try {
+        validateMutationAlias(route, params, {
+          ...validBoundary,
+          ...boundary,
+        });
+      } catch (error) {
+        throw new Error(`validator: ${(error as Error).message}`);
+      }
       await c.provider.request(
         route,
         "POST",
@@ -1013,10 +1020,25 @@ it.each(refusedMutations)(
         c.setup.token,
       );
     };
-    await expect(dispatch()).rejects.toThrow();
+    await expect(dispatch()).rejects.toThrow(/^validator: .*refused$/);
     expect(c.calls).toEqual([]);
     expect(c.writes).toEqual([]);
     expect(c.journal.entries).toEqual([]);
+  },
+);
+it.each([
+  { id: 20, name: "child", modified: 1700000001 },
+  { id: 11, name: anchorName, modified: 1700000000 },
+])(
+  "BR-464 v3 timestamp starting params $id pass the validator",
+  ({ id, name, modified }) => {
+    expect(() => {
+      validateMutationAlias(
+        "timestamp",
+        { id, parent: 10, name, conflict: "version", modified },
+        validBoundary,
+      );
+    }).not.toThrow();
   },
 );
 it.each([null, 0, ""])(
