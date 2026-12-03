@@ -323,9 +323,9 @@ consumer scenario or qualify B-to-A sharing.
      cleanup. BR-472 v2 `shareAbsence` reports the recognized form, or the
      closed class of an unrecognized outcome: `http-4xx` (a received 4xx
      other than 404), `http-5xx` (500–599), `object-data` (2xx,
-     `result: success`, an object `data`), `other-2xx` (any other 2xx: a
-     non-success or unparseable envelope, `data` absent or any other
-     non-null, non-object value), `other-status` (any other received status:
+     `result: success`, a JSON-object `data`, never an array), `other-2xx`
+     (any other 2xx: a non-success or unparseable envelope, `data` absent or
+     any other non-null, non-object value, including an array), `other-status` (any other received status:
      1xx or 3xx) or `none` (no received status: timeout, network error or
      abort after dispatch). This form is unmeasured before v3; it fails
      closed and is measured.
@@ -752,10 +752,13 @@ consumer scenario or qualify B-to-A sharing.
   after this verified recovery is a BR-468 measured contradiction for the next
   F-057 version, not a new recovery cycle. If the prefix or its trash entries
   cannot be identified exactly, stop for owner reconciliation. This is owner
-  recovery only, never CI deletion or automatic repair. After an unresolved
-  share cleanup, the owner, signed in as A, removes the share link of that
-  run's child in the web UI (or deletes the child permanently); until then a
-  public link to the child's synthetic content may stay active
+  recovery only, never CI deletion or automatic repair. When a run reports
+  `shareCleanupAbsence: not-proven` or cleanup `unresolved` after a dispatched
+  share create, the owner, signed in as A, identifies that run's child by its
+  run-unique qualification name, in the prefix or, since trash proceeds after
+  an unresolved share cleanup, in the trash, and permanently deletes it (link
+  removal on a trashed item is unmeasured); until then a public link to the
+  child's synthetic content may stay active
   (`87-decision-5-owner`, D11). With a valid replacement
   token when needed, the next run re-discovers the marker, verifies absence of
   the old prefix/state and re-bootstraps under that marker using the same safety
@@ -1674,3 +1677,5 @@ is claimed by this draft. Fault injection occurs only on the double.
 - 87-spec-decision-6-fable F3 (minor) — retained — BR-466 v3 and AC-07: after a dispatched create, share cleanup sends the one `share-delete` on the child's confined link route unless the leading GET proves absence or shows a present, different `file_id`; a timed-out or unrecognized leading GET or an object without `file_id` now gets the delete; child trash and purge proceed after an unresolved share cleanup. The path stays GET 1 + `share-delete` 6 within the reserved 7; D14 figures and reservations unchanged.
 - 87-spec-decision-6-fable F4 (minor) — retained — BR-464 v3, BR-472 v2 and AC-05/AC-13: `shareAbsence` replaces `unrecognized` with the closed classes `http-4xx | http-5xx | object-data | other-2xx | other-status | none` (`other-status` added so 1xx/3xx stay closed), nine values in all.
 - 87-spec-decision-6-fable F5 (minor) — retained — BR-464 v3 defines a definite 2xx for `share` and `timestamp` as a 2xx with a parseable `result: success` envelope (BR-474 v1's success test); any other 2xx is a failed create or upload, `not qualified`; AC-05 covers both.
+- 87-spec-review-20-opus F1 (minor) — retained — `object-data` requires a JSON-object `data`, never an array; an array `data` is `other-2xx`.
+- 87-spec-review-20-opus F2 (minor) — retained — BR-471 owner recovery is triggered by `shareCleanupAbsence: not-proven` or cleanup `unresolved` after a dispatched share create; the owner identifies the child by its run-unique qualification name in the prefix or its trash and deletes it permanently (link removal on a trashed item is unmeasured).
