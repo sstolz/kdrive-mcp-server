@@ -1,18 +1,22 @@
 # Capability map
 
-## Provisional — Share and timestamp qualification v3
+## Accepted — Share and timestamp qualification v3
 
 [F-057 v3](features/F-057-real-acceptance-in-ci.md) (#87),
 [BR-464 v3](business-rules/BR-464.md), [BR-466 v3](business-rules/BR-466.md),
 [BR-471 v3](business-rules/BR-471.md), [BR-472 v2](business-rules/BR-472.md)
-and [BR-474 v1](business-rules/BR-474.md) are pending acceptance.
-The implementation probes a disposable public link with removal proof and a
-confined timestamp version upload, and emits schema-v3 sanitized status classes.
-No v3 provider qualification or acceptance is claimed. B remains pending setup.
+and [BR-474 v1](business-rules/BR-474.md) are active; they were pending
+acceptance until 2026-12-03. The qualification probes a disposable public link
+with removal proof and a confined timestamp version upload, bootstraps the
+anchor through a placeholder then a timestamp upload, and emits schema-v3
+sanitized status classes. The accepted run qualified share, timestamp and
+anchor with every other A-only probe; B remains pending setup.
+This grants no full-acceptance, #75/#87 closure or release activation claim.
+Accepted on actual main `57b3736` on 2026-12-03 ([#87 acceptance](https://github.com/sstolz/kdrive-mcp-server/issues/87#issuecomment-7387867115)). F-057 v3 is done.
 
 ## Accepted — Protected token-only phase-1 provider qualification
 
-[F-057 v2](features/F-057-real-acceptance-in-ci.md), [BR-015 v9](business-rules/BR-015.md),
+[F-057 v2](features/F-057-real-acceptance-in-ci.md) (share, timestamp and anchor superseded by v3 above), [BR-015 v9](business-rules/BR-015.md),
 [BR-460 v1](business-rules/BR-460.md), [BR-461 v2](business-rules/BR-461.md),
 [BR-462 v2](business-rules/BR-462.md), [BR-463 v1](business-rules/BR-463.md),
 [BR-464 v2](business-rules/BR-464.md), [BR-465 v2](business-rules/BR-465.md),

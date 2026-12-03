@@ -210,9 +210,30 @@ parent folder ID.
 - Evidence: [issue #87 sanitized summary](https://github.com/sstolz/kdrive-mcp-server/issues/87#issuecomment-7375158088); acceptance in
   [issue #87](https://github.com/sstolz/kdrive-mcp-server/issues/87#issuecomment-7376306129).
 
+### Public share link and timestamp upload
+
+- Date: 2026-12-03.
+- Method: the protected real-acceptance workflow (run 47169323273, attempt 1)
+  on main `57b3736`, with token A only; sanitized summary of schema v3, no
+  identifiers, values or link URL.
+- Result: on a disposable file with no share link, the link GET answered
+  HTTP 404. A create with `right: public`, download allowed, edit refused and
+  no expiry succeeded, and the read-back link carried `url`, `file_id`,
+  `right`, `valid_until` and `access_blocked`. After the link DELETE, the link
+  GET answered HTTP 404 again. A versioned upload (`conflict=version`) with the
+  `last_modified_at` query parameter set the file's modification time, read
+  back on both the child and the anchor. Every A-only probe, including share,
+  timestamp and anchor, was qualified; no mutation failed (no mutation failure status). Route
+  metrics recorded 2 share-GET errors, the two expected HTTP 404 absence
+  probes, and 1 trash-read error in 7 calls. Cleanup was clean. The v2 facts (absent init user ID,
+  `first-create-bound` identity, `has_more` on folder and scoped trash lists)
+  held.
+- Evidence: [issue #87 sanitized summary](https://github.com/sstolz/kdrive-mcp-server/issues/87#issuecomment-7387680233); acceptance in
+  [issue #87](https://github.com/sstolz/kdrive-mcp-server/issues/87#issuecomment-7387867115).
+
 ## Not measured
 
 Maximum upload and download sizes, the cancel endpoint and `valid_until`
-semantics, restore to an explicit destination, sharing, locks, write rate
-limits, received-share ancestry, search completeness and cursor expiry remain
+semantics, restore to an explicit destination, share-link options other than
+a public link without expiry, locks, write rate limits, received-share ancestry, search completeness and cursor expiry remain
 unmeasured.

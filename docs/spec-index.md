@@ -95,7 +95,7 @@ override the current Docker-only development contract.
 | F-054 | #139      | `features/F-054-process-stdio-lifecycle.md`             | Done v2 (v1 in history), accepted on main 23174da (2026-11-26); BR-447/448 v1, BR-069/254 v3 and BR-210/262 v2 active                                                                                                                                                                                                                                    |
 | F-055 | #74       | `features/F-055-content-bounds-hardening.md`            | Done v1, accepted on main 8161e4e (2026-11-28); BR-449–BR-451 v1 and BR-109/424 v2 active                                                                                                                                                                                                                                                                |
 | F-056 | #101      | `features/F-056-github-release.md`                      | Done v1, accepted on main 66a8b26 (2026-11-29); BR-452–BR-459 v1, BR-354 v4, BR-355 v2 and BR-356/357/358 v3 active                                                                                                                                                                                                                                      |
-| F-057 | #87       | `features/F-057-real-acceptance-in-ci.md`               | Done v2 (v1 at 8281a01), accepted on main 093bcb2 (2026-12-03); BR-460–BR-473 v1/v2 and BR-015 v9 active; share and timestamp not qualified, anchor not run, B pending setup                                                                                                                                                                             |
+| F-057 | #87       | `features/F-057-real-acceptance-in-ci.md`               | Done v3 (v2 at 093bcb2, v1 at 8281a01), accepted on main 57b3736 (2026-12-03); BR-464/466/471 v3, BR-472 v2 and BR-474 v1 active; share, timestamp and anchor qualified, B pending setup; other BR-460–BR-473 versions and BR-015 v9 remain active                                                                                                       |
 
 Version history: [v1 immutable snapshot](../features/history/F-001-v1.md),
 [v2 immutable snapshot](../features/history/F-001-v2.md),
@@ -373,4 +373,11 @@ on 2026-12-03 ([#87 acceptance](https://github.com/sstolz/kdrive-mcp-server/issu
 Share and timestamp were not qualified, anchor was not run and B is pending
 setup, so #87 and #75 stay open. Previous versions remain superseded history.
 No ADR is allocated.
-Next free IDs: **F-058, BR-474, ADR-013** (recheck on main before freeze/PR).
+
+F-057 v3 versions BR-464, BR-466 and BR-471 to v3 and BR-472 to v2, and
+allocates BR-474 v1, for public-share and timestamp qualification. F-057 v3 is
+done, accepted on main `57b3736` on 2026-12-03
+([#87 acceptance](https://github.com/sstolz/kdrive-mcp-server/issues/87#issuecomment-7387867115)); all five rule versions
+are active. Share, timestamp and anchor were qualified; B is pending setup, so
+#87 and #75 stay open.
+Next free IDs: **F-058, BR-475, ADR-013** (recheck on main before freeze/PR).
