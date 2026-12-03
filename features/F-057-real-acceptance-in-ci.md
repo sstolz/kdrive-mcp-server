@@ -2,7 +2,7 @@
 id: F-057
 title: Protected real-acceptance qualification in CI — token-only setup
 ticket: "#87"
-status: draft
+status: frozen
 version: 3
 ---
 
@@ -1402,8 +1402,8 @@ is claimed by this draft. Fault injection occurs only on the double.
   to the child's synthetic content stays active until BR-471 owner recovery
   removes it. Mitigations: the content is synthetic, the child is disposable,
   share cleanup always runs after a dispatched create and deletes on the
-  child's own link route unless absence is proven or another `file_id` is
-  shown (BR-466 v3), and the link URL is never logged, recorded or rendered
+  child's own link route unless absence is proven or an object with a valid,
+  normalized `file_id` that differs is shown (BR-466 v3), and the link URL is never logged, recorded or rendered
   (BR-472 v2 publishes presence flags only). Rejected, by
   `87-decision-5-owner`: `right: "inherit"` (the v3 draft's restricted
   body), because the client never sends it on create (it exists only as an
@@ -1695,3 +1695,4 @@ is claimed by this draft. Fault injection occurs only on the double.
 - 87-spec-decision-7-fable F4 (minor) — retained — the different-content claim is scoped to bootstrap and restoration after an applied probe write; otherwise the exact read-back decides.
 - 87-spec-review-21-opus F1 (minor) — retained — AC-07 and the BR-466 v3 unresolved list use the valid, normalized `file_id` wording; an absent, null or invalid `file_id` gets the delete.
 - 87-spec-review-21-opus F2 (minor) — retained — AC-05 separates a valid differing `file_id` (contradiction) from an absent, null or invalid one (`not qualified`).
+- 87-spec-review-22-opus (minor, optional) — retained — the D11 mitigation sentence uses the valid, normalized `file_id` wording.
