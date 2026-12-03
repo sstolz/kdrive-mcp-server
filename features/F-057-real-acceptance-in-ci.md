@@ -295,6 +295,14 @@ consumer scenario or qualify B-to-A sharing.
   reports `not qualified` and no share request is sent, including the
   pre-create GET.
 
+  **Per-action reservations (v3).** Every action reserves, before its first
+  request, the figures of D14's per-action reservation table (prefix
+  bootstrap 86 probe, child phase 58 probe, share 7 probe + 7 cleanup, each
+  mutation its row count, each create including its reconciliation). These
+  replace v2's fixed blocks 112 (prefix bootstrap), 64 (child phase), 24
+  (create) and 12 (other mutations). A refused reservation sends nothing for
+  that action.
+
   1. *Pre-create absence read.* One candidate `GET /2/drive/{d}/files/{f}/link`.
      The absence predicate admits exactly two forms: `http-404` (HTTP 404; the
      body is not parsed) and `null-data` (HTTP 2xx, `result: success`, a `data`
@@ -815,7 +823,12 @@ consumer scenario or qualify B-to-A sharing.
   abort after dispatch) maps to `none`. A mutation refused before dispatch
   sends nothing and records nothing. Only the class crosses the private
   boundary: never a status line, body, header, message or provider error
-  code. For the bodyless DELETE aliases (`share-delete`, `version-delete`,
+  code. Only a dispatch of an alias's own table method sets its key: on the
+  link template, only the `share` POST sets `share` and only the
+  `share-delete` DELETE sets `share-delete`. A failed GET link (pre-create
+  absence read, read-back, cleanup leading read or removal read) never sets
+  a key, even though the implementation's metrics alias for that GET is
+  `share`. For the bodyless DELETE aliases (`share-delete`, `version-delete`,
   `trash`, `trash-purge`), a 2xx response with an empty body (including 204)
   is not a failed attempt: whether the deletion took effect is decided solely
   by its read-back (BR-464 v3, BR-466 v3). Read-back predicate failures after a 2xx
@@ -1047,7 +1060,18 @@ is claimed by this draft. Fault injection occurs only on the double.
   reconciled in the finalizer) stays within 48 cleanup attempts. Each
   download counts 2 attempts and every other alias 1. With only 6 probe
   attempts left when the share action begins, it refuses before its
-  pre-create GET and sends no share request.
+  pre-create GET and sends no share request; with exactly 7 left it runs the
+  full share action (pre-create GET, `share` POST with its chain and target
+  reads, read-back GET) and ends at the probe cap. Reservations follow D14's
+  per-action table, not v2's blocks: a prefix bootstrap starting at probe
+  count 42 (exactly 86 left) proceeds, and at 43 it is refused with no
+  directory request sent; the child phase starting at count 70 (exactly 58
+  left) proceeds, and at 71 it is refused with no child create sent; each
+  mutation with exactly its table figure left in its allocation (a create's
+  figure including its reconciliation) runs, and with one fewer it is
+  refused before its first chain read; in cleanup, `trash` with exactly 6
+  cleanup attempts left runs, and with 5 left it is refused and cleanup
+  reports `unresolved`.
   No product is driven and no product-request wait/hook is installed.
   Verified by **Double**
   `TestBR467_v2_direct_call_pacing_and_budget_bounds` in
@@ -1171,7 +1195,9 @@ is claimed by this draft. Fault injection occurs only on the double.
   mutation alias fails with each of HTTP 400, 401, 403, 404, 405, 409, 413,
   415, 422, 429, 500, 503, 302, 418, a 2xx with a non-success body, a timeout
   and a network error, plus a 2xx and a 204 with an empty body on each
-  bodyless DELETE alias (no key), repeated failures of one alias, refused
+  bodyless DELETE alias (no key), a failed GET link (non-2xx, timeout or
+  error) at each of the pre-create, read-back, cleanup leading and removal
+  reads (no key from the GET itself), repeated failures of one alias, refused
   pre-dispatch mutations, a run with no failed mutation, and canaries in
   status lines, bodies, headers and provider error codes, When the probe,
   sanitizer, checkpoint validation and publisher run, Then
@@ -1378,15 +1404,63 @@ is claimed by this draft. Fault injection occurs only on the double.
   `47 × 6,200 + 60,000 = 351,400 ms` with the post-429 quiet period (cap
   600,000); whole `160 × 6,200 + 120,000 = 1,112,000 ms` (cap 1,500,000).
 
-  Finding: v2's cleanup worst case, 55, exceeded its 48 cap; the v2 claim of
-  a fit was not backed by this derivation, and the v2 implementation's fixed
-  block reservations are not it. V3 fits with no cap change, because the
+  **Per-action reservations (v3).** Each action reserves the figures below
+  under BR-467 v2 before its first request; a refusal sends nothing for that
+  action. They replace v2's fixed blocks 112 (prefix bootstrap), 64 (child
+  phase), 24 (create) and 12 (other mutations). Every figure is a sum of
+  rows of the table above. A probe-phase reservation checks its probe
+  figure against the probe cap and the cleanup figure against the cleanup
+  cap and the whole time budget; a cleanup-phase reservation checks its
+  figure against the cleanup cap and cleanup time.
+
+  | Action (reserved before) | Probe | Cleanup | Derivation from the table |
+  | --- | ---: | ---: | --- |
+  | Single attempt, as a per-attempt guard (its dispatch) | 1 (download 2) | 47 | the attempt; the cleanup total |
+  | Read-only listing or exact-read set (its first page or read) | 8 per listing, 1 per other read, 2 per download | 47 | marker discovery, marker listing, capacity, prefix listing rows |
+  | Prefix bootstrap (the `directory` chain reads; probe count ≤ 27) | 86 | 47 | 113 − 27 (init 1, marker discovery 18, marker listing 8): prefix remainder 12 (create 4, prefix listing 8), capacity 16, child phase 58 |
+  | Child phase (the child create; probe count ≤ 55 after a bootstrap, ≤ 51 otherwise) | 58 | 47 | 113 − 55: child create 7, child timestamp 8, anchor bootstrap 15, anchor probe upload 7, child version upload and versions GET 8, share 7, version-delete 6 |
+  | `directory` mutation (its chain reads) | 13 | 47 | chain 2, POST, item read; reconciliation listing 8 and item read |
+  | `create` mutation, child or anchor (its chain reads) | 18 | 47 | chain 3, POST, item read, download 2; reconciliation listing 8, item read, download 2 |
+  | `timestamp` mutation, child or anchor bootstrap (its chain reads) | 8 | 47 | chain 3, target read, POST, item read, download 2 |
+  | `upload` mutation, anchor probe or child version (its chain reads) | 7 | 47 | chain 3, target read, POST, download 2 |
+  | Share action (the pre-create GET) | 7 | 7 | pre-create GET 1, share create 6; share cleanup 7 |
+  | `share` mutation (its chain reads) | 6 | 47 | chain 3, target read, POST, read-back GET |
+  | `version-delete` mutation (its chain reads) | 6 | 47 | chain 3, target read, DELETE, versions GET |
+  | Finalizer reconciliation of a lost create (its listing) | — | 11 | listing 8, item read, download 2 |
+  | Share cleanup (its leading GET) | — | 7 | GET 1, `share-delete` 6 |
+  | `share-delete` mutation (its chain reads) | — | 6 | chain 3, target read, DELETE, removal GET |
+  | Item-to-trash, `trash` mutation (its chain reads) | — | 6 | chain 3, target read, DELETE, trash exact read |
+  | Positive control (its filtered read) | — | 10 | filtered 1, unfiltered 1, exact reads 8 |
+  | `trash-purge` mutation (its chain reads) | — | 6 | chain 3, trash exact read, DELETE, trash read |
+  | Anchor restore (its content-check download) | — | 10 | download 2, `timestamp` 8 |
+  | Final prefix listing (its first page) | — | 8 | listing 8 |
+
+  Consistency: in the probe phase no cleanup attempt has been spent, so the
+  cleanup figure 47 checked at every probe attempt also covers the share
+  action's 7. After a bootstrap reserved at count ≤ 27 (27 + 86 = 113), the
+  child phase is reserved at count ≤ 55 (55 + 58 = 113), so it always fits;
+  without a bootstrap it is reserved at count ≤ 51 (109). Inside the child
+  phase the mutation rows sum to 58; a create's 11 reconciliation attempts
+  are spent only when that create fails, after which no later probe step
+  runs, so the highest probe count after a reconciliation is 70 + 7 + 11 =
+  88. The share action is reserved at count ≤ 100 (107) and version-delete
+  at ≤ 107 (113). In cleanup the actions run in the order above and their
+  figures sum to 47 on the costliest path, the last one (final listing 8)
+  being reserved at count ≤ 39; the finalizer-reconciliation path replaces
+  share cleanup and anchor restore and stays at or below 44. Every reachable
+  request therefore belongs to an action whose whole worst case was
+  reserved before its first request.
+
+  Finding: v2's worst-case cleanup demand (55) exceeded the cap; the operator
+  would have refused fail-closed (`unresolved`), never sent more than 48. The
+  v2 claim of a fit was not backed by this derivation, and the v2
+  implementation's fixed block reservations are not it. V3 fits with no cap change, because the
   restoration becomes one timestamp upload whose own read-back is the anchor
   verification (BR-466 v3), at the cost of a one-attempt cleanup margin. Any
   later cleanup call needs a new decision on the caps or on the cleanup
   path; none is raised here. The share action reserves its 7 probe and 7
   cleanup attempts before the pre-create GET (BR-464 v3), and AC-08 asserts
-  the concrete v3 maxima.
+  the concrete v3 maxima and the per-action reservation boundaries.
 
 ## Open questions
 
@@ -1495,3 +1569,6 @@ is claimed by this draft. Fault injection occurs only on the double.
 - 87-spec-review-17-opus F4 (minor) — retained — BR-466 v3 now says cleanup removes shares per the v3 share cleanup, qualified versions and scoped trash, removing the contradiction with the dispatched-create trigger.
 - 87-spec-review-17-opus F5 (minor) — retained — D11 states the `inherit` access scope as a client-source assumption, unmeasured, and records the residual risk with its mitigations (read-back `right` check, always-run share cleanup) and their limit (label, not effective access).
 - 87-spec-review-17-opus F6 (minor) — retained — The v3 revision context states that "setter" in retained v2 text means BR-464 v3's timestamp mechanism and its child qualification, never the removed route.
+- 87-spec-review-18-opus F1 (major) — retained — BR-464 v3 and D14 now state per-action reservations derived from the D14 table (prefix bootstrap 86 probe = 113 − 27, child phase 58 = 113 − 55, share 7 probe + 7 cleanup, each mutation its row count, each create including its reconciliation: `directory` 13, `create` 18; cleanup actions 11/7/6/6/10/6/10/8; per-attempt guard 1 or 2 with cleanup 47), replacing v2's blocks 112/64/24/12, with a consistency paragraph showing every reachable request is covered by an action reserved before its first request; AC-08 adds boundary cases (exactly 7 left runs the full share action; prefix bootstrap at 42/43, child phase at 70/71, each mutation at its figure and one fewer, cleanup `trash` at 6/5).
+- 87-spec-review-18-opus F2 (minor) — retained — D14 now says v2's worst-case cleanup demand (55) exceeded the cap and the operator would have refused fail-closed (`unresolved`), never sending more than 48.
+- 87-spec-review-18-opus F3 (minor) — retained — BR-474 v1 states that on the link template only the `share` POST and the `share-delete` DELETE set keys, and a failed GET link (pre-create, read-back, cleanup leading or removal read) never does despite the implementation's `share` metrics alias; AC-15 covers a failed GET link at each of those reads.
