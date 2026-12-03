@@ -223,8 +223,9 @@ parent folder ID.
   GET answered HTTP 404 again. A versioned upload (`conflict=version`) with the
   `last_modified_at` query parameter set the file's modification time, read
   back on both the child and the anchor. Every A-only probe, including share,
-  timestamp and anchor, was qualified; no mutation failed and no route reported
-  an error. Cleanup was clean. The v2 facts (absent init user ID,
+  timestamp and anchor, was qualified; no mutation failed (no mutation failure status). Route
+  metrics recorded 2 share-GET errors, the two expected HTTP 404 absence
+  probes, and 1 trash-read error in 7 calls. Cleanup was clean. The v2 facts (absent init user ID,
   `first-create-bound` identity, `has_more` on folder and scoped trash lists)
   held.
 - Evidence: [issue #87 sanitized summary](https://github.com/sstolz/kdrive-mcp-server/issues/87#issuecomment-7387680233); acceptance in
