@@ -1,6 +1,6 @@
 # Capability map
 
-## Provisional — Protected token-only phase-1 provider qualification
+## Accepted — Protected token-only phase-1 provider qualification
 
 [F-057 v2](features/F-057-real-acceptance-in-ci.md), [BR-015 v9](business-rules/BR-015.md),
 [BR-460 v1](business-rules/BR-460.md), [BR-461 v2](business-rules/BR-461.md),
@@ -10,13 +10,16 @@
 [BR-468 v1](business-rules/BR-468.md), [BR-469 v2](business-rules/BR-469.md),
 [BR-470 v2](business-rules/BR-470.md), [BR-471 v2](business-rules/BR-471.md),
 [BR-472 v1](business-rules/BR-472.md) and [BR-473 v1](business-rules/BR-473.md)
-are pending acceptance. Token-only setup discovers a sole reachable drive and
+are active; they were pending acceptance until 2026-12-03. Token-only setup discovers a sole reachable drive and
 an owner-created marker, binds identity before dependent writes, and qualifies
 bounded A-only routes with canonical anchor restoration and explicit retained
 trash capacity. Sanitized schema-v2 evidence includes fixed presence flags and
 identity-binding status. B remains pending setup with zero calls.
 This grants no full-acceptance, #75/#87 closure or release activation claim.
-Actual-main/Real evidence will be linked in [#87](https://github.com/sstolz/kdrive-mcp-server/issues/87).
+Measured limitations of the accepted run: share and timestamp were not
+qualified, anchor was not run (the single dependency skip BR-471 v2 allows),
+and B is pending setup.
+Accepted on actual main `093bcb2` on 2026-12-03 ([#87 acceptance](https://github.com/sstolz/kdrive-mcp-server/issues/87#issuecomment-7376306129)). F-057 v2 is done.
 
 ## Accepted — Content consumption bounds and failure classification
 

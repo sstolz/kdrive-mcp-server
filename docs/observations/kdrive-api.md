@@ -186,6 +186,30 @@ parent folder ID.
   the former parent is live.
 - Evidence: (private archive).
 
+## Real acceptance run (token A, phase 1)
+
+### Field presence, identity binding and unqualified probes
+
+- Date: 2026-12-03.
+- Method: the protected real-acceptance workflow (run 47084847613, attempt 1)
+  on main `093bcb2`, with token A only; sanitized summary of schema v2, no
+  identifiers or values.
+- Result: drive initialisation carried the drive list, a drive ID and a drive
+  role; the account ID, the user ID, `has_more`, a cursor and unknown keys were
+  absent. Folder children lists carried `has_more` and a cursor. Items carried
+  ID, drive ID, parent ID, name, type, status, creator and last-modified time;
+  trashed items carried status, parent ID and creator; a version carried its
+  ID; a scoped trash list carried `has_more`. Identity was bound as
+  `first-create-bound`: it came from the marker's creator and was confirmed by
+  reading back the first confined create. Identity, inventory, versions, trash,
+  version deletion and trash purge were qualified. Share was not qualified: the
+  share is not enabled and its create returned an error. Timestamp was not
+  qualified. Anchor was not run. The trash read returned 1 error in 7 calls and
+  the probe still qualified. The 32 item reads had a p50 of 366 ms and a p95 of
+  432 ms. Cleanup was clean.
+- Evidence: [issue #87 sanitized summary](https://github.com/sstolz/kdrive-mcp-server/issues/87#issuecomment-7375158088); acceptance in
+  [issue #87](https://github.com/sstolz/kdrive-mcp-server/issues/87#issuecomment-7376306129).
+
 ## Not measured
 
 Maximum upload and download sizes, the cancel endpoint and `valid_until`
