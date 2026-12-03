@@ -146,12 +146,19 @@ rate-ceiling discovery, and broad trash or drive clean-up.
   The A-token rules of v2 (missing token refusal, `tokenLost` on the first
   unexpected 401 of a repository-observed route, candidate-route 401 as
   `not qualified`, deliberate-denial exemption) apply to each token
-  separately on its own calls; a `tokenLost` on either token stops all further
-  non-cleanup calls, emits the v2 diagnostic unchanged and records
-  `tokenLostAccount` `A` or `B`. Verified by: AC-02;
+  separately on its own calls. A `tokenLost` on A stops every further
+  non-cleanup call of both accounts. A B fault bars only later B calls and
+  A-side B reads; A's phase-1 calls, A's cleanup and their results continue
+  unchanged. A B fault is a B `tokenLost` (B `failed`), a B init that times
+  out, errors, answers a non-2xx other than 401 or 429, or returns a
+  snapshot BR-475 does not qualify (`boundary: refused`, B `not qualified`),
+  or a BR-475 or BR-476 B-side refusal (B `not qualified`). A 429 on any
+  call, B init included, stays a BR-467 v2 429 for the whole run. Each
+  `tokenLost` emits the v2 diagnostic unchanged; `tokenLostAccount` records
+  `A`, `B` or `both`. Verified by: AC-02;
   `TestBR461_v3_three_secret_admission_and_b_setup`.
 - **BR-463 v2** (from v1) — All v1 clauses remain, except the
-  `real-acceptance` job timeout is 52 minutes (BR-467 v3). Verified by:
+  `real-acceptance` job timeout is 53 minutes (BR-467 v3). Verified by:
   AC-01, AC-08; `TestBR463_v2_closed_qualification_workflow`.
 - **BR-464 v4** (from v3) — All v3 clauses remain; the closed mutation table
   is extended only by BR-477's and BR-478's B table, whose rows target B's
@@ -160,12 +167,16 @@ rate-ceiling discovery, and broad trash or drive clean-up.
 - **BR-465 v3** (from v2) — All v2 clauses remain, except A's inventory
   predicate: A's complete init snapshot contains exactly one drive whose role
   is not `external` (A's drive, on which every A write and marker lookup
-  happens) plus zero or more drives of role `external`. With `bSetup` not
-  `present`, zero `external` drives are admitted. With `bSetup` `present`,
-  each `external` drive's ID must equal B's sole drive ID from BR-475's B
-  init in this run, and at most one such drive is admitted. Any other
-  `external` drive, a missing or non-string role, or two non-`external`
-  drives refuses before any write. Verified by: AC-03;
+  happens) plus zero or more drives of role `external`, which A never reads,
+  probes or writes in phase 1. With `bSetup` not `present`, zero `external`
+  drives are admitted (the v2 sole-drive rule). With `bSetup` `present` and
+  B's drive ID known from a qualified B init of this run (BR-475), at most
+  one `external` drive is admitted and its ID must equal B's drive ID. With
+  `bSetup` `present` and B's drive ID unknown (a B init fault, BR-461 v3), A
+  applies the v2 sole-drive rule to its non-`external` drive and tolerates
+  every received `external` drive without reading it: a B fault never
+  refuses A. Any other `external` drive, a missing or non-string role, or
+  zero or two non-`external` drives refuses before any write. Verified by: AC-03;
   `TestBR465_v3_inventory_with_b_external_drive`.
 - **BR-467 v3** (from v2) — All v2 clauses remain (including at most 50
   requests per rolling 60 seconds across all tokens combined, 1,200 ms
@@ -177,21 +188,28 @@ rate-ceiling discovery, and broad trash or drive clean-up.
   | A identity/enumeration, anchor and A-only probes (v2) | 128 | 900,000 ms incl. 60,000 ms quiet start |
   | A probe cleanup and final verification (v2) | 48 | 600,000 ms |
   | B probes, including A-side B reads and reconciliation | 48 | 300,000 ms |
-  | B cleanup and final verification | 16 | 100,000 ms |
-  | Whole operator | 240 | 1,900,000 ms |
+  | B cleanup and final verification | 16 | 160,000 ms incl. 60,000 ms quiet period |
+  | Whole operator | 240 | 1,960,000 ms |
 
   The B rows are reserved only when `bSetup` is `present` and never increase
-  the A rows; unused B reserve never increases any probe cap. The B probe
-  worst case is: B init 1; B marker discovery 18 (root up to 8 pages,
-  `Private` item 1, `Private` up to 8 pages, marker item 1); marker children
-  check 1; A `shared_with_me` pre-check up to 4 pages; folder create 1,
-  reconciliation page 1, read-back 1; invitation 1; access read-back 1; A
-  `shared_with_me` up to 4 pages; A item read 1; revocation 1; access
-  read-back 1; A `shared_with_me` up to 4 pages; A item denial read 1; A init
-  1 — 44 attempts. The B cleanup worst case is: access read 1, user-access
-  DELETE 1, invitation DELETE 1, access read 1, trash 1, trash read 1, purge
-  1, trash read 1, A `shared_with_me` up to 4 pages — 12 attempts. Time caps
-  are `attempts × 6,200 ms` rounded up. Verified by: AC-08;
+  the A rows; unused B reserve never increases any probe cap. Every B route
+  and A-side B read is a JSON API call with a hop maximum of 1: a redirect is
+  never followed and the attempt fails (`not qualified` on a candidate
+  route). The B probe worst case is: B init 1; B marker discovery 18 (root
+  up to 8 pages, `Private` item 1, `Private` up to 8 pages, marker item 1);
+  marker children check 1; A `shared_with_me` pre-check 4 (pages); folder
+  create 1, reconciliation page 1, read-back 1; invitation 1; access listing
+  1; A `shared_with_me` 4; A item read 1; revocation 1; access listing 1; A
+  `shared_with_me` 4; A item denial read 1; A init 1 — 42 attempts. The B
+  cleanup worst case is BR-478's steps: access listing 1; `b-access-delete`
+  1; `b-invitation-delete` 1; access listing 1; `b-trash` 1 and exact trash
+  read 1; trash positive control 2 (filtered `trash-read`, then the
+  unfiltered read once, as 4xx fallback or as control, never both); exact
+  trash read 1, `b-trash-purge` 1 and exact trash read 1; A
+  `shared_with_me` 4 — 15 attempts. The B probe time cap is 48 × 6,200 ms
+  rounded up; the B cleanup time cap is the v2 60,000 ms quiet period after
+  a 429 plus 16 × 6,200 ms, rounded up; the whole operator is the sum of the
+  four rows. Verified by: AC-08;
   `TestBR467_v3_direct_call_pacing_and_budget_bounds`.
 - **BR-471 v4** (from v3) — All v3 clauses remain, plus: the docs give the
   owner's one-time B setup (section "Owner setup") and nothing else manual;
@@ -209,7 +227,7 @@ rate-ceiling discovery, and broad trash or drive clean-up.
 - **BR-472 v3** (from v2) — Summary schema version 4 keeps every version-3
   field and adds: `results.B` widened to `pending setup | qualified |
   not qualified | failed | not run`; mandatory `bSetup` (BR-461 v3 enum);
-  mandatory `tokenLostAccount` `none | A | B`; mandatory `bQualification`
+  mandatory `tokenLostAccount` `none | A | B | both`; mandatory `bQualification`
   object with exactly these keys and closed enums:
   `boundary` `not-run | qualified | refused`;
   `identityBinding` (the A enum of v2);
@@ -227,7 +245,8 @@ rate-ceiling discovery, and broad trash or drive clean-up.
   (`capabilities.can_write`), with v2 presence semantics. Runtime,
   checkpoints and publisher accept only version 4. No e-mail, user ID,
   invitation ID, drive ID, name or provider message crosses the boundary;
-  canaries include the e-mail value. Verified by: AC-09;
+  canaries include the e-mail value and its trimmed lowercase form. Verified
+  by: AC-09;
   `TestBR472_v3_b_schema_and_canaries`.
 - **BR-474 v2** (from v1) — All v1 clauses remain; the allowed
   `mutationFailureStatus` keys add exactly BR-477's and BR-478's B aliases
@@ -250,8 +269,9 @@ token, the e-mail (an account identifier under BR-462) and B's journal.
   (BR-477's folder). B's drive ID must differ from A's drive ID before any B
   write, and B's bound actor must differ from A's bound actor before the
   invitation; equality reports `distinctAccounts: no`, B `failed`, and
-  disposes only the proven B folder. Any BR-465 refusal on B reports
-  `boundary: refused` and B `not run` with zero B writes. Verified by: AC-04;
+  disposes only the proven B folder. A B init fault (BR-461 v3) or any
+  BR-465 refusal on B reports `boundary: refused` and B `not qualified` with
+  zero B writes; A's calls and results are unaffected. Verified by: AC-04;
   `TestBR475_b_boundary_identity_and_distinctness`.
 - **BR-476** — With `bSetup` `present`, B's init runs after BR-460 admission
   and before A's first write; all other B work runs after A's probe phase and
@@ -260,51 +280,94 @@ token, the e-mail (an account identifier under BR-462) and B's journal.
   occurred, B's boundary is qualified, B's marker has zero live direct
   children (one complete page with `has_more` false and no entry), and A's
   complete `shared_with_me` listing (at most 4 pages, BR-465 v2 page
-  predicate) contains no item whose `drive_id` equals B's drive ID. Otherwise
-  B reports `not run` (`boundary: refused` for a marker child or a
-  pre-existing share) with zero B writes. Verified by: AC-05;
+  predicate) contains no item whose `drive_id` equals B's drive ID.
+  Otherwise B makes zero writes and reports: `not run` for an A-side cause
+  (A identity not bound, a 429, an A-phase contradiction or an A
+  `tokenLost`); `not qualified` with `boundary: refused` for a B-side cause
+  (B boundary refused, a live marker child or a pre-existing share from B's
+  drive); `failed` for a B `tokenLost`. Verified by: AC-05;
   `TestBR476_b_sequencing_and_preconditions`.
 - **BR-477** — B creates one run-unique folder directly under its verified
   marker (`b-directory`: `POST /3/drive/{dB}/files/{marker}/directory`,
   observed route) and sends exactly one invitation (`b-invitation`:
   `POST /2/drive/{dB}/files/{folder}/access/invitations`, candidate, body
-  exactly `{"emails": [<ACCEPTANCE_A_EMAIL>], "right": "write"}`). It then
-  reads `GET /2/drive/{dB}/files/{folder}/access` (candidate) once. The
-  invitation is `accepted` only when the listing holds exactly one access to
-  the folder other than B's own, of kind `user`, right `write`, status
-  `accepted` or `active`, whose e-mail equals the secret privately; then
-  `actorMatch` is `yes` only if its user ID equals A's bound actor, else `no`
-  and B `failed`. A status `pending`, `rejected` or `cancelled`, a 2xx item
-  `result` other than success (`already-exists` for `error_already_exist`),
-  or a 4xx response (`refused`) makes B `not qualified`; a missing, duplicate
-  or contradictory access is `contradiction` and B `failed`; a send without
-  definite outcome is `uncertain`, settled only by that one listing read,
-  never resent. After `accepted` with `actorMatch: yes`, A reads its
-  `shared_with_me` (at most 4 pages) and `GET /3/drive/{dB}/files/{folder}`
-  with `with=capabilities`: `visible-write` requires exactly one listed item
-  with B's drive ID and the folder ID, type `dir`, and `can_write` true on
-  the item read; `can_write` not true is `visible-no-write` (B `not
-  qualified`); no listed item is `absent` (B `not qualified`); several items
-  or a mismatching item is `contradiction` (B `failed`). Verified by: AC-06;
+  exactly `{"emails": [<ACCEPTANCE_A_EMAIL>], "right": "write"}`), never
+  resent. Unless the invitation answered 429, B then reads the access
+  listing `GET /2/drive/{dB}/files/{folder}/access` (candidate) once.
+  _Listing predicate._ The listing is qualified only when it answers 2xx
+  with `data` either an array of entries or an object whose keys are only
+  `users`, `invitations` and `teams`, each an array; no `has_more` other than
+  `false` and no `cursor`, `next`, `page`, `pages` or `total` key appears at
+  the top level or in `data` (one response holds every access); and every
+  entry is an object with an integer `id`, a kind `user`, `invitation` or
+  `team` (from its containing array, else from its `access` field; both
+  present and different is unqualified), a string `right`, a string
+  `status` and, on `user` and `invitation` entries, a string `email`. Any
+  other answer or shape is unqualified. _Projection._ B's own access is the
+  one `user` entry whose `id` equals B's bound actor; exactly one is
+  required. Every other entry is an A entry. E-mails compare privately after
+  trimming ASCII whitespace and ignoring ASCII case. _Mapping._ After a 2xx
+  invitation response whose single `data[]` item has `result` success, a
+  qualified listing decides: exactly one A entry, of kind `user`, right
+  `write`, status `accepted` or `active`, with A's e-mail, is `accepted`;
+  then `actorMatch` is `yes` only if its `id` equals A's bound actor, else
+  `no` and B `failed`. Exactly one A entry with A's e-mail, right `write`
+  and status `pending`, `rejected` or `cancelled` gives that value and B
+  `not qualified`. Zero or several A entries, a `team` entry, another
+  e-mail, another right or another status is `contradiction` and B
+  `failed`. A 2xx item `result` `error_already_exist` is `already-exists`;
+  any other non-success item `result` or a 4xx (a 401 included, as a
+  candidate route) is `refused`; both make B `not qualified`. A timeout,
+  transport error, 5xx or 2xx body without exactly one `data[]` item is
+  `uncertain`, settled by the same single listing
+  read: an A entry with A's e-mail and status `pending` gives `pending`, no
+  A entry leaves `uncertain`, both B `not qualified`; an A entry with status
+  `accepted` or `active`, or any other A entry, is `contradiction`, B
+  `failed`. A 429 follows BR-467 v2: `uncertain`, no further B probe call, B
+  `not qualified`. An unqualified listing after a success or `uncertain`
+  send gives `uncertain` and B `not qualified`. After `accepted` with
+  `actorMatch: yes`, A reads its `shared_with_me` (at most 4 pages) and
+  `GET /3/drive/{dB}/files/{folder}` with `with=capabilities`:
+  `visible-write` requires exactly one listed item with B's drive ID and the
+  folder ID, type `dir`, and `can_write` true on the item read; `can_write`
+  not true is `visible-no-write` (B `not qualified`); no listed item is
+  `absent` (B `not qualified`); several items or a mismatching item is
+  `contradiction` (B `failed`). Verified by: AC-06;
   `TestBR477_b_invitation_and_a_visibility`.
 - **BR-478** — After `visible-write`, B revokes with `b-access-delete`
-  (`DELETE /2/drive/{dB}/files/{folder}/access/users/{userA}`, candidate,
-  `{userA}` the matched access ID). `revocation: proven` requires all of: the
-  next access listing has no access other than B's own; A's complete
-  `shared_with_me` has no item with B's drive ID; A's read of the folder
-  answers 401, 403 or 404 (deliberate denial, BR-461 v2 exemption); A's
-  init shows no `external` drive. Any other outcome is `not-proven` and B
-  `failed`. Cleanup always runs for any B intent that reached dispatch,
-  within the B cleanup reserve and in order: listing read; `b-access-delete`
-  for a remaining A access; `b-invitation-delete`
-  (`DELETE /2/drive/{dB}/users/invitation/{id}`, candidate) for a remaining
-  invitation whose ID came from the invitation response; listing read; then
-  `b-trash` and `b-trash-purge` of the proven folder with BR-466 v3's
-  exact-item trash and purge read-back predicates on B's drive. `cleanup:
-  clean` requires the folder purged and no A access or invitation left;
-  otherwise `unresolved`, B `failed`, BR-471 v4 owner recovery. The
-  finalizer applies the same steps from B's journal; no B write is replayed.
-  Verified by: AC-07; `TestBR478_b_revocation_and_cleanup_proof`.
+  (`DELETE /2/drive/{dB}/files/{folder}/access/users/{user_id}`, candidate,
+  `{user_id}` the `id` of the A `user` entry of the latest qualified access
+  listing, equal to A's bound actor). `revocation: proven` requires all of:
+  the next access listing is qualified (BR-477) and holds only B's own
+  access; A's complete `shared_with_me` has no item with B's drive ID; A's
+  read of the folder answers 401, 403 or 404 (deliberate denial, BR-461 v2
+  exemption); A's init shows no `external` drive. Any other outcome is
+  `not-proven` and B `failed`. Cleanup always runs for any B intent that
+  reached dispatch, within the B cleanup reserve, in this order: (1) access
+  listing read; (2) `b-access-delete` for the single A `user` entry of
+  listing 1, `{user_id}` its `id`; (3) `b-invitation-delete`
+  (`DELETE /2/drive/{dB}/users/invitation/{id}`, candidate, documented for
+  drive-level invitations only, D3) for the single A `invitation` entry of
+  listing 1, `{id}` its `id`, never an ID from the invitation response; a
+  4xx on it reports the route `not qualified`; (4) access listing read; (5)
+  `b-trash` of the proven folder, its exact trash read and BR-466 v3's
+  trash positive control (filtered `trash-read` with `directory_id` B's
+  marker, then the unfiltered read once, as 4xx fallback or as control,
+  never both), with BR-466 v3's per-entry predicates; (6) exact trash read
+  of the folder in trashed state, `b-trash-purge`, then an exact trash read
+  answering 404; (7) A's complete `shared_with_me` (at most 4 pages).
+  Several A entries of one kind in listing 1 skip that delete. `cleanup:
+  clean` requires all of: listing 4 qualified and holding only B's own
+  access; steps 5 and 6 proven; step 7 with no item of B's drive ID.
+  Residual invitation evidence (an A entry in listing 4, or listing 4
+  unqualified) makes cleanup `unresolved`: the documented API (D3) gives no
+  read that proves a file-level invitation absent once its folder is purged
+  (a 404 on the purged folder's access listing proves only the folder's
+  absence), so no post-purge read counts as proof, and steps 5–7 still run.
+  Any other failed predicate is also `unresolved`. `unresolved` makes B
+  `failed` and applies BR-471 v4 owner recovery. The finalizer applies the
+  same steps from B's journal; no B write is replayed. Verified by: AC-07;
+  `TestBR478_b_revocation_and_cleanup_proof`.
 
 ## Acceptance criteria
 
@@ -316,61 +379,93 @@ in normal PR CI; no test calls the real provider.
   in a `pull_request` workflow, through `toJSON(secrets)` or `secrets:
   inherit`, and an extra `ACCEPTANCE_B_EMAIL` reference, When workflow policy
   runs, Then only the protected-step placements pass and the job timeout is
-  52 minutes. Verified by: `TestBR015_v10_acceptance_secret_policy`,
+  53 minutes. Verified by: `TestBR015_v10_acceptance_secret_policy`,
   `TestBR463_v2_closed_qualification_workflow`.
 - **AC-02** (BR-461 v3) — Given `bSetup` `absent`, `partial`, `invalid` and
-  `present` and a 401 on a B observed route, When qualification runs, Then
-  non-present states make zero B and A-side B calls with B `pending setup`
-  (runtime unsuccessful for `partial`/`invalid`), `present` loads both B
-  values read-only after admission, and the B 401 stops further non-cleanup
-  calls with `tokenLostAccount: B`. Verified by:
+  `present`; with `present`, a B init answering 401, timing out, answering
+  503 or returning two drives, a 401 on a later B observed route, a 401 on
+  an A observed route, and an A 401 after a B 401, When qualification runs,
+  Then non-present states make zero B and A-side B calls with B `pending
+  setup` (runtime unsuccessful for `partial`/`invalid`); `present` loads
+  both B values read-only after admission; a B 401 gives `tokenLostAccount:
+  B` and B `failed`; the B init timeout, 503 and two-drive cases give
+  `boundary: refused` and B `not qualified`; in every B case no later B call
+  or A-side B read is sent and A's calls and results equal those of the same
+  script without the B fault; an A 401 stops every non-cleanup call of both
+  accounts with `tokenLostAccount: A` and B `not run`; the A 401 after a B
+  401 gives `both`. Verified by:
   `TestBR461_v3_three_secret_admission_and_b_setup`.
 - **AC-03** (BR-465 v3) — Given A init snapshots with no `external` drive, one
-  `external` drive equal or unequal to B's drive, two `external` drives, two
-  non-`external` drives and a missing role, under `bSetup` `present` and
-  `absent`, When A discovery runs, Then only the admitted shapes reach A's
-  first write and every other shape refuses before it. Verified by:
-  `TestBR465_v3_inventory_with_b_external_drive`.
+  `external` drive equal or unequal to B's drive, two `external` drives,
+  zero or two non-`external` drives and a missing role, under `bSetup`
+  `absent`, `present` with a qualified B init and `present` with a B init
+  fault, When A discovery runs, Then `absent` admits only the snapshot with
+  no `external` drive; `present` with a qualified B init admits no
+  `external` drive or exactly one equal to B's drive; `present` with a B init
+  fault admits one non-`external` drive with zero, one or two `external`
+  drives, reads none of them, and gives A results equal to the script
+  without the fault; every other shape refuses before A's first write.
+  Verified by: `TestBR465_v3_inventory_with_b_external_drive`.
 - **AC-04** (BR-475) — Given B snapshots with zero or two drives, zero or two
   markers, equal and different drive IDs and actors, When B discovery and
-  binding run, Then refusals make zero B writes, an equal drive ID refuses
-  before the folder create, and an equal actor disposes only the proven
-  folder with `distinctAccounts: no`. Verified by:
+  binding run, Then refusals make zero B writes with `boundary: refused` and
+  B `not qualified`, an equal drive ID refuses before the folder create, and
+  an equal actor disposes only the proven folder with `distinctAccounts:
+  no` and B `failed`. Verified by:
   `TestBR475_b_boundary_identity_and_distinctness`.
 - **AC-05** (BR-476) — Given A identity `unresolved`, an A-phase 429, a live
   child under B's marker and a pre-existing share from B's drive in A's
-  listing, When the run reaches the B phase, Then B is `not run` with zero B
-  writes; with none of them, the call order is B init, A phase, A cleanup,
-  B phase. Verified by: `TestBR476_b_sequencing_and_preconditions`.
+  listing, When the run reaches the B phase, Then each makes zero B writes,
+  the first two with B `not run` and the last two with B `not qualified` and
+  `boundary: refused`; with none of them, the call order is B init, A phase,
+  A cleanup, B phase. Verified by: `TestBR476_b_sequencing_and_preconditions`.
 - **AC-06** (BR-477, BR-464 v4) — Given invitation outcomes `accepted` with
   matching and mismatching user ID, `pending`, `rejected`, `cancelled`,
-  `error_already_exist`, 403, 422, timeout with access present and absent,
-  and A-side listings with zero, one and two matching items and `can_write`
-  true, false and absent, When the B phase runs, Then each outcome maps to the
-  BR-477 enum and B result, the invitation body is exactly the fixed body, and
+  `error_already_exist`, another non-success result, 401, 403, 422, 503,
+  429, a 2xx with two `data[]` items, and a timeout followed by a listing
+  with a pending entry, no A entry and an accepted entry; listings in the
+  array and the three-array shapes, with a `has_more: true`, a `total` key,
+  an unknown `data` key, an entry without `email`, disagreeing kinds, no or
+  two entries with B's actor, A's e-mail differing only by ASCII case and
+  surrounding spaces, another e-mail, a `team` entry and right `read`; and
+  A-side listings with zero, one and two matching items and `can_write`
+  true, false and absent, When the B phase runs, Then each case maps to the
+  BR-477 enum and B result, the case and space variant matches, every
+  unqualified listing after a success send gives `uncertain` and B `not qualified`, the 429
+  sends no listing read, the invitation body is exactly the fixed body, and
   no route outside the extended table is dispatched. Verified by:
   `TestBR477_b_invitation_and_a_visibility`,
   `TestBR464_v4_closed_mutation_tables`.
 - **AC-07** (BR-478) — Given a revocation that succeeds, one whose listing
   still holds A, one where A still lists the share or reads the folder with
-  200, a pending invitation left by `not qualified`, a failed purge and an
-  operator loss after the invitation, When revocation, cleanup and the
-  finalizer run, Then `revocation` and `cleanup` take their BR-478 values, the
-  cleanup order holds, and no B write is sent twice. Verified by:
-  `TestBR478_b_revocation_and_cleanup_proof`.
+  200; and cleanups where a pending invitation is deleted and listing 4
+  holds only B's access, where the invitation delete answers 404 and the
+  invitation stays listed, where listing 4 is unqualified, where the
+  post-purge exact trash read answers 200, where A's final `shared_with_me`
+  still lists B's drive, and an operator loss after the invitation, When
+  revocation, cleanup and the finalizer run, Then `revocation` and `cleanup`
+  take their BR-478 values (the deleted invitation gives `clean`; the 404
+  reports `b-invitation-delete` `not qualified`; each other cleanup case is
+  `unresolved` with steps 5–7 still run and no post-purge read taken as
+  invitation proof), the `{user_id}` and `{id}` come from listing 1's
+  entries, the cleanup order holds, and no B write is sent twice. Verified
+  by: `TestBR478_b_revocation_and_cleanup_proof`.
 - **AC-08** (BR-467 v3, BR-463 v2) — Given virtual time and worst-case B
-  scripts, When the operator reserves, Then the B rows are reserved only for
-  `bSetup` `present`, the 49th B probe attempt and the 17th B cleanup attempt
-  refuse before dispatch, the computed worst cases are 44 and 12, A caps are unchanged, the rolling cap counts both
-  tokens, and the whole run fits 1,900,000 ms. Verified by:
+  scripts, including a 429 before B cleanup and a redirect on a B route,
+  When the operator reserves, Then the B rows are reserved only for `bSetup`
+  `present`, the 49th B probe attempt and the 17th B cleanup attempt refuse
+  before dispatch, the computed worst cases are 42 and 15, B cleanup with
+  the 60,000 ms quiet period fits 160,000 ms, the redirect is not followed,
+  A caps are unchanged, the rolling cap counts both tokens, and the whole
+  run fits 1,960,000 ms. Verified by:
   `TestBR467_v3_direct_call_pacing_and_budget_bounds`.
 - **AC-09** (BR-472 v3, BR-474 v2) — Given summaries with every new enum value,
   unknown values, missing keys, a version-3 summary, B mutation failures and
-  planted canaries (e-mail, user ID, invitation ID, drive ID, folder name),
-  When runtime, checkpoint and publisher validate, Then only valid version-4
-  summaries pass, failure classes map per BR-474 v2, and no canary appears in
-  any artifact, log or rendering. Verified by:
-  `TestBR472_v3_b_schema_and_canaries`,
+  planted canaries (e-mail and its trimmed lowercase form, user ID,
+  invitation ID, drive ID, folder name), When runtime, checkpoint and
+  publisher validate, Then only valid version-4 summaries pass, failure
+  classes map per BR-474 v2, and no canary appears in any artifact, log or
+  rendering. Verified by: `TestBR472_v3_b_schema_and_canaries`,
   `TestBR474_v2_b_mutation_failure_status_class`.
 - **AC-10** (BR-470 v2) — Given the normal PR checkout with synthetic A and B
   credentials and e-mail, When the whole-procedure rehearsal runs, Then it
@@ -384,9 +479,14 @@ in normal PR CI; no test calls the real provider.
   full acceptance. Verified by: `TestBR471_v4_records_and_result_status`.
 - **AC-12** (all) — Given main after merge and the owner setup done, When one
   real dispatch of `real-acceptance.yml` runs, Then a version-4 summary is
-  published to #87 with `bSetup: present`, every B field set, and B cleanup
-  `clean` or the BR-471 v4 recovery documented in the ticket. Verified by:
-  the sanitized summary comment on #87 (real-environment acceptance).
+  published to #87 with `bSetup: present` and every B field set. AC-12
+  passes only if B is `qualified`, `cleanup` is `clean`, `tokenLostAccount`
+  is `none` and every A result equals its value in the accepted F-057 v3
+  run on main `57b3736`. Otherwise F-058 stays unaccepted, BR-475 to BR-478
+  and the versioned BRs stay `pending acceptance`, the ticket records the
+  measured result (and the BR-471 v4 recovery when cleanup is not `clean`),
+  and a D-58-10 follow-up version is opened. Verified by: the sanitized
+  summary comment on #87 (real-environment acceptance).
 
 ## Owner setup
 
@@ -435,19 +535,43 @@ goes into any public record.
   journal and complicates recovery).
 - **D-58-7 — Tolerate B's drive in A's inventory** rather than requiring
   zero `external` drives: a pending or leftover share must not block A's
-  phase-1 probes. Rejected: unchanged sole-drive rule (a B leftover would stop
-  all A qualification).
+  phase-1 probes, even when a B init fault leaves B's drive ID unknown.
+  Rejected: unchanged sole-drive rule (a B leftover would stop all A
+  qualification).
 - **D-58-8 — Cross-check A's actor**: the accepted access's user ID must equal
   A's `first-create-bound` actor, turning assumption A-ID-equality into a
   measured fact or a fail-closed `failed`.
-- **D-58-9 — Caps**: 48/16 B attempts from the worst case of BR-467 v3; job
-  timeout 52 minutes = 10 preparation + 32 operator + 5 finalization + 5
+- **D-58-9 — Caps**: 48/16 B attempts over the BR-467 v3 worst cases of
+  42/15; B cleanup time 160,000 ms holds the 60,000 ms quiet period plus 16
+  attempts; whole operator 1,960,000 ms; job timeout 53 minutes = 10
+  preparation + 33 operator (1,960,000 ms rounded up) + 5 finalization + 5
   margin. Rejected: sharing the A reserve.
 - **D-58-10 — Contingency, not an open question**: if the first Real run
-  measures `pending`, `refused` or `actorMatch: no`, a later F-058 version
-  chooses the fallback (owner one-time acceptance of a persistent share,
-  same-group accounts with `access/users`, or another measured path) from
-  that evidence.
+  measures any result other than AC-12's pass condition (for example
+  `pending`, `refused`, `actorMatch: no` or cleanup `unresolved`), a later
+  F-058 version chooses the fallback (owner one-time acceptance of a
+  persistent share, same-group accounts with `access/users`, or another
+  measured path) from that evidence.
+- **D-58-11 — B faults are isolated from A** (orchestrator, 2026-12-03,
+  review 23 F2): a B init failure, a B `tokenLost` or any B setup fault bars
+  only B calls and A-side B reads; A's phase-1 probes and results continue
+  unchanged; B reports `failed` for a B `tokenLost` and `not qualified`
+  otherwise (BR-461 v3, BR-475, BR-476); BR-465 v3 never refuses A because
+  of a B fault and, with B's drive ID unknown, tolerates received
+  `external` drives without reading them. A 429 stays run-wide (BR-467 v2),
+  because the rolling cap is shared. Rejected: failing the whole run on a B
+  fault (an expired B token would stop A's qualification).
+- **D-58-12 — AC-12 pass condition** (orchestrator, 2026-12-03, review 23
+  F5): B `qualified`, cleanup `clean`, A's results unchanged; any other
+  measured result leaves F-058 and its BRs pending and opens a D-58-10
+  version. Rejected: accepting F-058 on any published B result.
+- **D-58-13 — Invitation absence proof before purge** (orchestrator,
+  2026-12-03, review 23 F4): only a qualified access listing read on the
+  live folder proves the invitation gone; the documented API gives no
+  post-purge proof, so residual invitation evidence makes cleanup
+  `unresolved` with BR-471 v4 recovery. Manual recovery is needed only when
+  the candidate invitation delete fails, not on every run. Rejected:
+  treating a post-purge 404 as proof (it proves only the folder's absence).
 
 ## Open questions
 
@@ -456,3 +580,27 @@ None. Q1 (A's e-mail as a protected secret) was resolved by
 (D-58-4).
 
 ## Stress-test
+
+- 87-spec-review-23-opus F1 (major) — retained — the B probe list sums to
+  42 (AC-08 corrected); BR-478's cleanup now performs the counted A
+  `shared_with_me` check; cleanup counts the exact trash reads, the
+  filtered/unfiltered control (2) and the purge chain (3): 15; every B call
+  has hop maximum 1 (no redirect followed); B cleanup time 160,000 ms with
+  the quiet period; whole operator 1,960,000 ms; job timeout 53 minutes.
+- 87-spec-review-23-opus F2 (major) — retained per D-58-11 — B faults bar
+  only B calls; result mapping in BR-461 v3, BR-475 and BR-476; BR-465 v3
+  fallback when B's drive ID is unknown; cases added to AC-02 and AC-03.
+- 87-spec-review-23-opus F3 (major) — retained — BR-477 defines the listing
+  predicate (shape, completeness, entry fields), B's own access by B's
+  bound actor, the `uncertain`, 5xx, 429 and malformed-body mappings;
+  AC-06 extended.
+- 87-spec-review-23-opus F4 (major) — retained per D-58-13 — `{user_id}`
+  and `{id}` are the `id` of listing 1's A entries; a 4xx on the
+  drive-level invitation route reports it `not qualified`; post-purge reads
+  are not accepted as invitation proof; AC-07 extended.
+- 87-spec-review-23-opus F5 (major) — retained per D-58-12 — AC-12 states
+  its pass condition and the pending/D-58-10 outcome otherwise.
+- 87-spec-review-23-opus F6 (minor) — retained — e-mails compare after
+  trimming, ignoring ASCII case; the trimmed lowercase form is a canary.
+- 87-spec-review-23-opus F7 (minor) — retained — BR-461's legacy-B example
+  is tagged v2 only.
