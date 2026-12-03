@@ -351,8 +351,9 @@ consumer scenario or qualify B-to-A sharing.
      other 2xx is a failed attempt. A definite-2xx create followed by a
      read-back whose `file_id` equals the child but whose `right` differs is a
      contradiction (a link other than the one requested); a definite-2xx
-     create followed by an absent form, or by an object whose `file_id`
-     differs, is a contradiction as well. Any other read-back outcome is
+     create followed by an absent form, or by an object whose valid `file_id`
+     (normalized as above) differs, is a contradiction as well; an object
+     whose `file_id` is absent, null or invalid is `not qualified`. Any other read-back outcome is
      `not qualified` with the link state unproven, which cleanup resolves
      under BR-466 v3. A failed create (any attempt that is not a definite
      2xx: non-2xx, a 2xx without a parseable `result: success` envelope,
@@ -532,9 +533,11 @@ consumer scenario or qualify B-to-A sharing.
   upload of the canonical bytes with `{t}` `1700000000` gives it its
   canonical content and the known modification time, with exact content and
   metadata read-back before ACK. This is the predicate qualified on the
-  child (a versioned upload whose content differs from the current version)
-  and the same one used by restoration, never an identical-content upload,
-  whose effect on `last_modified_at` is unmeasured; it adds no call (the
+  child (a versioned upload whose content differs from the current version),
+  which bootstrap and the restoration after an applied probe write also use;
+  when the probe write was not applied, restoration may be an
+  identical-content upload, whose effect on `last_modified_at` is unmeasured
+  and is decided by the exact read-back; it adds no call (the
   create and its read-back are the same attempts with other bytes). An
   anchor left with the placeholder bytes (interrupted bootstrap) is not
   canonical: a later run refuses mutations and BR-471 owner recovery
@@ -611,10 +614,11 @@ consumer scenario or qualify B-to-A sharing.
   outcome, before the child is disposed, within the 7 cleanup attempts
   reserved with the share action (BR-464 v3): one GET link; if it shows either
   recognized absence form (`http-404` or `null-data`), no link remains and no
-  delete is sent; if it shows an object `data` whose `file_id` is present and
-  differs from the child, no delete is sent and share cleanup is unresolved;
-  in every other case (an object whose `file_id` equals the child, whatever
-  its `right`; an object without `file_id`; any other status, a timeout or
+  delete is sent; if it shows an object `data` whose valid `file_id`
+  (normalized as in BR-464 v3) differs from the child, no delete is sent and
+  share cleanup is unresolved; in every other case (an object whose `file_id`
+  equals the child, whatever its `right`; an object whose `file_id` is
+  absent, null or invalid; any other status, a timeout or
   an unrecognized body) one bodyless `share-delete` follows, then one GET
   link that must show either recognized absence form. The delete route is
   keyed by the child's verified ID through BR-464 v3's confined
@@ -754,10 +758,12 @@ consumer scenario or qualify B-to-A sharing.
   cannot be identified exactly, stop for owner reconciliation. This is owner
   recovery only, never CI deletion or automatic repair. When a run reports
   `shareCleanupAbsence: not-proven` or cleanup `unresolved` after a dispatched
-  share create, the owner, signed in as A, identifies that run's child by its
-  run-unique qualification name, in the prefix or, since trash proceeds after
-  an unresolved share cleanup, in the trash, and permanently deletes it (link
-  removal on a trashed item is unmeasured); until then a public link to the
+  share create, or a run ends without a published summary, the owner, signed
+  in as A, permanently deletes every disposable qualification child of the
+  prefix, live or trashed (the set the capacity purge already targets;
+  child names are private, BR-462), since trash proceeds after an unresolved
+  share cleanup and link removal on a trashed item is unmeasured; nothing
+  remains to delete for a child already purged; until then a public link to the
   child's synthetic content may stay active
   (`87-decision-5-owner`, D11). With a valid replacement
   token when needed, the next run re-discovers the marker, verifies absence of
@@ -806,8 +812,9 @@ consumer scenario or qualify B-to-A sharing.
   that read was not dispatched); `shareCleanupAbsence`, a closed enum
   `not-run | http-404 | null-data | not-proven` reporting the form of the
   BR-466 v3 share-cleanup GET that proved no link remains (`not-run` when no
-  share create was dispatched, `not-proven` when share cleanup ran and no GET
-  proved absence); and BR-474's `mutationFailureStatus` object. Runtime,
+  share create was dispatched, `not-proven` when a share create was
+  dispatched and no cleanup GET proved absence, whether or not share cleanup
+  ran); and BR-474's `mutationFailureStatus` object. Runtime,
   checkpoints and publisher accept only version 3; a version-2 summary is
   refused. Schema version 2 added a mandatory
   `identityBinding` enum and exactly one mandatory `fieldPresence` object of
@@ -1244,7 +1251,8 @@ is claimed by this draft. Fault injection occurs only on the double.
   appears in any public output; `shareAbsence` takes each of its nine values
   for the matching AC-05 cases (`not-run` when the read is not dispatched);
   `shareCleanupAbsence` takes each of its four values for the matching AC-07
-  cases; for both enums, missing, unknown or nonstring values refuse. Verified by
+  cases, and is `not-proven` (never `not-run`) when a share create was
+  dispatched and the run stopped before share cleanup ran (token loss); for both enums, missing, unknown or nonstring values refuse. Verified by
   **Double** `TestBR472_v2_field_presence_schema_and_canaries` in
   `tests/real-acceptance/evidence.test.ts` and
   `TestBR462_v2_secret_lifetime_and_evidence_canaries`; **Real** schema-validated
@@ -1679,3 +1687,7 @@ is claimed by this draft. Fault injection occurs only on the double.
 - 87-spec-decision-6-fable F5 (minor) — retained — BR-464 v3 defines a definite 2xx for `share` and `timestamp` as a 2xx with a parseable `result: success` envelope (BR-474 v1's success test); any other 2xx is a failed create or upload, `not qualified`; AC-05 covers both.
 - 87-spec-review-20-opus F1 (minor) — retained — `object-data` requires a JSON-object `data`, never an array; an array `data` is `other-2xx`.
 - 87-spec-review-20-opus F2 (minor) — retained — BR-471 owner recovery is triggered by `shareCleanupAbsence: not-proven` or cleanup `unresolved` after a dispatched share create; the owner identifies the child by its run-unique qualification name in the prefix or its trash and deletes it permanently (link removal on a trashed item is unmeasured).
+- 87-spec-decision-7-fable F1 (minor) — retained — BR-471 link recovery: the owner permanently deletes every disposable qualification child of the prefix, live or trashed (names are private, BR-462); a run ending without a published summary is also a trigger.
+- 87-spec-decision-7-fable F2 (minor) — retained — `shareCleanupAbsence: not-proven` covers a dispatched create whether or not share cleanup ran; AC-13 covers the token-loss stop.
+- 87-spec-decision-7-fable F3 (minor) — retained — only a valid, normalized `file_id` that differs blocks the cleanup delete or makes a read-back contradiction; an absent, null or invalid `file_id` sends the delete and reads back `not qualified`.
+- 87-spec-decision-7-fable F4 (minor) — retained — the different-content claim is scoped to bootstrap and restoration after an applied probe write; otherwise the exact read-back decides.
