@@ -58,6 +58,38 @@ export async function productionProvider(
       throw new Error("target refused");
     return String(value);
   };
+  function uploadRoute(alias: Alias, params: Params, body: unknown): Route {
+    if (alias === "timestamp") {
+      id(params.id);
+      if (
+        Object.keys(params).some(
+          (key) =>
+            ![
+              "drive",
+              "id",
+              "parent",
+              "name",
+              "size",
+              "conflict",
+              "modified",
+            ].includes(key),
+        ) ||
+        params.conflict !== "version"
+      )
+        throw new Error("timestamp route refused");
+    }
+    const bytes = typeof body === "string" ? body : "qualification";
+    const base = mutationRoutes.upload(
+      params.drive,
+      Number(params.parent),
+      params.name ?? "",
+      Buffer.byteLength(bytes),
+      alias === "create" ? "error" : "version",
+    );
+    return alias === "timestamp"
+      ? timestampRoute(base, Number(params.modified))
+      : base;
+  }
   function route(
     alias: Alias,
     params: Params,
@@ -99,36 +131,7 @@ export async function productionProvider(
       case "create":
       case "upload":
       case "timestamp": {
-        if (alias === "timestamp") {
-          id(params.id);
-          if (
-            Object.keys(params).some(
-              (key) =>
-                ![
-                  "drive",
-                  "id",
-                  "parent",
-                  "name",
-                  "size",
-                  "conflict",
-                  "modified",
-                ].includes(key),
-            ) ||
-            params.conflict !== "version"
-          )
-            throw new Error("timestamp route refused");
-        }
-        const bytes = typeof body === "string" ? body : "qualification";
-        const base = mutationRoutes.upload(
-          params.drive,
-          Number(params.parent),
-          params.name ?? "",
-          Buffer.byteLength(bytes),
-          alias === "create" ? "error" : "version",
-        );
-        return alias === "timestamp"
-          ? timestampRoute(base, Number(params.modified))
-          : base;
+        return uploadRoute(alias, params, body);
       }
       case "version-delete":
         return {

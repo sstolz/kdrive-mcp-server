@@ -387,23 +387,14 @@ it.each(["lost-response", "contradicted-readback", "unverifiable"])(
             "share-delete:DELETE:12",
             "share:GET:12",
           ]
-        : fault === "contradicted-readback"
-          ? [
-              "share:GET:12",
-              "share:POST:12",
-              "share:GET:12",
-              "share:GET:12",
-              "share-delete:DELETE:12",
-              "share:GET:12",
-            ]
-          : [
-              "share:GET:12",
-              "share:POST:12",
-              "share:GET:12",
-              "share:GET:12",
-              "share-delete:DELETE:12",
-              "share:GET:12",
-            ],
+        : [
+            "share:GET:12",
+            "share:POST:12",
+            "share:GET:12",
+            "share:GET:12",
+            "share-delete:DELETE:12",
+            "share:GET:12",
+          ],
     );
     // Restoration verifies the anchor once; the clean final state then lists
     // the prefix without re-verifying the anchor (87-code-decision-4-fable F1).

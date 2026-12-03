@@ -158,7 +158,7 @@ export async function call(
 }
 /** Fixed fail-closed provider predicates; synthetic success is not observation. */
 export const providerChecks = {
-  share(reply: Reply): boolean | undefined {
+  share(reply: Reply): string | undefined {
     const data = object(reply.data);
     return typeof data.right === "string" ? data.right : undefined;
   },

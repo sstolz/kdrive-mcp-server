@@ -235,8 +235,9 @@ it.each(
     let time = 0;
     const op = new Operator({
       now: () => time,
-      sleep: async (ms) => {
+      sleep: (ms) => {
         time += ms;
+        return Promise.resolve();
       },
     });
     const cleanup = [
@@ -252,15 +253,15 @@ it.each(
     if (cleanup) await op.cleanup();
     const cap = cleanup ? 48 : 128;
     for (let i = 0; i < cap - attempts + short; i++)
-      await op.call("item", "GET", async () => ({ status: 200 }));
+      await op.call("item", "GET", () => Promise.resolve({ status: 200 }));
     if (short)
-      expect(() =>
-        op.reserve(attempts, action === "shareAction" ? 7 : 47),
-      ).toThrow();
+      expect(() => {
+        op.reserve(attempts, action === "shareAction" ? 7 : 47);
+      }).toThrow();
     else
-      expect(() =>
-        op.reserve(attempts, action === "shareAction" ? 7 : 47),
-      ).not.toThrow();
+      expect(() => {
+        op.reserve(attempts, action === "shareAction" ? 7 : 47);
+      }).not.toThrow();
   },
 );
 
@@ -279,7 +280,9 @@ it.each([6, 7])(
           c.operator.metrics().reduce((n, row) => n + row.count, 0) <
           128 - remaining - 1
         )
-          await c.operator.call("item", "GET", async () => ({ status: 200 }));
+          await c.operator.call("item", "GET", () =>
+            Promise.resolve({ status: 200 }),
+          );
       }
       return reply;
     };

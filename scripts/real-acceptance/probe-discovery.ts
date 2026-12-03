@@ -120,6 +120,37 @@ function validateUpload(
 function isCreateAlias(route: Alias) {
   return route === "directory" || route === "create";
 }
+function validateUploadOptions(
+  route: Alias,
+  params: Partial<Params>,
+  target: MutationBoundary,
+  child: boolean,
+  anchor: boolean,
+) {
+  if (
+    route === "timestamp" &&
+    Object.keys(params).some(
+      (key) =>
+        ![
+          "drive",
+          "id",
+          "parent",
+          "name",
+          "size",
+          "conflict",
+          "modified",
+        ].includes(key),
+    )
+  )
+    throw new Error("timestamp query refused");
+  if (params.conflict !== "version") throw new Error("upload conflict refused");
+  if (
+    route === "timestamp" &&
+    (params.modified !== (child ? 1700000001 : 1700000000) ||
+      (anchor && !target.setterQualified))
+  )
+    throw new Error("timestamp target refused");
+}
 /** BR-464 v3: validate provider write coordinates before dispatch. */
 export function validateMutationAlias(
   route: Alias,
@@ -139,30 +170,7 @@ export function validateMutationAlias(
   const anchor = target.anchor !== 0 && params.id === target.anchor;
   if (route === "upload" || route === "timestamp") {
     validateUpload(params, target, child, anchor);
-    if (
-      route === "timestamp" &&
-      Object.keys(params).some(
-        (key) =>
-          ![
-            "drive",
-            "id",
-            "parent",
-            "name",
-            "size",
-            "conflict",
-            "modified",
-          ].includes(key),
-      )
-    )
-      throw new Error("timestamp query refused");
-    if (params.conflict !== "version")
-      throw new Error("upload conflict refused");
-    if (
-      route === "timestamp" &&
-      (params.modified !== (child ? 1700000001 : 1700000000) ||
-        (anchor && !target.setterQualified))
-    )
-      throw new Error("timestamp target refused");
+    validateUploadOptions(route, params, target, child, anchor);
     return;
   }
   if (
@@ -412,6 +420,54 @@ export async function qualifyDiscovered(
     }
     return false;
   };
+  const dispatchMutation = async (
+    route: Alias,
+    params: Partial<Params>,
+    body: unknown,
+    intent: Intent,
+  ): Promise<{ reply: Reply; unresolved: boolean }> => {
+    const dispatch = { completed: false };
+    let reply: Reply;
+    try {
+      reply = await read(route, params, mutationMethod(route), body, () => {
+        dispatch.completed = true;
+        if (route === "share") {
+          shareAttempted = true;
+          result.shareCleanupAbsence = "not-proven";
+        }
+      });
+    } catch (error) {
+      if (dispatch.completed)
+        recordFailure(
+          result.mutationFailureStatus,
+          route as keyof MutationFailures,
+        );
+      if (route === "share" || route === "timestamp") {
+        intent.state = "unresolved";
+        journal.record(intent);
+        return { reply: { status: 0 }, unresolved: true };
+      }
+      throw error;
+    }
+    recordFailure(
+      result.mutationFailureStatus,
+      route as keyof MutationFailures,
+      reply,
+    );
+    return { reply, unresolved: false };
+  };
+  const pendingCreate = (
+    route: Alias,
+    params: Partial<Params>,
+    body: unknown,
+    intent: Intent,
+  ) => ({
+    intent,
+    parent: numeric(params.parent),
+    name: String(params.name),
+    type: route === "directory" ? ("dir" as const) : ("file" as const),
+    ...(typeof body === "string" ? { content: body } : {}),
+  });
   const mutate = async (
     route: Alias,
     params: Partial<Params>,
@@ -436,48 +492,16 @@ export async function qualifyDiscovered(
       state: "intent",
     };
     journal.record(intent);
-    if (create)
-      pending = {
-        intent,
-        parent: numeric(params.parent),
-        name: String(params.name),
-        type: route === "directory" ? "dir" : "file",
-        ...(typeof body === "string" ? { content: body } : {}),
-      };
+    if (create) pending = pendingCreate(route, params, body, intent);
     intent.state = "dispatched";
     journal.record(intent);
     if (bootstrap && binding !== "init-match") {
       binding = "unresolved";
     }
     try {
-      let dispatched = false;
-      let reply: Reply;
-      try {
-        reply = await read(route, params, mutationMethod(route), body, () => {
-          dispatched = true;
-          if (route === "share") {
-            shareAttempted = true;
-            result.shareCleanupAbsence = "not-proven";
-          }
-        });
-      } catch (error) {
-        if (dispatched)
-          recordFailure(
-            result.mutationFailureStatus,
-            route as keyof MutationFailures,
-          );
-        if (route === "share" || route === "timestamp") {
-          intent.state = "unresolved";
-          journal.record(intent);
-          return { status: 0 };
-        }
-        throw error;
-      }
-      recordFailure(
-        result.mutationFailureStatus,
-        route as keyof MutationFailures,
-        reply,
-      );
+      const dispatched = await dispatchMutation(route, params, body, intent);
+      if (dispatched.unresolved) return dispatched.reply;
+      const reply = dispatched.reply;
       if ((route === "share" || route === "timestamp") && !definite(reply)) {
         intent.state = "unresolved";
         journal.record(intent);
@@ -721,8 +745,12 @@ export async function qualifyDiscovered(
       ? "not qualified"
       : "qualified";
   };
-  const stamp = async (id: number, seconds: number, bytes: string) => {
-    let matches = false;
+  const stamp = async (
+    id: number,
+    seconds: number,
+    bytes: string,
+  ): Promise<{ reply: Reply; qualified: boolean }> => {
+    const timestampState = { matches: false };
     const reply = await mutate(
       "timestamp",
       {
@@ -744,11 +772,12 @@ export async function qualifyDiscovered(
         );
         if ((await content(id)) !== bytes)
           throw new Error("upload contradiction");
-        matches = item.last_modified_at === seconds;
-        if (!matches && id !== child) throw new Error("anchor contradiction");
+        timestampState.matches = item.last_modified_at === seconds;
+        if (!timestampState.matches && id !== child)
+          throw new Error("anchor contradiction");
       },
     );
-    return { reply, qualified: definite(reply) && matches };
+    return { reply, qualified: definite(reply) && timestampState.matches };
   };
   const upload = async (id: number, bytes: string) =>
     mutate(
@@ -800,7 +829,7 @@ export async function qualifyDiscovered(
           const different = check && linkId(check);
           if (different !== undefined && different !== String(child))
             throw new Error("share unresolved");
-          let removed = false;
+          const removalState = { verified: false };
           const removal = await mutate(
             "share-delete",
             { id: child },
@@ -809,10 +838,14 @@ export async function qualifyDiscovered(
               const form = shareAbsence(await read("share", { id: child }));
               if (!absent(form)) throw new Error("share unresolved");
               result.shareCleanupAbsence = form;
-              removed = true;
+              removalState.verified = true;
             },
           );
-          if (!removed || removal.status < 200 || removal.status >= 300) {
+          if (
+            !removalState.verified ||
+            removal.status < 200 ||
+            removal.status >= 300
+          ) {
             result.results.share = "not qualified";
             throw new Error("share unresolved");
           }
@@ -1004,13 +1037,7 @@ export async function qualifyDiscovered(
       }
     }
   };
-  const probeVersionsAndShare = async () => {
-    await upload(child, "qualification-version");
-    const versionReply = await read("versions", { id: child });
-    const versions = unsupported(versionReply)
-      ? undefined
-      : providerChecks.versions(good(versionReply));
-    result.results.versions = versions ? "qualified" : "not qualified";
+  const probeShare = async () => {
     result.results.share = "not qualified";
     let reserved = false;
     try {
@@ -1021,15 +1048,15 @@ export async function qualifyDiscovered(
     }
     if (reserved) {
       let pre: Reply | undefined;
-      let preDispatched = false;
+      const preDispatch = { completed: false };
       try {
         pre = await read("share", { id: child }, "GET", undefined, () => {
-          preDispatched = true;
+          preDispatch.completed = true;
         });
       } catch {
         /* Absence remains unproven. */
       }
-      if (preDispatched) result.shareAbsence = shareAbsence(pre);
+      if (preDispatch.completed) result.shareAbsence = shareAbsence(pre);
       if (absent(result.shareAbsence)) {
         const share = await mutate(
           "share",
@@ -1056,6 +1083,15 @@ export async function qualifyDiscovered(
         if (!definite(share)) result.results.share = "not qualified";
       }
     }
+  };
+  const probeVersionsAndShare = async () => {
+    await upload(child, "qualification-version");
+    const versionReply = await read("versions", { id: child });
+    const versions = unsupported(versionReply)
+      ? undefined
+      : providerChecks.versions(good(versionReply));
+    result.results.versions = versions ? "qualified" : "not qualified";
+    await probeShare();
     result.results.versionDelete = "not qualified";
     if (versions?.[0] !== undefined) {
       const version = versions[0];
