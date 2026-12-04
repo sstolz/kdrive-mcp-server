@@ -2,9 +2,18 @@
 id: F-058
 title: Account-B setup and B-to-A share qualification in protected CI
 ticket: "#87"
-status: frozen
-version: 3
+status: draft
+version: 4
 ---
+
+## Changes from v3
+
+v3 was frozen at `7c4701f` and not implemented. Owner decision
+`87-decision-8-owner` (2026-12-04): the environment secret
+`ACCEPTANCE_A_EMAIL` may stay in `real-acceptance` for later use. It is
+not deleted. No workflow references it (BR-015 v11 still rejects any
+reference), so it is never exposed to a run. Owner setup step 6, AC-11
+and AC-12 change accordingly. No rule, bound or BR version changes.
 
 ## Changes from v2
 
@@ -35,7 +44,7 @@ AC and decision not named here keeps its v2 text.
   diagnostic and an `invitationFileId` presence flag (BR-472 v5, D-58-22).
 - **Owner setup and recovery.** No owner step makes or keeps A a user of
   B's drive: v2's acceptance step, External check and re-add recovery
-  leave; the deletion of `ACCEPTANCE_A_EMAIL` stays the last step (BR-471
+  leave; `ACCEPTANCE_A_EMAIL` is no longer read by the run (from v4 it may stay in the environment, unreferenced; BR-471
   v6). BR-465 v5 only rewords a parenthesis (F3).
 - **AC-12.** Two dispatches, both B `qualified`; the case where A is not
   listed among B's users cannot be ordered by the run, so `aListed`
@@ -1026,8 +1035,7 @@ in normal PR CI; no test calls the real provider.
   value, When records and status checks run, Then the owner setup and B
   recovery sections exist, the owner setup has no step that makes or keeps
   A a user of B's drive (no acceptance, no External check, no re-add) and,
-  as its final step 6 after the v3 merge, the deletion of
-  `ACCEPTANCE_A_EMAIL`, the recovery section never re-adds or re-invites
+  a final step 6 stating that `ACCEPTANCE_A_EMAIL` may stay in the environment, unreferenced by any workflow, the recovery section never re-adds or re-invites
   A, and it names every BR-471 v6 trigger (including B `failed` with
   `tokenLostAccount` `B` or `both`, `preconditions` `marker-check-failed`,
   `user-check-failed`, `invitation-check-failed` or `share-check-failed`,
@@ -1056,8 +1064,7 @@ in normal PR CI; no test calls the real provider.
   case stays unmeasured, which does not fail AC-12. Only a `listed` run
   shows that D5 returns externals; if neither run gives `listed`, the
   ticket records that coverage as unmeasured. The ticket records
-  both measured results and "secret deleted" with the date of Owner setup
-  step 6. Otherwise F-058 stays unaccepted, BR-475 to BR-478 and the
+  both measured results. Otherwise F-058 stays unaccepted, BR-475 to BR-478 and the
   versioned BRs stay `pending acceptance`, the ticket records the
   measured result (and the BR-471 v6 recovery when cleanup is not
   `clean`), and a D-58-10 follow-up version is opened. Verified by: the
@@ -1091,11 +1098,11 @@ keeps A a user of B's drive (M8, D-58-20).
    files of B may remain (D-58-21), but none on B's drive root or on
    `Private`, and none without a file (cancel every pending invitation in
    B's user management that is not tied to a file).
-6. Last, once the F-058 v3 implementation is merged on main, delete the
-   environment secret `ACCEPTANCE_A_EMAIL`; no v3 workflow references it
-   (BR-015 v11). Not earlier: with v1 still on main, a missing e-mail
-   secret makes v1 report `bSetup` `partial`, and v1 then refuses A. The
-   ticket records "secret deleted" and the date (AC-12).
+6. The environment secret `ACCEPTANCE_A_EMAIL` may stay for later use
+   (`87-decision-8-owner`). No workflow from this version references it
+   (BR-015 v11 rejects any reference), so it is never exposed to a run.
+   Delete it only if the owner chooses to; not before the implementation
+   of this version is merged, because v1 on main still reads it.
 
 ## Decisions
 
@@ -1550,3 +1557,10 @@ v3 decisions on 2026-12-04 (D-58-20 to D-58-22).
 - 87-spec-decision-12-fable F5 (minor) — retained — the Invitations
   summary and D-58-21 name B's root and `Private`; D-58-19 says "one or
   two users".
+
+### v4
+
+- `87-decision-8-owner` (2026-12-04) — retained — `ACCEPTANCE_A_EMAIL` may
+  stay in the environment, unreferenced; Owner setup step 6, AC-11 and
+  AC-12 no longer require or record its deletion. The F6 entry of
+  `87-spec-decision-11-fable` above is superseded on this point only.
