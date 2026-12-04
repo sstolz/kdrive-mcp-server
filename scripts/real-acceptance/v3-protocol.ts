@@ -1,6 +1,12 @@
 import type { Reply } from "./probe-protocol.ts";
 
 export const MUTATIONS = [
+  "b-directory",
+  "b-invitation",
+  "b-access-delete",
+  "b-invitation-delete",
+  "b-trash",
+  "b-trash-purge",
   "directory",
   "create",
   "upload",
@@ -99,10 +105,19 @@ export function recordFailure(
   reply?: Reply,
 ) {
   const emptyDelete =
-    alias.endsWith("delete") || alias === "trash" || alias === "trash-purge";
+    alias.endsWith("delete") ||
+    alias === "trash" ||
+    alias === "trash-purge" ||
+    alias === "b-trash" ||
+    alias === "b-trash-purge";
   if (
     reply &&
-    (definite(reply) ||
+    ((definite(reply) &&
+      (alias !== "b-invitation" ||
+        (Array.isArray(reply.data) &&
+          reply.data.length === 1 &&
+          (reply.data[0] as Record<string, unknown> | null | undefined)
+            ?.result === "success"))) ||
       (emptyDelete &&
         reply.status >= 200 &&
         reply.status < 300 &&

@@ -7,7 +7,11 @@ export const UPLOAD =
   "actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02";
 export const DOWNLOAD =
   "actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093";
-export const SECRET_NAMES = ["ACCEPTANCE_A_TOKEN"] as const;
+export const SECRET_NAMES = [
+  "ACCEPTANCE_A_TOKEN",
+  "ACCEPTANCE_B_TOKEN",
+  "ACCEPTANCE_A_EMAIL",
+] as const;
 function keys(value: Record<string, unknown>, names: string[]) {
   if (Object.keys(value).some((name) => !names.includes(name)))
     throw new Error("workflow keys");
@@ -111,7 +115,7 @@ function validateJob(name: string, raw: unknown) {
   const job = object(raw);
   const runtime = name === "real-acceptance";
   equal(job["runs-on"], "ubuntu-24.04");
-  equal(job["timeout-minutes"], runtime ? 45 : 5);
+  equal(job["timeout-minutes"], runtime ? 53 : 5);
   equal(job.if, runtime ? GUARD : `always() && ${GUARD}`);
   equal(
     job.permissions,
@@ -170,7 +174,7 @@ export function validateQualification(value: unknown) {
     if: GUARD,
     environment: "real-acceptance",
     permissions: { contents: "read", actions: "read" },
-    "timeout-minutes": 45,
+    "timeout-minutes": 53,
     steps: [
       checkout,
       { run: "make release-setup", "timeout-minutes": 6 },
@@ -178,7 +182,7 @@ export function validateQualification(value: unknown) {
       { run: "make real-acceptance-admit", "timeout-minutes": 2, env: token },
       {
         run: "make real-acceptance MODE=qualification",
-        "timeout-minutes": 25,
+        "timeout-minutes": 33,
         env: { ...token, ...secretEnv },
       },
       {

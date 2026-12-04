@@ -1307,3 +1307,23 @@ F-057 v3 (#87) versions [BR-464 v3](BR-464.md), [BR-466 v3](BR-466.md),
 `57b3736` on 2026-12-03 ([#87 acceptance](https://github.com/sstolz/kdrive-mcp-server/issues/87#issuecomment-7387867115)). F-057 v3 is done:
 share, timestamp and anchor were qualified; B remains pending setup, and #87
 and #75 stay open. Other F-057 rules retain their accepted versions.
+
+### F-058 v1 — pending acceptance (#87)
+
+The accepted earlier versions remain in force until AC-12 on actual main.
+
+| Rule                | Pending version | Scope                                    |
+| ------------------- | --------------- | ---------------------------------------- |
+| [BR-015](BR-015.md) | v10             | Three protected secret references        |
+| [BR-461](BR-461.md) | v3              | Setup states and per-account token loss  |
+| [BR-463](BR-463.md) | v2              | 53/33/5-minute workflow bounds           |
+| [BR-464](BR-464.md) | v4              | Closed B mutation table                  |
+| [BR-465](BR-465.md) | v3              | A inventory with B external drive        |
+| [BR-467](BR-467.md) | v3              | B allocations and shared cleanup reserve |
+| [BR-471](BR-471.md) | v4              | Owner setup, recovery and status         |
+| [BR-472](BR-472.md) | v3              | Evidence schema v4                       |
+| [BR-474](BR-474.md) | v2              | B mutation failure classes               |
+| [BR-475](BR-475.md) | v1              | B boundary and distinctness              |
+| [BR-476](BR-476.md) | v1              | B sequencing and preconditions           |
+| [BR-477](BR-477.md) | v1              | Invitation and A visibility              |
+| [BR-478](BR-478.md) | v1              | Revocation and cleanup proof             |

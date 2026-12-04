@@ -293,12 +293,14 @@ it("TestBR461_v2_token_only_and_candidate_401", () => {
   const directory = mkdtempSync(join(tmpdir(), "qualification-token-only-"));
   writeFileSync(join(directory, "a-token"), "private-canary", { mode: 0o600 });
   expect(loadSetup(directory)).toEqual({ token: "private-canary" });
-  // B presence never causes B credential loading. A symlink/invalid B file
-  // must not be dereferenced, parsed or promoted into setup.
+  // A partial B setup exposes only its state, with no B provider call.
   writeFileSync(join(directory, "b-token"), "private-B-canary", {
     mode: 0o600,
   });
-  expect(loadSetup(directory)).toEqual({ token: "private-canary" });
+  expect(loadSetup(directory)).toEqual({
+    token: "private-canary",
+    bSetup: "partial",
+  });
   for (const name of [
     "a-identity",
     "a-drives",
@@ -477,3 +479,193 @@ it.each(["versions", "share"] as const)(
     expect(c.operator.tokenLost).toBe(false);
   },
 );
+
+import { bComposition, qualifiedAProtocol } from "./b-double.ts";
+it("TestBR461_v3_three_secret_admission_and_b_setup", async () => {
+  for (const [bToken, aEmail, state] of [
+    [undefined, undefined, "absent"],
+    ["synthetic", undefined, "partial"],
+    [undefined, ["a", "b"].join("@"), "partial"],
+    ["synthetic", "bad", "invalid"],
+    ["synthetic", ["a", "", "b"].join("@"), "invalid"],
+    ["synthetic", ["a b", "c"].join("@"), "invalid"],
+    ["synthetic", ["a", "b"].join("@"), "present"],
+  ] as const) {
+    const c = bComposition();
+    Object.assign(c.a.setup, { bToken, aEmail });
+    const summary = await c.summary();
+    expect(summary.bSetup).toBe(state);
+    if (state !== "present") {
+      expect(c.calls).toEqual([]);
+      expect(summary.results.B).toBe("pending setup");
+      expect(summary.success).toBe(state === "absent");
+    }
+  }
+});
+it.each(["init", "marker", "after-write"])(
+  "TestBR461_v3_three_secret_admission_and_b_setup B 401 at %s",
+  async (stage) => {
+    const c = bComposition();
+    const route = stage === "init" ? "b-init" : "b-item";
+    const id = () => (stage === "marker" ? 3 : c.folder());
+    c.before.push((x) =>
+      x.route === route && (stage === "init" || x.params.id === id())
+        ? { status: 401 }
+        : undefined,
+    );
+    const summary = await c.summary();
+    expect(summary.tokenLostAccount).toBe("B");
+    expect(summary.results.B).toBe("failed");
+    expect(summary.results.identity).toBe("qualified");
+    expect(summary.bQualification.cleanup).toBe(
+      stage === "after-write" ? "unresolved" : "not-run",
+    );
+    const lost = c.calls.findIndex(
+      (x) => x.route === route && (stage === "init" || x.params.id === id()),
+    );
+    expect(lost).toBeGreaterThanOrEqual(0);
+    expect(c.calls.slice(lost + 1)).toEqual([]);
+    if (stage === "marker") {
+      expect(summary.bQualification).toMatchObject({
+        boundary: "refused",
+        preconditions: "not-run",
+      });
+      expect(c.writes).toEqual([]);
+      expect(c.journal.entries.filter((x) => x.route.startsWith("b-"))).toEqual(
+        [],
+      );
+    }
+  },
+);
+it("TestBR461_v3_three_secret_admission_and_b_setup account isolation", async () => {
+  for (const bLost of [false, true]) {
+    const c = bComposition();
+    if (bLost)
+      c.before.push((x) =>
+        x.route === "b-init" ? { status: 401 } : undefined,
+      );
+    c.a.before.push((x) => (x.route === "init" ? { status: 401 } : undefined));
+    const summary = await c.summary();
+    expect(summary.tokenLostAccount).toBe(bLost ? "both" : "A");
+    expect(summary.results.B).toBe(bLost ? "failed" : "not run");
+    expect(c.writes).toEqual([]);
+  }
+  const c = bComposition();
+  c.before.push((x) =>
+    x.route === "shared-with-me" && c.folder() ? { status: 401 } : undefined,
+  );
+  const summary = await c.summary();
+  expect(summary).toMatchObject({
+    tokenLostAccount: "A",
+    results: { B: "failed" },
+    bQualification: { cleanup: "unresolved" },
+  });
+  const loss = c.calls.findIndex(
+    (x) =>
+      x.route === "shared-with-me" &&
+      x.params.drive === 202 &&
+      c.calls.indexOf(x) >
+        c.calls.findIndex((entry) => entry.route === "b-directory"),
+  );
+  expect(loss).toBeGreaterThan(0);
+  expect(
+    c.calls.slice(loss + 1).filter((x) => x.token === c.a.setup.token),
+  ).toEqual([]);
+  expect(c.writes.some((x) => x.route === "b-trash-purge")).toBe(true);
+});
+it("TestBR461_v3_three_secret_admission_and_b_setup private file boundary", () => {
+  for (const variant of ["partial", "invalid", "present"]) {
+    const directory = mkdtempSync(join(tmpdir(), "qualification-b-boundary-"));
+    writeFileSync(join(directory, "a-token"), "private-canary", {
+      mode: 0o600,
+    });
+    writeFileSync(join(directory, "b-token"), "private-B-canary", {
+      mode: 0o600,
+    });
+    const email =
+      variant === "invalid"
+        ? " " + ["synthetic-a", "invalid"].join("@")
+        : ["synthetic-a", "invalid"].join("@");
+    if (variant !== "partial")
+      writeFileSync(join(directory, "a-email"), email, { mode: 0o600 });
+    const setup = loadSetup(directory);
+    expect(setup).toEqual(
+      variant === "present"
+        ? { token: "private-canary", bToken: "private-B-canary", aEmail: email }
+        : { token: "private-canary", bSetup: variant },
+    );
+  }
+});
+it("TestBR461_v3_three_secret_admission_and_b_setup B init failures", async () => {
+  for (const fault of ["timeout", "503", "429", "two-drives"]) {
+    const c = bComposition();
+    const request = c.provider.request.bind(c.provider);
+    c.provider.request = async (...args) => {
+      if (args[0] !== "b-init") return request(...args);
+      if (fault === "timeout") {
+        await c.operator.time.sleep(5000);
+        throw new Error("synthetic");
+      }
+      if (fault === "two-drives")
+        return {
+          status: 200,
+          data: {
+            drives: [
+              { id: 202, role: "admin" },
+              { id: 203, role: "admin" },
+            ],
+          },
+        };
+      return { status: Number(fault) };
+    };
+    const summary = await c.summary();
+    expect(summary.bQualification).toMatchObject({
+      boundary: fault === "429" ? "not-run" : "refused",
+      preconditions: "not-run",
+      cleanup: "not-run",
+    });
+    expect(summary.results.B).toBe(
+      fault === "429" ? "not run" : "not qualified",
+    );
+    expect(c.writes).toEqual([]);
+    if (fault !== "429")
+      expect(c.a.calls.map((x) => x.route)).toEqual(qualifiedAProtocol);
+    if (fault !== "429")
+      expect(summary.results).toMatchObject({
+        inventory: "qualified",
+        identity: "qualified",
+        anchor: "qualified",
+        timestamp: "qualified",
+        versions: "qualified",
+        share: "qualified",
+        versionDelete: "qualified",
+        trash: "qualified",
+        trashPurge: "qualified",
+      });
+  }
+});
+
+it("TestBR471_v4_B_dispatch_checkpoints_before_provider_without_finalizer", async () => {
+  const c = bComposition();
+  let checkpoint: ReturnType<typeof validateSummary> | undefined;
+  c.deps.checkpoint = async (summary) => {
+    await Promise.resolve();
+    checkpoint = validateSummary(structuredClone(summary));
+  };
+  let dispatchedCheckpoint: typeof checkpoint;
+  c.before.push((call) => {
+    if (call.route === "b-directory") {
+      dispatchedCheckpoint = structuredClone(checkpoint);
+      expect(dispatchedCheckpoint).toMatchObject({
+        results: { B: "failed" },
+        success: false,
+        bQualification: { cleanup: "unresolved", preconditions: "met" },
+      });
+    }
+    return undefined;
+  });
+  const summary = await c.summary();
+  expect(dispatchedCheckpoint).toBeDefined();
+  expect(summary.results.B).toBe("qualified");
+  expect(summary.bQualification.cleanup).toBe("clean");
+});

@@ -1,5 +1,11 @@
 /** BR-472: presence records property existence, never its value or validity. */
 export const PRESENCE_FIELDS = [
+  "accessId",
+  "accessKind",
+  "accessRight",
+  "accessStatus",
+  "sharedDriveId",
+  "capCanWrite",
   "initDrives",
   "initDriveId",
   "initDriveRole",
@@ -94,11 +100,56 @@ export class Presence {
     ] as const)
       this.flag(key, data, name);
   }
+  private observeAccess(route: string, value: unknown) {
+    const data = record(value).data;
+    const values: unknown[] = Array.isArray(data)
+      ? (data as unknown[])
+      : Object.values(record(data)).flatMap((entries): unknown[] =>
+          Array.isArray(entries) ? (entries as unknown[]) : [],
+        );
+    for (const value of values) {
+      const entry = record(value);
+      const access = route === "b-invitation" ? record(entry.access) : entry;
+      for (const [key, name] of [
+        ["accessId", "id"],
+        ["accessKind", "access"],
+        ["accessRight", "right"],
+        ["accessStatus", "status"],
+      ] as const)
+        this.flag(key, access, name);
+    }
+  }
+  private observeB(route: string, value: unknown) {
+    if (route === "b-invitation" || route === "b-access")
+      this.observeAccess(route, value);
+    const data = record(value).data;
+    if (route === "shared-with-me") {
+      for (const entry of Array.isArray(data) ? data : [])
+        this.flag("sharedDriveId", record(entry), "drive_id");
+    }
+    if (route === "b-item")
+      this.flag("capCanWrite", record(record(data).capabilities), "can_write");
+  }
+  private observeItem(data: Record<string, unknown>) {
+    for (const [key, name] of [
+      ["itemId", "id"],
+      ["itemDriveId", "drive_id"],
+      ["itemParentId", "parent_id"],
+      ["itemName", "name"],
+      ["itemType", "type"],
+      ["itemStatus", "status"],
+      ["itemCreatedBy", "created_by"],
+      ["itemLastModifiedAt", "last_modified_at"],
+    ] as const)
+      this.flag(key, data, name);
+  }
   observe(
     route: string,
     value: unknown,
     params: { parent?: number; id?: number } = {},
   ) {
+    this.observeB(route, value);
+    route = route.startsWith("b-") ? route.slice(2) : route;
     const raw = record(value),
       data = record(raw.data);
     if (route === "init") this.observeInit(raw, data);
@@ -106,19 +157,7 @@ export class Presence {
       this.flag("childrenHasMore", raw, "has_more");
       this.flag("childrenCursor", raw, "cursor");
     }
-    if (route === "item") {
-      for (const [key, name] of [
-        ["itemId", "id"],
-        ["itemDriveId", "drive_id"],
-        ["itemParentId", "parent_id"],
-        ["itemName", "name"],
-        ["itemType", "type"],
-        ["itemStatus", "status"],
-        ["itemCreatedBy", "created_by"],
-        ["itemLastModifiedAt", "last_modified_at"],
-      ] as const)
-        this.flag(key, data, name);
-    }
+    if (route === "item") this.observeItem(data);
     if (route === "share") this.observeShare(data);
     if (route === "versions")
       for (const version of Array.isArray(raw.data) ? raw.data : [])

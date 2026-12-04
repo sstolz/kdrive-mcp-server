@@ -34,7 +34,7 @@ const ANCHOR = "kdrive-mcp-acceptance-anchor.txt";
 const CONTENT = "kdrive-mcp-acceptance-anchor-v2\n";
 const MODIFIED = 1700000000;
 const runName = () => `qualification-${randomBytes(16).toString("hex")}`;
-function actor(value: unknown): string {
+export function actor(value: unknown): string {
   if (
     (typeof value === "string" && value.length > 0) ||
     (Number.isSafeInteger(value) && Number(value) > 0)
@@ -49,7 +49,7 @@ function terminal(reply: Reply) {
   )
     throw new Error("incomplete trash");
 }
-function snapshot(raw: Record<string, unknown>, length: number) {
+export function snapshot(raw: Record<string, unknown>, length: number) {
   for (const key of ["cursor", "next", "next_cursor", "next_page"])
     if (raw[key] !== undefined && raw[key] !== null && raw[key] !== "")
       throw new Error("incomplete snapshot");
@@ -191,6 +191,11 @@ export async function qualifyDiscovered(
   provider: Provider,
   operator: Operator,
   journal: Journal,
+  context: {
+    bPresent?: boolean;
+    bDrive?: number;
+    resolved?(drive: number, actor: string): void;
+  } = {},
 ): Promise<ProbeResult> {
   const presence = new Presence();
   let binding = "not-attempted" as IdentityBinding;
@@ -906,6 +911,7 @@ export async function qualifyDiscovered(
       result.cleanup !== "unresolved";
     result.fieldPresence = presence.snapshot();
     result.identityBinding = binding;
+    context.resolved?.(setup.drive, setup.identity.user);
   };
   const discoverInventory = async () => {
     const init = good(await read("init"));
@@ -930,9 +936,21 @@ export async function qualifyDiscovered(
       }
       return numeric(drive.id);
     });
-    if (ids.length !== 1 || new Set(ids).size !== ids.length)
+    const own = drives.filter((value) => object(value).role !== "external");
+    const external = drives.filter(
+      (value) => object(value).role === "external",
+    );
+    if (
+      new Set(ids).size !== ids.length ||
+      own.length !== 1 ||
+      (!context.bPresent && external.length !== 0) ||
+      (context.bPresent &&
+        context.bDrive !== undefined &&
+        (external.length > 1 ||
+          external.some((value) => object(value).id !== context.bDrive)))
+    )
       throw new Error("sole drive required");
-    setup.drive = numeric(ids[0]);
+    setup.drive = numeric(object(own[0]).id);
     setup.drives = ids;
     result.results.inventory = "qualified";
     return data;

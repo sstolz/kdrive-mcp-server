@@ -11,6 +11,7 @@ import { setTimeout } from "node:timers/promises";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import type { main } from "../../scripts/real-acceptance/entry.ts";
+import { bComposition } from "./b-double.ts";
 import { wireComposition } from "./wire.ts";
 import { v2Composition, recordedInit } from "./v2-double.ts";
 import { githubDouble, policy } from "./support.ts";
@@ -115,13 +116,42 @@ if (argumentsList.includes("rm")) {
       throw new Error("private-create-canary");
     return undefined;
   });
-  const wire = await wireComposition(components);
+  const mode = argumentsList[entryIndex + 1];
+  const b = scenario?.startsWith("b-")
+    ? bComposition({
+        ...(scenario === "b-pending" ? { invitation: "pending" as const } : {}),
+      })
+    : undefined;
+  if (scenario === "b-failed")
+    b?.before.push((call) =>
+      call.route === "b-trash-purge" ? { status: 405 } : undefined,
+    );
+  if (scenario === "b-not-run" && b)
+    b.a.init.data = { drives: [{ id: 101, role: "admin" }], user: { id: 99 } };
+  const bStore = join(directory, "b-provider-state");
+  if (b && mode === "finalize" && existsSync(bStore))
+    b.restore(
+      JSON.parse(readFileSync(bStore, "utf8")) as ReturnType<typeof b.snapshot>,
+    );
+  const wire = await wireComposition(
+    b
+      ? {
+          provider: b.provider,
+          setup: b.a.setup,
+          items: b.a.items,
+          folder: b.folder,
+        }
+      : components,
+  );
   const provenance = { run: "123", attempt: 1, sha: "a".repeat(40) };
   const publisher = githubDouble({
     ...provenance,
-    success: scenario === "success" || scenario === "unsupported",
+    success:
+      scenario === "success" ||
+      scenario === "unsupported" ||
+      scenario === "b-qualified" ||
+      scenario === "b-absent",
   });
-  const mode = argumentsList[entryIndex + 1];
   const request = components.provider.request.bind(components.provider);
   components.provider.request = (...parameters) => {
     if (
@@ -162,6 +192,8 @@ if (argumentsList.includes("rm")) {
         evidence:
           process.env.RA_EVIDENCE_DIR ?? join(directory, "not-provisioned"),
         state: directory,
+        recovery:
+          process.env.RA_STATE_DIR ?? join(directory, "not-provisioned"),
       },
     });
     if (mode === "publish") {
@@ -172,6 +204,8 @@ if (argumentsList.includes("rm")) {
     }
     if (mode === "run") rmSync(running, { force: true });
   } finally {
+    if (b && (mode === "run" || mode === "finalize"))
+      writeFileSync(bStore, JSON.stringify(b.snapshot()), { mode: 0o600 });
     await wire.close();
   }
 }

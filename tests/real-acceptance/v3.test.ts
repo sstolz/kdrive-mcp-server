@@ -243,9 +243,15 @@ it("TestBR471_v3_records_and_result_status accepted version histories", () => {
     [474, 1],
   ]) {
     const record = readFileSync(`business-rules/BR-${id}.md`, "utf8");
-    expect(record).toContain(`version: ${version}`);
-    expect(record).toContain("status: active");
-    expect(record).toContain("source: F-057 v3");
+    expect(record).toContain(
+      `version: ${id === 466 ? version : Number(version) + 1}`,
+    );
+    expect(record).toContain(
+      id === 466 ? "status: active" : "status: pending acceptance",
+    );
+    expect(record).toContain(
+      id === 466 ? "source: F-057 v3" : "source: F-058 v1",
+    );
     expect(record).toContain(`v${version} — 2026-12-03 — F-057 v3 —`);
     expect(record).toContain(
       `v${version} accepted — 2026-12-03 — [#87 acceptance]`,

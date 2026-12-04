@@ -8,22 +8,11 @@ import { routeComposition } from "./route-double.ts";
 import { readFileSync } from "node:fs";
 import { expect, it } from "vitest";
 it("TestBR471_v3_records_and_result_status", () => {
-  for (let n = 460; n <= 474; n++) {
-    const text = readFileSync(`business-rules/BR-${n}.md`, "utf8");
-    const revised = [464, 466, 471, 472, 474].includes(n);
-    expect(text).toContain("status: active");
-    expect(text).toContain(`source: F-057 v${revised ? 3 : 2}`);
-    expect(text).toContain(`TestBR${n}_`);
-    expect(text).toContain(
-      `version: ${[464, 466, 471].includes(n) ? 3 : [460, 463, 468, 473, 474].includes(n) ? 1 : 2}`,
-    );
-    if (![460, 463, 468, 472, 473, 474].includes(n))
-      expect(text).toMatch(/## History[\s\S]*v2[\s\S]*F-057/u);
-  }
-  expect(readFileSync("business-rules/BR-015.md", "utf8")).toContain(
-    "version: 9",
-  );
+  for (let n = 460; n <= 474; n++) checkRuleRecord(n);
   const docs = readFileSync("docs/real-acceptance.md", "utf8");
+  expect(readFileSync("business-rules/BR-015.md", "utf8")).toContain(
+    "version: 10",
+  );
   for (const word of [
     "main-only",
     "before storing",
@@ -38,6 +27,32 @@ it("TestBR471_v3_records_and_result_status", () => {
   ])
     expect(docs).toContain(word);
 });
+function checkRuleRecord(n: number) {
+  const text = readFileSync(`business-rules/BR-${n}.md`, "utf8");
+  const revised = [464, 466, 471, 472, 474].includes(n);
+  const pending = new Map([
+    [461, 3],
+    [463, 2],
+    [464, 4],
+    [465, 3],
+    [467, 3],
+    [471, 4],
+    [472, 3],
+    [474, 2],
+  ]);
+  expect(text).toContain(
+    pending.has(n) ? "status: pending acceptance" : "status: active",
+  );
+  expect(text).toContain(
+    pending.has(n) ? "source: F-058 v1" : `source: F-057 v${revised ? 3 : 2}`,
+  );
+  expect(text).toContain(`TestBR${n}_`);
+  expect(text).toContain(
+    `version: ${pending.get(n) ?? ([464, 466, 471].includes(n) ? 3 : [460, 463, 468, 473, 474].includes(n) ? 1 : 2)}`,
+  );
+  if (![460, 463, 468, 472, 473, 474].includes(n))
+    expect(text).toMatch(/## History[\s\S]*v2[\s\S]*F-057/u);
+}
 
 const qualified = {
   identity: "qualified",
@@ -282,4 +297,41 @@ it("TestBR471_v3_records_and_result_status successful unavailable setter status"
     ).toThrow();
   expect(render(summary)).toContain("anchor: not run");
   expect(render(summary)).toContain("B: pending setup");
+});
+
+it("TestBR471_v4_records_and_result_status", () => {
+  const docs = readFileSync("docs/real-acceptance.md", "utf8");
+  for (const phrase of [
+    "Owner setup",
+    "B recovery",
+    "ACCEPTANCE_B_TOKEN",
+    "ACCEPTANCE_A_EMAIL",
+    "marker-check-failed",
+    "share-check-failed",
+    "recovery done",
+    "user management",
+  ])
+    expect(docs).toContain(phrase);
+  for (let id = 475; id <= 478; id++)
+    expect(readFileSync(`business-rules/BR-${id}.md`, "utf8")).toContain(
+      "status: pending acceptance",
+    );
+});
+import { bComposition } from "./b-double.ts";
+it("TestBR471_v4_records_and_result_status B result matrix", async () => {
+  const summary = await bComposition().summary();
+  for (const result of [
+    "qualified",
+    "not qualified",
+    "failed",
+    "not run",
+    "pending setup",
+  ]) {
+    const changed = { ...summary, results: { ...summary.results, B: result } };
+    if (result === "qualified")
+      expect(() => validateSummary(changed)).not.toThrow();
+    else expect(() => validateSummary(changed)).toThrow();
+    expect(() => validateSummary({ ...changed, success: false })).not.toThrow();
+  }
+  expect(render(summary)).toContain("never claims full acceptance");
 });

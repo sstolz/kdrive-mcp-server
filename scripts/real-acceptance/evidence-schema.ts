@@ -1,3 +1,4 @@
+import { B_ENUMS, bQualified } from "./b-protocol.ts";
 import {
   ABSENCE_FORMS,
   CLEANUP_ABSENCE_FORMS,
@@ -15,7 +16,7 @@ function keys(record: Record<string, unknown>, allowed: string[]) {
 function one(value: unknown, values: readonly unknown[]) {
   if (!values.includes(value)) throw new Error("schema enum");
 }
-function number(value: unknown, max = 1_500_000) {
+function number(value: unknown, max = 1_960_000) {
   if (
     typeof value !== "number" ||
     !Number.isFinite(value) ||
@@ -62,7 +63,7 @@ function validateMeasuredDistribution(
     buckets.length !== 6 ||
     lowSample.length !== 3 ||
     buckets.reduce<number>((sum, value) => {
-      number(value, 176);
+      number(value, 240);
       return sum + Number(value);
     }, 0) !== metric.count
   )
@@ -126,7 +127,7 @@ function validateMetricRow(raw: unknown, seen: Set<string>) {
     "rateLimited",
     "censored",
   ]) {
-    number(metric[name], 176);
+    number(metric[name], 240);
     if (!Number.isInteger(metric[name])) throw new Error("metric integer");
   }
   if (
@@ -149,7 +150,7 @@ function validateMetrics(summary: Record<string, unknown>) {
   }
   if (
     rows.reduce((sum: number, raw) => sum + Number(object(raw).count), 0) >
-      176 ||
+      240 ||
     !Number.isInteger(summary.maximumWindow)
   )
     throw new Error("metric bound");
@@ -160,6 +161,10 @@ function validateSuccess(
 ) {
   if (summary.success === true) {
     if (
+      !(
+        (summary.bSetup === "absent" && results.B === "pending setup") ||
+        (summary.bSetup === "present" && results.B === "qualified")
+      ) ||
       summary.policy !== "qualified" ||
       summary.failure !== "none" ||
       summary.shareCleanupAbsence === "not-proven" ||
@@ -186,6 +191,9 @@ export function validateSummary(input: unknown): Summary {
     throw new Error("schema size");
   const summary = object(input);
   keys(summary, [
+    "bSetup",
+    "tokenLostAccount",
+    "bQualification",
     "shareAbsence",
     "shareCleanupAbsence",
     "mutationFailureStatus",
@@ -207,7 +215,12 @@ export function validateSummary(input: unknown): Summary {
     "pacingWait",
     "localState",
   ]);
-  one(summary.version, [3]);
+  one(summary.version, [4]);
+  one(summary.bSetup, ["absent", "partial", "invalid", "present"]);
+  one(summary.tokenLostAccount, ["none", "A", "B", "both"]);
+  const b = object(summary.bQualification);
+  keys(b, Object.keys(B_ENUMS));
+  for (const [key, values] of Object.entries(B_ENUMS)) one(b[key], values);
   one(summary.shareAbsence, ABSENCE_FORMS);
   one(summary.shareCleanupAbsence, CLEANUP_ABSENCE_FORMS);
   const failures = object(summary.mutationFailureStatus);
@@ -261,11 +274,21 @@ export function validateSummary(input: unknown): Summary {
     one(
       status,
       key === "B"
-        ? ["pending setup"]
+        ? ["pending setup", "qualified", "not qualified", "failed", "not run"]
         : ["qualified", "not qualified", "failed", "not run"],
     );
   }
   validateMetrics(summary);
+  if (
+    results.B === "qualified" &&
+    (summary.bSetup !== "present" ||
+      !bQualified(
+        b as Summary["bQualification"],
+        String(summary.tokenLostAccount),
+        array(summary.metrics).some((row) => object(row).rateLimited !== 0),
+      ))
+  )
+    throw new Error("B status contradiction");
   validateSuccess(summary, results);
   return input as Summary;
 }

@@ -884,3 +884,16 @@ Rules: [BR-452 v1](business-rules/BR-452.md),
 [BR-354 v4](business-rules/BR-354.md), [BR-355 v2](business-rules/BR-355.md),
 [BR-356 v3](business-rules/BR-356.md), [BR-357 v3](business-rules/BR-357.md),
 [BR-358 v3](business-rules/BR-358.md).
+
+## B-to-A share qualification (provisional, pending acceptance)
+
+[F-058 v1](features/F-058-b-setup-qualification.md) (#87): dedicated B setup,
+bounded invitation and A visibility, measured revocation and confined cleanup.
+No Real result or full acceptance is claimed. Rules:
+[BR-475](business-rules/BR-475.md), [BR-476](business-rules/BR-476.md),
+[BR-477](business-rules/BR-477.md), [BR-478](business-rules/BR-478.md),
+[BR-015 v10](business-rules/BR-015.md), [BR-461 v3](business-rules/BR-461.md),
+[BR-463 v2](business-rules/BR-463.md), [BR-464 v4](business-rules/BR-464.md),
+[BR-465 v3](business-rules/BR-465.md), [BR-467 v3](business-rules/BR-467.md),
+[BR-471 v4](business-rules/BR-471.md), [BR-472 v3](business-rules/BR-472.md),
+[BR-474 v2](business-rules/BR-474.md).
