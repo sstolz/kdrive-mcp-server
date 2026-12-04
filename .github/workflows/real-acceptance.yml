@@ -30,7 +30,7 @@
         "contents": "read",
         "actions": "read"
       },
-      "timeout-minutes": 45,
+      "timeout-minutes": 53,
       "steps": [
         {
           "uses": "actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
@@ -57,10 +57,12 @@
         },
         {
           "run": "make real-acceptance MODE=qualification",
-          "timeout-minutes": 25,
+          "timeout-minutes": 33,
           "env": {
             "GITHUB_TOKEN": "${{ github.token }}",
-            "ACCEPTANCE_A_TOKEN": "${{ secrets.ACCEPTANCE_A_TOKEN }}"
+            "ACCEPTANCE_A_TOKEN": "${{ secrets.ACCEPTANCE_A_TOKEN }}",
+            "ACCEPTANCE_B_TOKEN": "${{ secrets.ACCEPTANCE_B_TOKEN }}",
+            "ACCEPTANCE_A_EMAIL": "${{ secrets.ACCEPTANCE_A_EMAIL }}"
           }
         },
         {

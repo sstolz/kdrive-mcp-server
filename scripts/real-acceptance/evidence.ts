@@ -38,6 +38,10 @@ export function render(summary: Summary) {
     ...Object.entries(summary.mutationFailureStatus).map(
       ([key, status]) => `mutationFailureStatus ${key}: ${status}`,
     ),
+    `bSetup: ${summary.bSetup}; tokenLostAccount: ${summary.tokenLostAccount}`,
+    ...Object.entries(summary.bQualification).map(
+      ([key, value]) => `bQualification ${key}: ${value}`,
+    ),
     `identityBinding: ${summary.identityBinding}`,
     ...Object.entries(summary.fieldPresence).map(
       ([key, present]) => `${key}: ${present ? "yes" : "no"}`,

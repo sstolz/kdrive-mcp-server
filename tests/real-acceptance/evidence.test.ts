@@ -1,3 +1,4 @@
+import { emptyB } from "../../scripts/real-acceptance/b-protocol.ts";
 import { expect, it } from "vitest";
 import { publish } from "../../scripts/real-acceptance/evidence.ts";
 import { composition, runtimeDeps, githubDouble } from "./support.ts";
@@ -65,7 +66,7 @@ it("BR-469 attempt 2 publishes its uniquely bound artifact", async () => {
   );
 });
 
-import { Presence } from "../../scripts/real-acceptance/probe-protocol.ts";
+import { Presence } from "../../scripts/real-acceptance/presence.ts";
 import {
   render,
   validateSummary,
@@ -73,6 +74,12 @@ import {
 import { v2Composition, jsonReply } from "./v2-double.ts";
 
 const presenceFields = [
+  "accessId",
+  "accessKind",
+  "accessRight",
+  "accessStatus",
+  "sharedDriveId",
+  "capCanWrite",
   "initDrives",
   "initDriveId",
   "initDriveRole",
@@ -104,7 +111,10 @@ const presenceFields = [
 ] as const;
 export function v3Summary() {
   return {
-    version: 3,
+    version: 4,
+    bSetup: "absent",
+    tokenLostAccount: "none",
+    bQualification: emptyB(),
     shareAbsence: "not-run",
     shareCleanupAbsence: "not-run",
     mutationFailureStatus: {},
@@ -467,7 +477,7 @@ it.each([
 it("TestBR472_v2_field_presence_schema_and_canaries v2 refusal and closed enums", async () => {
   const c = v2Composition();
   const summary = await c.summary();
-  expect(summary.version).toBe(3);
+  expect(summary.version).toBe(4);
   expect(summary.fieldPresence).toMatchObject({
     shareUrl: true,
     shareFileId: true,
@@ -513,7 +523,13 @@ it.each(
 )(
   "TestBR474_mutation_failure_status_class $alias $status",
   async ({ alias, status }) => {
-    const c = v2Composition({ bootstrap: true });
+    const c = alias.startsWith("b-")
+      ? bComposition({
+          ...(alias === "b-invitation-delete"
+            ? { invitation: "pending" as const }
+            : {}),
+        })
+      : v2Composition({ bootstrap: true });
     const request = c.provider.request.bind(c.provider);
     c.provider.request = async (...args) => {
       if (status === "timeout" && args[0] === alias && args[1] !== "GET") {
@@ -564,7 +580,16 @@ it.each(MUTATIONS)(
   },
 );
 
-it.each(["share-delete", "version-delete", "trash", "trash-purge"] as const)(
+it.each([
+  "share-delete",
+  "version-delete",
+  "trash",
+  "trash-purge",
+  "b-trash",
+  "b-trash-purge",
+  "b-access-delete",
+  "b-invitation-delete",
+] as const)(
   "TestBR474_mutation_failure_status_class empty DELETE %s",
   (alias) => {
     for (const status of [200, 204]) {
@@ -689,3 +714,169 @@ it.each([
     expect(publisher.comments).toHaveLength(1);
   },
 );
+
+import { bComposition } from "./b-double.ts";
+import { B_ENUMS } from "../../scripts/real-acceptance/b-protocol.ts";
+it("TestBR472_v3_b_schema_and_canaries", async () => {
+  const c = bComposition();
+  const summary = await c.summary();
+  expect(validateSummary(summary)).toEqual(summary);
+  expect(summary.version).toBe(4);
+  expect(() => validateSummary({ ...summary, version: 3 })).toThrow();
+  for (const [key, values] of Object.entries(B_ENUMS)) {
+    for (const value of values)
+      expect(() =>
+        validateSummary({
+          ...summary,
+          success: false,
+          results: { ...summary.results, B: "not qualified" },
+          bQualification: { ...summary.bQualification, [key]: value },
+        }),
+      ).not.toThrow();
+    for (const value of ["unknown", undefined])
+      expect(() =>
+        validateSummary({
+          ...summary,
+          bQualification: { ...summary.bQualification, [key]: value },
+        }),
+      ).toThrow();
+  }
+  for (const key of [
+    "boundary",
+    "distinctAccounts",
+    "preconditions",
+    "invitation",
+    "actorMatch",
+    "aVisibility",
+    "revocation",
+    "cleanup",
+  ] as const) {
+    expect(() =>
+      validateSummary({
+        ...summary,
+        bQualification: { ...summary.bQualification, [key]: B_ENUMS[key][0] },
+      }),
+    ).toThrow();
+  }
+  for (const canary of [
+    c.email,
+    c.email.trim().toLowerCase(),
+    "private-B-canary",
+    "synthetic-entry-name",
+    "synthetic-provider-message",
+  ])
+    expect(JSON.stringify(summary)).not.toContain(canary);
+});
+it("TestBR474_v2_b_mutation_failure_status_class", async () => {
+  const c = bComposition({ invitation: "pending" });
+  c.before.push((x) =>
+    x.route === "b-invitation" ? { status: 422 } : undefined,
+  );
+  const summary = await c.summary();
+  expect(summary.mutationFailureStatus["b-invitation"]).toBe("422");
+  const clean = await bComposition().summary();
+  for (const key of [
+    "b-trash",
+    "b-trash-purge",
+    "b-access-delete",
+    "b-invitation-delete",
+  ])
+    expect(clean.mutationFailureStatus).not.toHaveProperty(key);
+});
+it("TestBR472_v3_b_schema_and_canaries qualification conjunction at every boundary", async () => {
+  const summary = await bComposition().summary();
+  const publisher = githubDouble(summary);
+  for (const change of [
+    { tokenLostAccount: "A" },
+    { tokenLostAccount: "B" },
+    { tokenLostAccount: "both" },
+    { bQualification: { ...summary.bQualification, aVisibility: "not-run" } },
+    {
+      bQualification: { ...summary.bQualification, aVisibility: "unverified" },
+    },
+    { bQualification: { ...summary.bQualification, revocation: "not-run" } },
+    {
+      metrics: summary.metrics.map((row, index) =>
+        index === 0
+          ? { ...row, success: row.success - 1, rateLimited: 1 }
+          : row,
+      ),
+    },
+  ]) {
+    const invalid = { ...summary, ...change };
+    expect(() => validateSummary(invalid)).toThrow();
+    await expect(publish(invalid, publisher)).rejects.toThrow();
+  }
+  expect(publisher.comments).toEqual([]);
+  const aliases = summary.metrics
+    .map((row) => row.route)
+    .filter((route) => route.startsWith("b-") || route === "shared-with-me");
+  expect(aliases).toEqual([
+    "b-init",
+    "b-item",
+    "b-children",
+    "b-access",
+    "b-directory",
+    "b-invitation",
+    "b-access-delete",
+    "b-invitation-delete",
+    "b-trash",
+    "b-trash-read",
+    "b-trash-purge",
+    "shared-with-me",
+  ]);
+  expect(() =>
+    validateSummary({
+      ...summary,
+      metrics: [
+        ...summary.metrics,
+        { ...summary.metrics[0], route: "b-unknown" },
+      ],
+    }),
+  ).toThrow();
+});
+it("TestBR472_v3_b_schema_and_canaries provider identifiers remain private", async () => {
+  for (const field of ["actor", "drive", "folder", "invitation", "email"]) {
+    const c = bComposition();
+    const canary = 997000001;
+    if (field === "actor")
+      for (const item of c.items.values()) item.created_by = canary;
+    if (field === "drive") {
+      c.init.data = { drives: [{ id: canary, role: "admin" }] };
+      for (const item of c.items.values()) item.drive_id = canary;
+    }
+    if (field === "email") c.setup.aEmail = c.email.toUpperCase();
+    c.faults.push((x, reply) => {
+      if (field === "folder" && x.route === "b-directory")
+        return { status: 200, result: "success", data: { id: canary } };
+      if (field === "invitation" && x.route === "b-invitation") {
+        const data = structuredClone(reply.data) as Record<string, unknown>[];
+        data[0]!.id = canary;
+        return { status: 201, result: "success", data };
+      }
+      return undefined;
+    });
+    const checkpoints: unknown[] = [];
+    c.deps.checkpoint = (summary) => {
+      checkpoints.push(structuredClone(validateSummary(summary)));
+    };
+    const summary = await c.summary();
+    const publisher = githubDouble(summary);
+    await publish(summary, publisher);
+    const publicText =
+      JSON.stringify(checkpoints) +
+      JSON.stringify(summary) +
+      render(summary) +
+      JSON.stringify(publisher.comments);
+    const name = c.writes.find((x) => x.route === "b-directory")?.params.name;
+    for (const value of [
+      String(canary),
+      c.email,
+      c.email.toUpperCase(),
+      "synthetic-entry-name",
+      "synthetic-provider-message",
+      name,
+    ].filter((value): value is string => value !== undefined))
+      expect(publicText).not.toContain(value);
+  }
+});

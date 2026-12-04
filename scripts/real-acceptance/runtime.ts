@@ -1,6 +1,13 @@
+import { qualifyDiscovered } from "./probe-discovery.ts";
+import { BProbe, type BState } from "./b-probe.ts";
+import {
+  bSetup,
+  emptyB,
+  type BSetup,
+  type BQualification,
+} from "./b-protocol.ts";
 import { admission, type Admission, type Api } from "./admission.ts";
 import {
-  qualify,
   type Setup,
   type Provider,
   Journal,
@@ -17,7 +24,10 @@ export interface Provenance {
   date: string;
 }
 export interface Summary extends ProbeResult, Provenance {
-  version: 3;
+  version: 4;
+  bSetup: BSetup;
+  tokenLostAccount: Operator["tokenLostAccount"];
+  bQualification: BQualification;
   fieldPresence: FieldPresence;
   identityBinding: IdentityBinding;
   mode: "qualification";
@@ -36,11 +46,29 @@ export interface RuntimeDeps {
   operator: Operator;
   journal: Journal;
   remove(): void | Promise<void>;
+  persistB?(state: BState, allocation: ReturnType<Operator["snapshot"]>): void;
   checkpoint?(summary: Summary): void | Promise<void>;
+}
+function mergeBResult(result: ProbeResult, b: BProbe, operator: Operator) {
+  result.results.B = b.result(result);
+  result.mutationFailureStatus = {
+    ...result.mutationFailureStatus,
+    ...b.state.failures,
+  };
+  const flags = result.fieldPresence ?? new Presence().snapshot();
+  for (const key of Object.keys(flags) as (keyof FieldPresence)[])
+    flags[key] ||= b.state.presence[key];
+  result.fieldPresence = flags;
+  if (operator.tokenLost || operator.bTokenLost)
+    result.failure = "token invalid or access lost";
 }
 export async function runQualification(
   dependencies: RuntimeDeps,
 ): Promise<Summary> {
+  let bState: BSetup = "absent";
+  let b: BProbe | undefined;
+  let aDrive = 0,
+    aActor = "";
   let policy: Summary["policy"] = "refused";
   let result: ProbeResult = {
     shareAbsence: "not-run",
@@ -61,17 +89,36 @@ export async function runQualification(
       },
     );
     const setup = await dependencies.load();
+    bState = setup.bSetup ?? bSetup(setup.bToken, setup.aEmail);
+    if (bState === "present") {
+      const save = () => {
+        if (b)
+          dependencies.persistB?.(b.state, dependencies.operator.snapshot());
+      };
+      b = new BProbe(
+        setup,
+        dependencies.provider,
+        dependencies.operator,
+        dependencies.journal,
+        undefined,
+        save,
+      );
+      dependencies.operator.onChange = save;
+    }
     result = {
       shareAbsence: "not-run",
       shareCleanupAbsence: "not-run",
       mutationFailureStatus: {},
       success: false,
-      results: { B: "pending setup" },
+      results: { B: bState === "present" ? "not run" : "pending setup" },
       cleanup: "unresolved",
       failure: "probe failed",
     };
     await dependencies.checkpoint?.({
-      version: 3,
+      version: 4,
+      bSetup: bState,
+      tokenLostAccount: dependencies.operator.tokenLostAccount,
+      bQualification: b?.state.qualification ?? emptyB(),
       fieldPresence: new Presence().snapshot(),
       identityBinding: "not-attempted",
       mode: "qualification",
@@ -80,7 +127,7 @@ export async function runQualification(
       shareCleanupAbsence: "not-run",
       mutationFailureStatus: {},
       success: false,
-      results: { B: "pending setup" },
+      results: { B: bState === "present" ? "not run" : "pending setup" },
       cleanup: "unresolved",
       failure: "probe failed",
       policy,
@@ -89,14 +136,51 @@ export async function runQualification(
       pacingWait: dependencies.operator.pacingWait,
       localState: "unresolved",
     });
-    result = await qualify(
+    await b?.init();
+    result = await qualifyDiscovered(
       setup,
       dependencies.provider,
       dependencies.operator,
       dependencies.journal,
+      {
+        bPresent: bState === "present",
+        ...(b?.state.drive ? { bDrive: b.state.drive } : {}),
+        resolved: (drive, actor) => {
+          aDrive = drive;
+          aActor = actor;
+        },
+      },
     );
+    if (b) {
+      await dependencies.checkpoint?.({
+        version: 4,
+        bSetup: bState,
+        tokenLostAccount: dependencies.operator.tokenLostAccount,
+        bQualification: b.state.qualification,
+        fieldPresence: result.fieldPresence ?? new Presence().snapshot(),
+        identityBinding: result.identityBinding ?? "not-attempted",
+        mode: "qualification",
+        ...dependencies.context,
+        ...result,
+        results: { ...result.results, B: "not run" },
+        success: false,
+        policy,
+        metrics: dependencies.operator.metrics(),
+        maximumWindow: dependencies.operator.maximumWindow,
+        pacingWait: dependencies.operator.pacingWait,
+        localState: "unresolved",
+      });
+      await b.run({ drive: aDrive, actor: aActor, result });
+      mergeBResult(result, b, dependencies.operator);
+    }
+    result.success &&=
+      bState === "absent" ||
+      (bState === "present" && result.results.B === "qualified");
   } catch {
     result.success = false;
+    if (b) result.results.B = b.result(result);
+    if (dependencies.operator.tokenLost || dependencies.operator.bTokenLost)
+      result.failure = "token invalid or access lost";
   } finally {
     try {
       await dependencies.remove();
@@ -106,7 +190,10 @@ export async function runQualification(
     }
   }
   return {
-    version: 3,
+    version: 4,
+    bSetup: bState,
+    tokenLostAccount: dependencies.operator.tokenLostAccount,
+    bQualification: b?.state.qualification ?? emptyB(),
     fieldPresence: new Presence().snapshot(),
     identityBinding: "not-attempted",
     mode: "qualification",

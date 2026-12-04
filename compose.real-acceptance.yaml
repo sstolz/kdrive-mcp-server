@@ -47,3 +47,8 @@ services:
         target: /run/real-evidence
         bind:
           create_host_path: false
+      - type: bind
+        source: ${RA_STATE_DIR:-/run/not-provisioned}
+        target: /run/real-state
+        bind:
+          create_host_path: false

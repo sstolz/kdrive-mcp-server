@@ -17,12 +17,30 @@ export const ROUTES = [
   "trash-read",
   "trash-purge",
   "timestamp",
+  "b-init",
+  "b-item",
+  "b-children",
+  "b-access",
+  "b-directory",
+  "b-invitation",
+  "b-access-delete",
+  "b-invitation-delete",
+  "b-trash",
+  "b-trash-read",
+  "b-trash-purge",
+  "shared-with-me",
 ] as const;
 export type Alias = (typeof ROUTES)[number];
 /** BR-461 v2: fixed repository-observed method/route classification.
  * Trash collection reads are candidates; exact trash reads are selected in call(). */
 export function exploratory(route: Alias, method?: Method) {
   const observed: Partial<Record<Alias, Method>> = {
+    "b-init": "GET",
+    "b-item": "GET",
+    "b-children": "GET",
+    "b-directory": "POST",
+    "b-trash": "DELETE",
+    "shared-with-me": "GET",
     init: "GET",
     item: "GET",
     children: "GET",
@@ -80,7 +98,7 @@ export function distribution(values: number[]) {
 }
 /** BR-467: one process owns every token/hop and the complete ledger. */
 export class Operator {
-  private readonly start: number;
+  private start: number;
   private end: number;
   private probeCount = 0;
   private cleanupCount = 0;
@@ -88,9 +106,107 @@ export class Operator {
   private cleanupStart = 0;
   private readonly starts: number[] = [];
   private readonly samples = new Map<string, Samples>();
+  private inFlight: { route: Alias; method: Method; start: number } | undefined;
   stopped = false;
   rateLimited = false;
   tokenLost = false;
+  bTokenLost = false;
+  private bEnabled = false;
+  private bActive = false;
+  private bProbeCount = 0;
+  private bCleanupCount = 0;
+  private bProbeStart = 0;
+  private bCleanupStart = 0;
+  private bFinalizing = false;
+  onChange?: () => void;
+  get tokenLostAccount(): "none" | "A" | "B" | "both" {
+    if (this.tokenLost) return this.bTokenLost ? "both" : "A";
+    return this.bTokenLost ? "B" : "none";
+  }
+  enableB() {
+    this.bEnabled = true;
+  }
+  bPhase() {
+    if (!this.bEnabled) throw new Error("B not admitted");
+    this.bActive = true;
+    this.bFinalizing = false;
+    this.bProbeStart = this.time.now() - this.bProbeCount * 6200;
+  }
+  aPhase() {
+    this.bActive = false;
+  }
+  /** Private durable allocation; the finalizer cannot obtain a fresh reserve. */
+  snapshot() {
+    return {
+      wall: Date.now(),
+      inFlight: this.inFlight
+        ? { ...this.inFlight, start: this.inFlight.start - this.start }
+        : undefined,
+      elapsed: this.time.now() - this.start,
+      end: this.end - this.start,
+      starts: this.starts.map((value) => value - this.start),
+      probeCount: this.probeCount,
+      cleanupCount: this.cleanupCount,
+      bProbeCount: this.bProbeCount,
+      bCleanupCount: this.bCleanupCount,
+      bCleanupElapsed: this.bFinalizing
+        ? this.time.now() - this.bCleanupStart
+        : 0,
+      bFinalizing: this.bFinalizing,
+      tokenLost: this.tokenLost,
+      bTokenLost: this.bTokenLost,
+      stopped: this.stopped,
+      rateLimited: this.rateLimited,
+      maximumWindow: this.maximumWindow,
+      pacingWait: this.pacingWait,
+      samples: [...this.samples.entries()],
+    };
+  }
+  restore(state: ReturnType<Operator["snapshot"]>) {
+    const gap = Math.max(0, Date.now() - state.wall);
+    this.start = this.time.now() - state.elapsed - gap;
+    this.end = this.start + state.end;
+    this.starts.splice(
+      0,
+      this.starts.length,
+      ...state.starts.map((value) => value + this.start),
+    );
+    this.probeCount = state.probeCount;
+    this.cleanupCount = state.cleanupCount;
+    this.bProbeCount = state.bProbeCount;
+    this.bCleanupCount = state.bCleanupCount;
+    this.bCleanupStart = this.time.now() - state.bCleanupElapsed - gap;
+    this.bFinalizing = state.bFinalizing;
+    this.tokenLost = state.tokenLost;
+    this.bTokenLost = state.bTokenLost;
+    this.stopped = state.stopped;
+    this.rateLimited = state.rateLimited;
+    this.maximumWindow = state.maximumWindow;
+    this.pacingWait = state.pacingWait;
+    this.samples.clear();
+    for (const [key, value] of state.samples) this.samples.set(key, value);
+    if (state.inFlight) {
+      const { route, method, start } = state.inFlight;
+      const key = `${method}:${route}`;
+      const row = this.samples.get(key) ?? {
+        route,
+        method,
+        values: [],
+        success: 0,
+        timeout: 0,
+        error: 0,
+        rateLimited: 0,
+      };
+      // An interrupted process has no terminal provider result. Keep only the
+      // measured prefix duration and classify cancellation as an error.
+      row.values.push(Math.max(0, Math.min(5000, state.elapsed - start)));
+      row.error++;
+      this.samples.set(key, row);
+    }
+    this.inFlight = undefined;
+    this.bEnabled = true;
+    this.bActive = true;
+  }
   maximumWindow = 0;
   pacingWait = 0;
   readonly time: Clock;
@@ -101,6 +217,10 @@ export class Operator {
   }
   reserve(attempts: number, cleanup: number) {
     const elapsed = this.time.now() - this.start;
+    if (this.bActive) {
+      this.reserveB(attempts, cleanup, elapsed);
+      return;
+    }
     const cleanupReserve = this.finalizing ? 0 : cleanup;
     if (
       this.tokenLost ||
@@ -118,11 +238,43 @@ export class Operator {
       elapsed +
         (attempts + cleanupReserve) * 6200 +
         (this.rateLimited ? 60_000 : 0) >
-        1_500_000
+        (this.bEnabled ? 1_960_000 : 1_500_000)
     )
       throw new Error("operator bound");
   }
+  private reserveB(attempts: number, cleanup: number, elapsed: number) {
+    const finalizing = this.bFinalizing;
+    if (
+      !this.bEnabled ||
+      this.bTokenLost ||
+      (!finalizing && (this.tokenLost || this.stopped)) ||
+      !Number.isSafeInteger(attempts) ||
+      attempts < 1 ||
+      !Number.isSafeInteger(cleanup) ||
+      cleanup < 0 ||
+      (finalizing
+        ? this.bCleanupCount + attempts > 16 ||
+          this.time.now() - this.bCleanupStart + attempts * 6200 > 160_000
+        : this.bProbeCount + attempts > 48 ||
+          this.time.now() - this.bProbeStart + attempts * 6200 > 300_000) ||
+      this.bCleanupCount + (finalizing ? 0 : cleanup) > 16 ||
+      elapsed + (attempts + (finalizing ? 0 : cleanup)) * 6200 > 1_960_000
+    )
+      throw new Error("operator bound");
+  }
+  private cleanupReserve() {
+    if (this.bActive) return this.bFinalizing ? 0 : 16;
+    return this.finalizing ? 0 : 47;
+  }
   async cleanup() {
+    if (this.bActive) {
+      if (this.bFinalizing) return;
+      this.bFinalizing = true;
+      this.bCleanupStart = this.time.now();
+      if (this.rateLimited) await this.wait(60_000);
+      this.onChange?.();
+      return;
+    }
     if (this.finalizing) return;
     this.finalizing = true;
     this.cleanupStart = this.time.now();
@@ -134,13 +286,43 @@ export class Operator {
       await this.time.sleep(ms);
     }
   }
+  private countCall(account: "A" | "B") {
+    if (account === "B" && this.bTokenLost) throw new Error("operator bound");
+    if (account === "A" && this.tokenLost) throw new Error("operator bound");
+    if (this.bActive) {
+      if (this.bFinalizing) this.bCleanupCount++;
+      else this.bProbeCount++;
+    } else if (this.finalizing) this.cleanupCount++;
+    else this.probeCount++;
+  }
+  private terminalStatus(
+    status: number,
+    expectedAccess: boolean,
+    account: "A" | "B",
+  ): Terminal {
+    if (status === 401 && expectedAccess) {
+      if (account === "B") this.bTokenLost = true;
+      else {
+        this.tokenLost = true;
+        this.stopped = true;
+      }
+      this.onChange?.();
+    }
+    if (status === 429) {
+      this.stopped = true;
+      this.rateLimited = true;
+      return "rateLimited";
+    }
+    return status >= 200 && status < 400 ? "success" : "error";
+  }
   async call<T extends { status: number }>(
     route: Alias,
     method: Method,
     send: (signal: AbortSignal) => Promise<T>,
     expectedAccess = !exploratory(route, method),
+    account: "A" | "B" = route.startsWith("b-") ? "B" : "A",
   ): Promise<T> {
-    this.reserve(1, this.finalizing ? 0 : 47);
+    this.reserve(1, this.cleanupReserve());
     const now = this.time.now();
     const recent = this.starts.filter((t) => t > now - 60_000);
     const windowWait =
@@ -148,28 +330,20 @@ export class Operator {
         ? (recent[recent.length - 50] ?? now) + 60_000 - now
         : 0;
     await this.wait(Math.max(0, this.end + 1200 - now, windowWait));
-    this.reserve(1, this.finalizing ? 0 : 47);
-    if (this.finalizing) this.cleanupCount++;
-    else this.probeCount++;
+    this.reserve(1, this.cleanupReserve());
+    this.countCall(account);
     const start = this.time.now();
     this.starts.push(start);
     this.maximumWindow = Math.max(
       this.maximumWindow,
       this.starts.filter((t) => t > start - 60_000).length,
     );
+    this.inFlight = { route, method, start };
+    this.onChange?.();
     let terminal: Terminal = "error";
     try {
       const result = await withinDeadline(5000, send);
-      if (result.status === 401 && expectedAccess) {
-        this.tokenLost = true;
-        this.stopped = true;
-      }
-      if (result.status === 429) {
-        terminal = "rateLimited";
-        this.stopped = true;
-        this.rateLimited = true;
-      } else if (result.status >= 200 && result.status < 400)
-        terminal = "success";
+      terminal = this.terminalStatus(result.status, expectedAccess, account);
       return result;
     } catch (error) {
       if (this.time.now() - start >= 5000) terminal = "timeout";
@@ -189,10 +363,24 @@ export class Operator {
       sample.values.push(Math.max(0, this.end - start));
       sample[terminal]++;
       this.samples.set(key, sample);
+      this.inFlight = undefined;
+      this.onChange?.();
     }
   }
   metrics() {
     const methods: Record<Alias, Method[]> = {
+      "b-init": ["GET"],
+      "b-item": ["GET"],
+      "b-children": ["GET"],
+      "b-access": ["GET"],
+      "b-directory": ["POST"],
+      "b-invitation": ["POST"],
+      "b-access-delete": ["DELETE"],
+      "b-invitation-delete": ["DELETE"],
+      "b-trash": ["DELETE"],
+      "b-trash-read": ["GET"],
+      "b-trash-purge": ["DELETE"],
+      "shared-with-me": ["GET"],
       init: ["GET"],
       item: ["GET"],
       children: ["GET"],

@@ -36,6 +36,18 @@ export async function productionProvider(
     "accept-encoding": "identity",
   };
   const methods: Record<Alias, string[]> = {
+    "b-init": ["GET"],
+    "b-item": ["GET"],
+    "b-children": ["GET"],
+    "b-access": ["GET"],
+    "b-directory": ["POST"],
+    "b-invitation": ["POST"],
+    "b-access-delete": ["DELETE"],
+    "b-invitation-delete": ["DELETE"],
+    "b-trash": ["DELETE"],
+    "b-trash-read": ["GET"],
+    "b-trash-purge": ["DELETE"],
+    "shared-with-me": ["GET"],
     init: ["GET"],
     item: ["GET"],
     children: ["GET"],
@@ -90,12 +102,47 @@ export async function productionProvider(
       ? timestampRoute(base, Number(params.modified))
       : base;
   }
+  function accessRoute(alias: Alias, params: Params): Route {
+    const drive = id(params.drive);
+    if (alias === "b-invitation-delete")
+      return {
+        template: "/2/drive/{d}/users/invitation/{id}",
+        target: `/2/drive/${drive}/users/invitation/${id(params.access)}`,
+      };
+    const file = id(params.id);
+    let suffix = "",
+      templateSuffix = "";
+    if (alias === "b-invitation") {
+      suffix = "/invitations";
+      templateSuffix = suffix;
+    }
+    if (alias === "b-access-delete") {
+      suffix = "/users/" + id(params.access);
+      templateSuffix = "/users/{user_id}";
+    }
+    return {
+      template: "/2/drive/{d}/files/{f}/access" + templateSuffix,
+      target: `/2/drive/${drive}/files/${file}/access${suffix}`,
+    };
+  }
   function route(
     alias: Alias,
     params: Params,
     method: string,
     body: unknown,
   ): Route {
+    if (alias === "shared-with-me") return routes.sharedWithMe(params.cursor);
+    if (
+      [
+        "b-invitation",
+        "b-access",
+        "b-access-delete",
+        "b-invitation-delete",
+      ].includes(alias)
+    )
+      return accessRoute(alias, params);
+    if (alias.startsWith("b-"))
+      return route(alias.slice(2) as Alias, params, method, body);
     const driveId = alias === "init" ? "" : id(params.drive);
     switch (alias) {
       case "init":

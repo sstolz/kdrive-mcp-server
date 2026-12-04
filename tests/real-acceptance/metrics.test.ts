@@ -369,3 +369,151 @@ it.each(
     }
   },
 );
+
+it("TestBR467_v3_direct_call_pacing_and_budget_bounds", async () => {
+  let time = 0;
+  const op = new Operator({
+    now: () => time,
+    sleep: (ms) => {
+      time += ms;
+      return Promise.resolve();
+    },
+  });
+  expect(() => {
+    op.bPhase();
+  }).toThrow();
+  op.enableB();
+  op.bPhase();
+  for (let i = 0; i < 48; i++)
+    await op.call("b-init", "GET", () => Promise.resolve({ status: 200 }));
+  await expect(
+    op.call("b-init", "GET", () => Promise.resolve({ status: 200 })),
+  ).rejects.toThrow();
+  await op.cleanup();
+  for (let i = 0; i < 16; i++)
+    await op.call("b-access", "GET", () => Promise.resolve({ status: 200 }));
+  await expect(
+    op.call("b-access", "GET", () => Promise.resolve({ status: 200 })),
+  ).rejects.toThrow();
+  expect(op.maximumWindow).toBeLessThanOrEqual(50);
+  expect(time).toBeLessThanOrEqual(1_960_000);
+});
+it("TestBR467_v3_direct_call_pacing_and_budget_bounds shared finalizer", async () => {
+  let time = 0;
+  const clock = {
+    now: () => time,
+    sleep: (ms: number) => {
+      time += ms;
+      return Promise.resolve();
+    },
+  };
+  const op = new Operator(clock);
+  op.enableB();
+  op.bPhase();
+  await op.call("b-init", "GET", () => Promise.resolve({ status: 429 }));
+  const start = time;
+  await op.cleanup();
+  expect(time - start).toBe(60_000);
+  for (let i = 0; i < 10; i++)
+    await op.call("b-access", "GET", () => Promise.resolve({ status: 200 }));
+  const finalizer = new Operator(clock);
+  finalizer.restore(structuredClone(op.snapshot()));
+  await finalizer.cleanup();
+  for (let i = 0; i < 6; i++)
+    await finalizer.call("b-access", "GET", () =>
+      Promise.resolve({ status: 200 }),
+    );
+  let dispatched = false;
+  await expect(
+    finalizer.call("b-access", "GET", () => {
+      dispatched = true;
+      return Promise.resolve({ status: 200 });
+    }),
+  ).rejects.toThrow();
+  expect(dispatched).toBe(false);
+  expect(time - start).toBeLessThanOrEqual(160_000);
+  expect(finalizer.snapshot().bCleanupCount).toBe(16);
+});
+
+import { bComposition } from "./b-double.ts";
+it("TestBR467_v3_direct_call_pacing_and_budget_bounds bounded B scripts", async () => {
+  const c = bComposition();
+  c.items.set(2, { ...c.items.get(3), id: 2, parent_id: 1, name: "Private" });
+  c.items.get(3)!.parent_id = 2;
+  const pages = new Map<number, number>();
+  let shares = 0;
+  c.before.push((x) => {
+    if (x.route === "b-children" && [1, 2].includes(x.params.id!)) {
+      const page = (pages.get(x.params.id!) ?? 0) + 1;
+      pages.set(x.params.id!, page);
+      return {
+        status: 200,
+        data: page === 8 ? [c.items.get(x.params.id === 1 ? 2 : 3)] : [],
+        has_more: page !== 8,
+        ...(page !== 8 ? { cursor: `synthetic-${page}` } : {}),
+      };
+    }
+    if (x.route === "shared-with-me") {
+      shares++;
+      return {
+        status: 200,
+        data:
+          shares === 8 ? [{ id: c.folder(), drive_id: 202, type: "dir" }] : [],
+        has_more: shares % 4 !== 0,
+        ...(shares % 4 ? { cursor: `synthetic-${shares}` } : {}),
+      };
+    }
+    return undefined;
+  });
+  const summary = await c.summary();
+  expect(summary.results.B).toBe("qualified");
+  // The conservative table also allocates the single lost-create reconciliation.
+  expect(c.operator.snapshot().bProbeCount + 1).toBe(42);
+  expect(c.operator.snapshot().bCleanupCount).toBe(13);
+  const cleanup = bComposition();
+  let listings = 0,
+    cleanupShares = 0;
+  cleanup.before.push((x) => {
+    if (x.route === "b-access" && ++listings <= 2)
+      return {
+        status: 200,
+        data: [
+          {
+            id: 19,
+            access: "user",
+            right: "manage",
+            status: "active",
+            email: cleanup.email,
+          },
+          {
+            id: 9,
+            access: "user",
+            right: "write",
+            status: "active",
+            email: cleanup.email,
+          },
+          {
+            id: 39,
+            access: "invitation",
+            right: "write",
+            status: "pending",
+            email: cleanup.email,
+          },
+        ],
+      };
+    if (x.route === "shared-with-me") {
+      cleanupShares++;
+      return {
+        status: 200,
+        data: [],
+        has_more: cleanupShares % 4 !== 0,
+        ...(cleanupShares % 4 ? { cursor: `synthetic-${cleanupShares}` } : {}),
+      };
+    }
+    return undefined;
+  });
+  const result = await cleanup.summary();
+  expect(result.bQualification.cleanup).toBe("clean");
+  expect(cleanup.operator.snapshot().bCleanupCount).toBe(15);
+  expect(cleanup.operator.snapshot().elapsed).toBeLessThanOrEqual(1_960_000);
+});

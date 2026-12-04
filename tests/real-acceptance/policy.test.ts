@@ -151,7 +151,7 @@ it("BR-460 qualified policy is recorded before absent-A refusal", async () => {
 });
 const workflow = (): unknown =>
   parse(readFileSync(".github/workflows/real-acceptance.yml", "utf8"));
-it("TestBR463_closed_qualification_workflow", () => {
+it("TestBR463_v2_closed_qualification_workflow", () => {
   expect(() => {
     validateQualification(workflow());
   }).not.toThrow();
@@ -161,7 +161,9 @@ it("TestBR463_closed_qualification_workflow", () => {
     ["ubuntu-24.04", "self-hosted"],
     ["real-acceptance-fixtures", "other"],
     ['"cancel-in-progress":false', '"cancel-in-progress":true'],
-    ['"timeout-minutes":45', '"timeout-minutes":40'],
+    ['"timeout-minutes":53', '"timeout-minutes":45'],
+    ['"timeout-minutes":33', '"timeout-minutes":25'],
+    ['"timeout-minutes":33', '"timeout-minutes":34'],
     ['"persist-credentials":false', '"persist-credentials":true'],
     ['"permissions":{}', '"permissions":{"contents":"write"}'],
     ['"contents":"read"', '"contents":"write"'],
@@ -183,7 +185,7 @@ it("BR-463 rejects scheduled qualification triggers", () => {
     validateQualification(scheduled);
   }).toThrow("workflow policy");
 });
-it("TestBR015_v9_acceptance_secret_policy", () => {
+it("TestBR015_v10_acceptance_secret_policy", () => {
   const all = Object.fromEntries(
     readdirSync(".github/workflows")
       .filter((name) => /\.ya?ml$/u.test(name))
@@ -243,9 +245,11 @@ it.each([
   "ACCEPTANCE_A_DRIVES",
   "ACCEPTANCE_PROBE",
   "ACCEPTANCE_B_TOKEN",
+  "ACCEPTANCE_B_EMAIL",
+  "ACCEPTANCE_A_EMAIL",
   "ACCEPTANCE_B_IDENTITY",
   "ACCEPTANCE_B_DRIVES",
-])("TestBR015_v9_acceptance_secret_policy", (secret) => {
+])("TestBR015_v10_acceptance_secret_policy", (secret) => {
   const parsed = object(workflow());
   const jobs = object(parsed.jobs);
   const runtime = object(jobs["real-acceptance"]);

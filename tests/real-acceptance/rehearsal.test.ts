@@ -352,7 +352,7 @@ it.each(outcomes)(
       failure: outcome.failure,
       localState: outcome.localState,
     });
-    expect(summary.version).toBe(3);
+    expect(summary.version).toBe(4);
     expect(summary).toHaveProperty("shareAbsence");
     expect(summary).toHaveProperty("shareCleanupAbsence");
     expect(summary).toHaveProperty("mutationFailureStatus");
@@ -468,5 +468,66 @@ await main({
     expect(result.status).toBe(1);
     expect(result.stderr).toContain("real-acceptance: refused or incomplete");
     expect(readdirSync(directory)).not.toContain("step-summary");
+  },
+);
+
+it.each([
+  { scenario: "b-qualified", result: "qualified", exit: 0 },
+  { scenario: "b-pending", result: "not qualified", exit: 2 },
+  { scenario: "b-failed", result: "failed", exit: 2 },
+  { scenario: "b-not-run", result: "not run", exit: 2 },
+  { scenario: "b-absent", result: "pending setup", exit: 0 },
+])(
+  "TestBR470_v2_whole_qualification_procedure_rehearsal $scenario",
+  ({ scenario, result, exit }) => {
+    const directory = mkdtempSync(join(tmpdir(), "qualification-b-double-"));
+    testDirectories.push(directory);
+    const checkout = temporaryCheckout(directory),
+      docker = fakeDocker(directory);
+    const environment = {
+      ...rehearsalEnvironment(directory, scenario),
+      REHEARSAL_CHECKOUT: checkout,
+      ...(scenario === "b-absent"
+        ? {}
+        : {
+            ACCEPTANCE_B_TOKEN: "private-B-canary",
+            ACCEPTANCE_A_EMAIL: ["synthetic-a", "invalid"].join("@"),
+          }),
+    };
+    writeFileSync(environment.GITHUB_STEP_SUMMARY, "");
+    const runtime = runTarget("real-acceptance", docker, environment);
+    expect(runtime.status, runtime.stderr).toBe(exit);
+    const evidence = join(
+      checkout,
+      "artifacts",
+      artifactName({ run: "123", attempt: 1, sha: "a".repeat(40) }),
+      "summary.json",
+    );
+    const summary = validateSummary(
+      JSON.parse(readFileSync(evidence, "utf8")) as unknown,
+    );
+    expect(summary.results.B).toBe(result);
+    expect(summary.bSetup).toBe(scenario === "b-absent" ? "absent" : "present");
+    const publicEnvironment = Object.fromEntries(
+      Object.entries(environment).filter(
+        ([key]) => !key.startsWith("ACCEPTANCE_"),
+      ),
+    );
+    expect(
+      runTarget("real-acceptance-finalize", docker, publicEnvironment).status,
+    ).toBe(0);
+    expect(
+      runTarget("real-acceptance-evidence", docker, publicEnvironment).status,
+    ).toBe(0);
+    const rendered = readFileSync(join(directory, "step-summary"), "utf8");
+    expect(rendered).toContain(`B: ${result}`);
+    for (const canary of [
+      "private-B-canary",
+      "private-canary",
+      environment.ACCEPTANCE_A_EMAIL,
+    ].filter(Boolean))
+      expect(rendered).not.toContain(canary);
+    expect(existsSync(join(directory, "real-acceptance-private"))).toBe(false);
+    expect(existsSync(join(directory, "real-acceptance-state"))).toBe(false);
   },
 );

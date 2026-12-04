@@ -84,17 +84,77 @@ function verifyCredentials(request: Seen) {
   if (
     request.host !== API_HOST ||
     request.headers.cookie ||
-    request.headers.authorization !== "Bearer private-canary"
+    !["Bearer private-canary", "Bearer private-B-canary"].includes(
+      String(request.headers.authorization),
+    )
   ) {
     throw new Error("origin credential");
   }
 }
-/** The external wire double, used by the actual launcher rehearsal. */
-export async function wireComposition(components: {
+interface WireComponents {
   provider: Provider;
   setup: { token: string; anchorName?: string };
   items?: Map<number, Record<string, unknown>>;
-}) {
+  folder?: () => number;
+}
+function bRoute(
+  request: Seen,
+  params: Params,
+  route: Alias,
+  components: WireComponents,
+): Alias {
+  if (request.path === "/3/drive/files/shared_with_me") {
+    const cursor = request.query.get("cursor");
+    if (cursor) params.cursor = cursor;
+    return "shared-with-me";
+  }
+  if (
+    request.path === "/2/drive/init" &&
+    request.headers.authorization === "Bearer private-B-canary"
+  )
+    return "b-init";
+  if (params.drive !== 202) return route;
+  const segments = request.path.split("/");
+  if (segments[4] === "users") {
+    params.id = components.folder?.() ?? 44;
+    params.access = Number(segments.at(-1));
+    return "b-invitation-delete";
+  }
+  if (segments[6] !== "access") return ("b-" + route) as Alias;
+  params.id = Number(segments[5]);
+  if (segments[7] === "invitations") return "b-invitation";
+  if (segments[7] === "users") {
+    params.access = Number(segments.at(-1));
+    return "b-access-delete";
+  }
+  return "b-access";
+}
+function bodyParams(
+  route: Alias,
+  body: unknown,
+  params: Params,
+  components: WireComponents,
+) {
+  if (
+    (route === "directory" || route === "b-directory") &&
+    body &&
+    typeof body === "object" &&
+    "name" in body
+  )
+    params.name = String(body.name);
+  if (!["upload", "create", "timestamp"].includes(route) || !components.items)
+    return;
+  const existing = [...components.items.values()].find(
+    (item) =>
+      item.parent_id === params.parent &&
+      item.name === params.name &&
+      item.status === "ok",
+  );
+  if (existing) params.id = Number(existing.id);
+  else delete params.id;
+}
+/** The external wire double, used by the actual launcher rehearsal. */
+export async function wireComposition(components: WireComponents) {
   const upstream = await startUpstream(async (request: Seen) => {
     try {
       if (request.host === STORAGE_HOST) {
@@ -120,41 +180,26 @@ export async function wireComposition(components: {
           },
         };
       }
-      const params: Params = { drive: 101 };
-      const route = decodeRoute(
+      const params: Params = {
+        drive: Number(request.path.split("/")[3]) || 101,
+      };
+      const decoded = decodeRoute(
         request,
         params,
         components.setup.anchorName ?? "kdrive-mcp-acceptance-anchor.txt",
       );
+      const route = bRoute(request, params, decoded, components);
       const body = await requestBody(request, route);
-      if (
-        route === "directory" &&
-        body &&
-        typeof body === "object" &&
-        "name" in body
-      )
-        params.name = String(body.name);
-      if (
-        (route === "upload" || route === "create" || route === "timestamp") &&
-        components.items
-      ) {
-        const existing = [...components.items.values()].find(
-          (item) =>
-            item.parent_id === params.parent &&
-            item.name === params.name &&
-            item.status === "ok",
-        );
-        if (existing) params.id = Number(existing.id);
-        else delete params.id;
-      }
+      bodyParams(route, body, params, components);
       const reply = await components.provider.request(
         route,
         request.method as Method,
         params,
         body,
         new AbortController().signal,
-        "synthetic",
+        request.headers.authorization?.slice(7) ?? "synthetic",
       );
+      if (reply.emptyBody) return { status: reply.status, body: "" };
       return {
         status: reply.status,
         json: reply.raw ?? {

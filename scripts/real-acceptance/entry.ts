@@ -1,3 +1,6 @@
+import { BProbe, type BState } from "./b-probe.ts";
+import { bSetup } from "./b-protocol.ts";
+import type { Summary } from "./runtime.ts";
 import { execFileSync } from "node:child_process";
 import {
   appendFileSync,
@@ -6,6 +9,10 @@ import {
   lstatSync,
   mkdtempSync,
   readFileSync,
+  renameSync,
+  openSync,
+  closeSync,
+  fsyncSync,
   realpathSync,
   rmSync,
   writeFileSync,
@@ -91,7 +98,7 @@ export function inspect(runGit: (args: string[]) => string = git): Admission {
     mode: env("MODE"),
   };
 }
-function guardedFile(directory: string, name: string) {
+function guardedFile(directory: string, name: string, trim = true) {
   const file = join(directory, name);
   const stat = lstatSync(file);
   if (
@@ -103,8 +110,8 @@ function guardedFile(directory: string, name: string) {
   )
     throw new Error("private file refused");
   const raw = readFileSync(file, "utf8");
-  if (raw.includes("\uFEFF")) throw new Error("private file refused");
-  return raw.trim();
+  if (trim && raw.includes("\uFEFF")) throw new Error("private file refused");
+  return trim ? raw.trim() : raw;
 }
 export function loadSetup(directory: string): Setup {
   const stat = lstatSync(directory);
@@ -116,17 +123,24 @@ export function loadSetup(directory: string): Setup {
     resolve(directory).startsWith(`${process.cwd()}/`)
   )
     throw new Error("private directory refused");
-  // Legacy B presence is ignored without opening or dereferencing any B file.
   if (
     readdirSync(directory).some(
-      (name) => name !== "a-token" && !name.startsWith("b-"),
+      (name) => !["a-token", "b-token", "a-email"].includes(name),
     )
   )
     throw new Error("legacy setup refused");
   const token = guardedFile(directory, "a-token");
   if (!/^[\x21-\x7e]{1,8192}$/u.test(token))
     throw new Error("credential refused");
-  return { token };
+  const hasB = existsSync(join(directory, "b-token"));
+  const hasEmail = existsSync(join(directory, "a-email"));
+  if (!hasB && !hasEmail) return { token };
+  if (!hasB || !hasEmail) return { token, bSetup: "partial" };
+  const aEmail = guardedFile(directory, "a-email", false);
+  if (bSetup("present", aEmail) !== "present")
+    return { token, bSetup: "invalid" };
+  const bToken = guardedFile(directory, "b-token");
+  return { token, bToken, aEmail };
 }
 function context(): Provenance {
   return {
@@ -141,6 +155,7 @@ export interface EntryPaths {
   private: string;
   evidence: string;
   state: string;
+  recovery?: string;
 }
 export interface EntryDependencies {
   api: Api;
@@ -153,6 +168,7 @@ const productionPaths: EntryPaths = {
   private: "/run/real-acceptance",
   evidence: "/run/real-evidence",
   state: tmpdir(),
+  recovery: "/run/real-state",
 };
 function summaryFile(paths: EntryPaths, provenance: Provenance) {
   return join(paths.artifacts, artifactName(provenance), "summary.json");
@@ -183,6 +199,23 @@ async function admitEntry(dependencies: EntryDependencies) {
   process.stdout.write(`real-acceptance policy: ${result.policy}\n`);
   if (result.policy !== "qualified") process.exitCode = 1;
 }
+function persistPrivate(directory: string, value: unknown) {
+  const temporary = join(directory, "b-state-next");
+  const fd = openSync(temporary, "w", 0o600);
+  try {
+    writeFileSync(fd, JSON.stringify(value));
+    fsyncSync(fd);
+  } finally {
+    closeSync(fd);
+  }
+  renameSync(temporary, join(directory, "b-state"));
+  const parent = openSync(directory, "r");
+  try {
+    fsyncSync(parent);
+  } finally {
+    closeSync(parent);
+  }
+}
 async function runEntry(dependencies: EntryDependencies) {
   const state = mkdtempSync(join(dependencies.paths.state, "qualification-"));
   const file = join(dependencies.paths.evidence, "summary.json");
@@ -194,6 +227,11 @@ async function runEntry(dependencies: EntryDependencies) {
     provider: await productionProvider(dependencies.network),
     operator: new Operator(),
     journal: new Journal(join(state, "journal")),
+    persistB: (b, allocation) => {
+      const directory = dependencies.paths.recovery;
+      if (!directory) return;
+      persistPrivate(directory, { context: context(), b, allocation });
+    },
     checkpoint: (partial) => {
       writeSummary(file, partial);
     },
@@ -204,8 +242,82 @@ async function runEntry(dependencies: EntryDependencies) {
   writeSummary(file, result);
   if (result.failure === "token invalid or access lost") {
     process.stderr.write(`${TOKEN_FAILURE}\n`);
+    if (result.tokenLostAccount === "both")
+      process.stderr.write(`${TOKEN_FAILURE}\n`);
   }
   if (!result.success) process.exitCode = 1;
+}
+async function finalizeEntry(dependencies: EntryDependencies) {
+  const directory = dependencies.paths.recovery;
+  if (!directory || !existsSync(join(directory, "b-state"))) return;
+  const value = JSON.parse(guardedFile(directory, "b-state")) as {
+    context: Provenance;
+    b: BState;
+    allocation: ReturnType<Operator["snapshot"]>;
+  };
+  const provenance = context();
+  if (
+    value.context.sha !== provenance.sha ||
+    value.context.run !== provenance.run ||
+    value.context.attempt !== provenance.attempt
+  )
+    throw new Error("recovery provenance refused");
+  if (!value.b.dispatched || value.b.qualification.cleanup === "clean") return;
+  const setup = loadSetup(dependencies.paths.private);
+  if (bSetup(setup.bToken, setup.aEmail) !== "present") return;
+  const operator = new Operator();
+  operator.restore(value.allocation);
+  const save = () => {
+    persistPrivate(directory, {
+      context: provenance,
+      b: b.state,
+      allocation: operator.snapshot(),
+    });
+  };
+  const b = new BProbe(
+    setup,
+    await productionProvider(dependencies.network),
+    operator,
+    new Journal(join(directory, "b-finalizer-journal")),
+    value.b,
+    save,
+  );
+  operator.onChange = save;
+  await b.cleanup();
+  save();
+  if (
+    operator.tokenLostAccount !== "none" &&
+    operator.bTokenLost &&
+    !value.allocation.bTokenLost
+  )
+    process.stderr.write(`${TOKEN_FAILURE}\n`);
+  const summaryPath = join(dependencies.paths.evidence, "summary.json");
+  const summary = validateSummary(
+    JSON.parse(readFileSync(summaryPath, "utf8")) as unknown,
+  );
+  const flags = { ...summary.fieldPresence };
+  for (const key of Object.keys(flags) as (keyof typeof flags)[])
+    flags[key] ||= b.state.presence[key];
+  const result: Summary = {
+    ...summary,
+    fieldPresence: flags,
+    failure:
+      operator.tokenLost || operator.bTokenLost
+        ? "token invalid or access lost"
+        : summary.failure,
+    bQualification: b.state.qualification,
+    tokenLostAccount: operator.tokenLostAccount,
+    mutationFailureStatus: {
+      ...summary.mutationFailureStatus,
+      ...b.state.failures,
+    },
+    results: { ...summary.results, B: b.result(summary) },
+    metrics: operator.metrics(),
+    maximumWindow: operator.maximumWindow,
+    pacingWait: operator.pacingWait,
+    success: false,
+  };
+  writeSummary(summaryPath, result);
 }
 async function publishEntry(dependencies: EntryDependencies) {
   const provenance = context();
@@ -239,6 +351,9 @@ export async function main(overrides: Partial<EntryDependencies> = {}) {
         break;
       case "run":
         await runEntry(dependencies);
+        break;
+      case "finalize":
+        await finalizeEntry(dependencies);
         break;
       case "publish":
         await publishEntry(dependencies);

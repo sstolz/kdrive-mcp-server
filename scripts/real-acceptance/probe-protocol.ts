@@ -11,9 +11,18 @@ export const TOKEN_FAILURE =
   "ACCEPTANCE_TOKEN_INVALID_OR_ACCESS_LOST: token invalid or access lost; verify test-drive access or replace the affected account token in the protected real-acceptance environment and update its expiry setup record";
 export type Status =
   "qualified" | "not qualified" | "pending setup" | "failed" | "not run";
-export type Setup = { token: string } | ResolvedSetup;
+export interface Credentials {
+  token: string;
+  bSetup?: import("./b-protocol.ts").BSetup;
+  bToken?: string | undefined;
+  aEmail?: string | undefined;
+}
+export type Setup = Credentials | ResolvedSetup;
 export interface ResolvedSetup {
   token: string;
+  bSetup?: import("./b-protocol.ts").BSetup;
+  bToken?: string | undefined;
+  aEmail?: string | undefined;
   identity: { account: string; user: string };
   drives: number[];
   drive: number;
@@ -34,6 +43,7 @@ export interface Params {
   conflict?: "error" | "version";
   version?: number;
   modified?: number;
+  access?: number;
 }
 export interface Reply {
   status: number;
@@ -59,6 +69,7 @@ export interface Provider {
   storage?(location: string, signal: AbortSignal): Promise<Reply>;
 }
 export interface Intent {
+  operation?: string;
   route: Alias;
   params: Params;
   expected: unknown;
@@ -73,7 +84,7 @@ export class Journal {
     this.file = file;
   }
   record(entry: Intent) {
-    if (this.entries.length >= 176) throw new Error("journal bound");
+    if (this.entries.length >= 240) throw new Error("journal bound");
     this.entries.push(structuredClone(entry));
     if (this.file) {
       const fileDescriptor = openSync(this.file, "a", 0o600);
