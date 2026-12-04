@@ -275,7 +275,7 @@ rate-ceiling discovery, and broad trash or drive clean-up.
   `cleanup` `not-run | clean | unresolved`;
   `preconditions` `not-run | met | marker-check-failed | share-check-failed`
   (BR-476);
-  `invitationResult` `not-run | success | already-exists | other | missing`
+  `invitationResult` `not-run | success | already-exists | asynchronous | other | missing`
   (BR-477);
   `accessListing` `not-run | qualified | transport | http-4xx | http-5xx |
   shape | paging | entry-field | own-access-missing | own-access-multiple`
@@ -372,10 +372,9 @@ token, the e-mail (an account identifier under BR-462) and B's journal.
   e-mail, another right or another status is `contradiction` and B
   `failed`. A 2xx single item with `result` exactly `error` and `message`
   exactly `error_already_exist` is `already-exists`; any other string item
-  `result` (`asynchronous`, `error` with another `message`, or any other
-  value) or a 4xx (a 401 included, as a candidate route) is `refused`; both make B `not qualified`. After `refused` or `already-exists`, a qualified listing that holds an A entry turns `invitation` into `contradiction` and B `failed`; BR-478's cleanup handles that entry from its own listing 1 (steps 2–3), and any A entry left in listing 4 makes cleanup `unresolved`. A timeout,
+  `result` (`error` with another `message`, or any other value except `asynchronous`) or a 4xx (a 401 included, as a candidate route) is `refused`; both make B `not qualified`. After `refused` or `already-exists`, a qualified listing that holds an A entry turns `invitation` into `contradiction` and B `failed`; BR-478's cleanup handles that entry from its own listing 1 (steps 2–3), and any A entry left in listing 4 makes cleanup `unresolved`. A timeout,
   transport error, 5xx, or 2xx body without exactly one `data[]` item or
-  whose single item has no string `result`, is `uncertain`, settled by the same single listing
+  whose single item has no string `result` or has `result` exactly `asynchronous`, is `uncertain`, settled by the same single listing
   read: an A entry with A's e-mail and status `pending` gives `pending`, no
   A entry leaves `uncertain`, both B `not qualified`; an A entry with status
   `accepted` or `active`, or any other A entry, is `contradiction`, B
@@ -394,8 +393,7 @@ token, the e-mail (an account identifier under BR-462) and B's journal.
   sent, 4xx, 5xx, 429, timeout or transport error); on a 2xx it is
   `missing` when the body has not exactly one `data[]` item or that item
   has no string `result`, else `success` for `result` exactly `success`,
-  `already-exists` for the `already-exists` case above, and `other` for any
-  other value. `accessListing` and `listingForm` describe the first access
+  `already-exists` for the `already-exists` case above, `asynchronous` for `result` exactly `asynchronous`, and `other` for any other value. `accessListing` and `listingForm` describe the first access
   listing of the run (BR-477's or BR-478's) that is not qualified, else the
   first listing read. `accessListing` is `not-run` when no listing was
   sent; `transport` for a timeout, a transport error, a redirect (never
@@ -492,7 +490,7 @@ in normal PR CI; no test calls the real provider.
   gives `tokenLostAccount: A`, B `failed`, no A call in B cleanup, B cleanup
   steps 1–6 run with B's token, step 7 is not sent and cleanup is
   `unresolved`. Also given a B 401 on the B marker discovery (before any B
-  write), a B 401 on the invitation after the folder create, and an equal B
+  write), a B 401 on the folder read-back (`GET /3/drive/{dB}/files/{folder}`, a repository-observed route) after the folder create, and an equal B
   actor after the folder create, Then the first gives `cleanup: not-run`
   and the second `cleanup: unresolved`, both with no B call after the 401
   in the operator or the finalizer; the equal-actor case still runs
@@ -551,8 +549,7 @@ in normal PR CI; no test calls the real provider.
   handles that entry from its own listing 1, every
   unqualified listing after a success or timeout send gives `uncertain` and B `not qualified`,
   only `result` exactly `success` reaches the success mapping
-  (`asynchronous` and the unknown value give `refused`, the item without
-  `result` gives `uncertain`), `invitationResult` takes its BR-477 value in
+  (the unknown value gives `refused`; `asynchronous` and the item without `result` give `uncertain`, settled by the listing, with `invitationResult` `asynchronous` and `missing`), `invitationResult` takes its BR-477 value in
   every case, each listing shape case gives its `accessListing` and
   `listingForm` value (`has_more: true` and `total` give `paging`, the
   unknown `data` key `shape` with `other`, the missing `email` and the
@@ -567,7 +564,7 @@ in normal PR CI; no test calls the real provider.
   still holds A, one where A still lists the share or reads the folder with
   200, one where A's init still shows an `external` drive; and cleanups
   where listing 1 holds two A `user` entries, where listing 1 is
-  unqualified, where a B 401 follows B's first write intent, where a B 401
+  unqualified, where a B 401 on the folder read-back (repository-observed) follows B's first write intent, where a B 401
   occurs before any B write, where a pending invitation is deleted and listing 4
   holds only B's access, where the invitation delete answers 404 and the
   invitation stays listed, where listing 4 is unqualified, where the
@@ -824,3 +821,14 @@ None. Q1 (A's e-mail as a protected secret) was resolved by
   AC-06 and AC-07 add the A-phase contradiction, unqualified listing after
   `uncertain`, A init still `external`, several A entries and unqualified
   listing 1 cases.
+- 87-spec-review-26-opus F1 (major) — retained — the AC-02 and AC-07 B
+  401 cases after the first write intent now hit the folder read-back, a
+  repository-observed route, so they set B `tokenLost`; a 401 on the
+  invitation (candidate route) stays `refused` as BR-477 and AC-06 state.
+  Applied by the orchestrator.
+- 87-spec-review-26-opus F2 (minor) — retained — `result` exactly
+  `asynchronous` is `uncertain`, settled by the listing, and
+  `invitationResult` gains `asynchronous` (BR-477, BR-472 v3, AC-06); this
+  supersedes the `asynchronous` clause of the decision-8 F4 line. The
+  documented enum `success|error|asynchronous` was read by the orchestrator
+  in the API reference on 2026-12-03. Applied by the orchestrator.
