@@ -2,7 +2,7 @@
 id: F-058
 title: Account-B setup and B-to-A share qualification in protected CI
 ticket: "#87"
-status: draft
+status: frozen
 version: 4
 ---
 
@@ -44,8 +44,9 @@ AC and decision not named here keeps its v2 text.
   diagnostic and an `invitationFileId` presence flag (BR-472 v5, D-58-22).
 - **Owner setup and recovery.** No owner step makes or keeps A a user of
   B's drive: v2's acceptance step, External check and re-add recovery
-  leave; `ACCEPTANCE_A_EMAIL` is no longer read by the run (from v4 it may stay in the environment, unreferenced; BR-471
-  v6). BR-465 v5 only rewords a parenthesis (F3).
+  leave (BR-471 v6); `ACCEPTANCE_A_EMAIL` is no longer read by the run,
+  and from v4 it may stay in the environment, unreferenced. BR-465 v5 only
+  rewords a parenthesis (F3).
 - **AC-12.** Two dispatches, both B `qualified`; the case where A is not
   listed among B's users cannot be ordered by the run, so `aListed`
   records which case each run measured (D-58-22).
@@ -1035,7 +1036,9 @@ in normal PR CI; no test calls the real provider.
   value, When records and status checks run, Then the owner setup and B
   recovery sections exist, the owner setup has no step that makes or keeps
   A a user of B's drive (no acceptance, no External check, no re-add) and,
-  a final step 6 stating that `ACCEPTANCE_A_EMAIL` may stay in the environment, unreferenced by any workflow, the recovery section never re-adds or re-invites
+  a final step 6 stating that `ACCEPTANCE_A_EMAIL` may stay in the
+  environment, unreferenced by any workflow, the recovery section never
+  re-adds or re-invites
   A, and it names every BR-471 v6 trigger (including B `failed` with
   `tokenLostAccount` `B` or `both`, `preconditions` `marker-check-failed`,
   `user-check-failed`, `invitation-check-failed` or `share-check-failed`,
@@ -1564,3 +1567,6 @@ v3 decisions on 2026-12-04 (D-58-20 to D-58-22).
   stay in the environment, unreferenced; Owner setup step 6, AC-11 and
   AC-12 no longer require or record its deletion. The F6 entry of
   `87-spec-decision-11-fable` above is superseded on this point only.
+- 87-spec-review-34-opus F1 (minor) — retained — BR-471 v6 is cited for the
+  setup steps only; the v4 note on `ACCEPTANCE_A_EMAIL` stands alone; lines
+  rewrapped. Applied by the orchestrator.
