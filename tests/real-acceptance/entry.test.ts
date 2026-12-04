@@ -644,3 +644,28 @@ it("TestBR461_v3_three_secret_admission_and_b_setup B init failures", async () =
       });
   }
 });
+
+it("TestBR471_v4_B_dispatch_checkpoints_before_provider_without_finalizer", async () => {
+  const c = bComposition();
+  let checkpoint: ReturnType<typeof validateSummary> | undefined;
+  c.deps.checkpoint = async (summary) => {
+    await Promise.resolve();
+    checkpoint = validateSummary(structuredClone(summary));
+  };
+  let dispatchedCheckpoint: typeof checkpoint;
+  c.before.push((call) => {
+    if (call.route === "b-directory") {
+      dispatchedCheckpoint = structuredClone(checkpoint);
+      expect(dispatchedCheckpoint).toMatchObject({
+        results: { B: "failed" },
+        success: false,
+        bQualification: { cleanup: "unresolved", preconditions: "met" },
+      });
+    }
+    return undefined;
+  });
+  const summary = await c.summary();
+  expect(dispatchedCheckpoint).toBeDefined();
+  expect(summary.results.B).toBe("qualified");
+  expect(summary.bQualification.cleanup).toBe("clean");
+});

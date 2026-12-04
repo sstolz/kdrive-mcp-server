@@ -1853,3 +1853,90 @@ it.each([
       expect(summary.bQualification.aVisibility).toBe("contradiction");
   },
 );
+
+it("TestBR475_b_boundary_identity_and_distinctness post-create init contradiction", async () => {
+  const c = bComposition();
+  c.init.data = { drives: [{ id: 202, role: "admin" }], user: { id: 19 } };
+  c.faults.push((call, reply) =>
+    call.route === "b-item" && call.params.id === c.folder()
+      ? {
+          ...reply,
+          data: {
+            ...(reply.data as Record<string, unknown>),
+            created_by: 99,
+          },
+        }
+      : undefined,
+  );
+  const summary = await c.summary();
+  expect(summary.bQualification.identityBinding).toBe("contradiction");
+  expect(summary.results.B).toBe("failed");
+  expect(c.writes.map((call) => call.route)).toEqual([
+    "b-directory",
+    "b-trash",
+    "b-trash-purge",
+  ]);
+  expect(c.items.has(c.folder())).toBe(false);
+});
+
+it("TestBR475_b_init_persists_only_user_id", async () => {
+  const c = bComposition();
+  c.init.data = {
+    drives: [{ id: 202, role: "admin" }],
+    user: {
+      id: 19,
+      profile: "private-profile-canary",
+      padding: "x".repeat(70_000),
+    },
+  };
+  const stored: unknown[] = [];
+  c.deps.persistB = (state) => {
+    stored.push(structuredClone(state.init));
+  };
+  const summary = await c.summary();
+  expect(summary.bQualification.identityBinding).toBe("init-match");
+  expect(stored).toContainEqual({ user: { id: 19 } });
+  expect(
+    stored.every(
+      (init) =>
+        JSON.stringify(init) === "{}" ||
+        JSON.stringify(init) === JSON.stringify({ user: { id: 19 } }),
+    ),
+  ).toBe(true);
+});
+
+it.each([false, true])(
+  "TestBR475_b_persistence_failure_preserves_A after-write=%s",
+  async (afterWrite) => {
+    const c = bComposition();
+    let failed = false;
+    c.deps.persistB = (state, allocation) => {
+      const aCall =
+        allocation.inFlight?.route === (afterWrite ? "shared-with-me" : "init");
+      if (failed || (aCall && (!afterWrite || state.dispatched))) {
+        failed = true;
+        throw new Error("synthetic persistence failure");
+      }
+    };
+    const summary = await c.summary();
+    expect(failed).toBe(true);
+    expect(summary.results.B).toBe(afterWrite ? "failed" : "not qualified");
+    expect(summary.results.identity).toBe("qualified");
+    expect(summary.results.anchor).toBe("qualified");
+    expect(summary.failure).toBe("none");
+    expect(c.a.calls.map((call) => call.route)).toEqual(qualifiedAProtocol);
+    if (!afterWrite) expect(c.writes).toEqual([]);
+  },
+);
+
+it("TestBR475_b_write_persistence_failure_prevents_provider_dispatch", async () => {
+  const c = bComposition();
+  c.deps.persistB = (state) => {
+    if (state.dispatched) throw new Error("synthetic persistence failure");
+  };
+  const summary = await c.summary();
+  expect(summary.results.B).toBe("failed");
+  expect(summary.bQualification.cleanup).toBe("unresolved");
+  expect(c.writes).toEqual([]);
+  expect(c.a.calls.map((call) => call.route)).toEqual(qualifiedAProtocol);
+});

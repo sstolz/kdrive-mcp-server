@@ -517,3 +517,27 @@ it("TestBR467_v3_direct_call_pacing_and_budget_bounds bounded B scripts", async 
   expect(cleanup.operator.snapshot().bCleanupCount).toBe(15);
   expect(cleanup.operator.snapshot().elapsed).toBeLessThanOrEqual(1_960_000);
 });
+
+it.each([200, 401])(
+  "TestBR468_A_latency_excludes_B_state_persistence status=%s",
+  async (status) => {
+    let time = 0;
+    const operator = new Operator({
+      now: () => time,
+      sleep: (ms) => {
+        time += ms;
+        return Promise.resolve();
+      },
+    });
+    operator.onChange = () => {
+      time += 37;
+    };
+    await operator.call("init", "GET", () => {
+      time += 11;
+      return Promise.resolve({ status });
+    });
+    expect(
+      operator.metrics().find((row) => row.route === "init")?.distribution,
+    ).toMatchObject({ mean: 11, min: 11, max: 11 });
+  },
+);

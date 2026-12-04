@@ -43,7 +43,7 @@ export interface BState {
   actor: string;
   folder: number;
   name: string;
-  init: Record<string, unknown>;
+  init: { user?: { id: unknown } };
   dispatched: boolean;
   accessClean: boolean;
   trashProven: boolean;
@@ -129,14 +129,14 @@ export class BProbe {
   private readonly provider: Provider;
   private readonly operator: Operator;
   private readonly journal: Journal;
-  private readonly save: () => void;
+  private readonly save: () => void | Promise<void>;
   constructor(
     setup: Setup,
     provider: Provider,
     operator: Operator,
     journal: Journal,
     state = newBState(),
-    save: () => void = () => undefined,
+    save: () => void | Promise<void> = () => undefined,
   ) {
     this.setup = setup;
     this.provider = provider;
@@ -183,7 +183,7 @@ export class BProbe {
     const flags = this.presence.snapshot();
     for (const key of Object.keys(flags) as (keyof typeof flags)[])
       this.state.presence[key] ||= flags[key];
-    this.save();
+    await this.save();
     return reply;
   }
   private async attemptRead(route: Alias, params: Partial<Params> = {}) {
@@ -222,13 +222,13 @@ export class BProbe {
     const dispatch = { sent: false };
     let reply: Reply | undefined;
     try {
-      reply = await this.operator.call(route, method, (signal) => {
+      reply = await this.operator.call(route, method, async (signal) => {
         this.state.dispatched = true;
         this.state.attempted.push(key);
         this.q.cleanup = "unresolved";
         intent.state = "dispatched";
         this.journal.record(intent);
-        this.save();
+        await this.save();
         dispatch.sent = true;
         return this.provider.request(
           route,
@@ -255,7 +255,7 @@ export class BProbe {
         );
         intent.state = reply ? "ack" : "unresolved";
         this.journal.record(intent);
-        this.save();
+        await this.save();
       }
     }
   }
@@ -280,11 +280,15 @@ export class BProbe {
       )
         throw new Error("B inventory refused");
       this.state.drive = numeric(object(drives[0]).id);
-      this.state.init = Object.hasOwn(data, "user") ? { user: data.user } : {};
+      const user = data.user;
+      this.state.init =
+        user !== null && typeof user === "object" && Object.hasOwn(user, "id")
+          ? { user: { id: object(user).id } }
+          : {};
     } catch {
       if (!this.operator.rateLimited) this.q.boundary = "refused";
     } finally {
-      this.save();
+      await this.save();
       this.operator.aPhase();
     }
   }
@@ -376,12 +380,8 @@ export class BProbe {
     );
     this.state.actor = actor(item.created_by);
     const user = this.state.init.user;
-    if (
-      user !== null &&
-      typeof user === "object" &&
-      Object.hasOwn(user, "id")
-    ) {
-      if (actor(object(user).id) !== this.state.actor) {
+    if (user !== undefined) {
+      if (actor(user.id) !== this.state.actor) {
         this.q.identityBinding = "contradiction";
         throw new Error("B identity contradiction");
       }
@@ -444,7 +444,7 @@ export class BProbe {
       this.q.accessListing = listing.diagnosis;
       this.q.listingForm = listing.form;
     }
-    this.save();
+    await this.save();
     return listing;
   }
   private async createFolder() {
@@ -483,7 +483,7 @@ export class BProbe {
     const item = await this.exact(id, this.state.marker, this.state.name);
     this.state.folder = id;
     this.journal.targets.add(id);
-    this.save();
+    await this.save();
     if (actor(item.created_by) !== this.state.actor) {
       this.q.identityBinding = "contradiction";
       return false;
@@ -647,6 +647,7 @@ export class BProbe {
   }
   private canStart(a: ProbeResult) {
     return (
+      !this.operator.bPersistenceFailed &&
       !this.operator.bTokenLost &&
       !this.operator.tokenLost &&
       !this.operator.rateLimited &&
@@ -735,7 +736,7 @@ export class BProbe {
       } catch {
         if (this.state.dispatched) this.q.cleanup = "unresolved";
       }
-      this.save();
+      await this.save();
     }
   }
   private async confirmTrash(
@@ -831,7 +832,7 @@ export class BProbe {
     await this.trashControl();
     await this.exact(s.folder, s.marker, s.name, true, true);
     s.trashProven = true;
-    this.save();
+    await this.save();
     if (!s.attempted.includes("b-trash-purge"))
       await this.write("b-trash-purge", { id: s.folder });
     if ((await this.read("b-trash-read", { id: s.folder })).status !== 404)
@@ -851,7 +852,7 @@ export class BProbe {
       const id = numeric(matches[0]?.id);
       await this.exact(id, this.state.marker, this.state.name, true);
       this.state.folder = id;
-      this.save();
+      await this.save();
     } catch {
       /* No unproven reference is adopted. */
     }
@@ -891,7 +892,7 @@ export class BProbe {
     const fourth = await this.listing();
     this.state.accessClean =
       fourth.diagnosis === "qualified" && fourth.others.length === 0;
-    this.save();
+    await this.save();
     return this.state.accessClean;
   }
   async cleanup() {
@@ -923,10 +924,11 @@ export class BProbe {
     }
     if (accessClean && disposed && invisible && this.tokensAvailable())
       this.q.cleanup = "clean";
-    this.save();
+    await this.save();
   }
   result(a: ProbeResult): import("./probe-protocol.ts").Status {
     if (
+      (this.operator.bPersistenceFailed && this.state.dispatched) ||
       this.operator.bTokenLost ||
       (this.state.dispatched && this.operator.tokenLost) ||
       this.q.cleanup === "unresolved" ||

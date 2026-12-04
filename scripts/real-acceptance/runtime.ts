@@ -91,9 +91,34 @@ export async function runQualification(
     const setup = await dependencies.load();
     bState = setup.bSetup ?? bSetup(setup.bToken, setup.aEmail);
     if (bState === "present") {
-      const save = () => {
+      let dispatchCheckpoint = false;
+      const persist = () => {
         if (b)
           dependencies.persistB?.(b.state, dependencies.operator.snapshot());
+      };
+      const save = async () => {
+        persist();
+        if (!b?.state.dispatched || dispatchCheckpoint) return;
+        await dependencies.checkpoint?.({
+          version: 4,
+          bSetup: bState,
+          tokenLostAccount: dependencies.operator.tokenLostAccount,
+          bQualification: { ...b.state.qualification, cleanup: "unresolved" },
+          fieldPresence: result.fieldPresence ?? new Presence().snapshot(),
+          identityBinding: result.identityBinding ?? "not-attempted",
+          mode: "qualification",
+          ...dependencies.context,
+          ...result,
+          results: { ...result.results, B: "failed" },
+          cleanup: "unresolved",
+          success: false,
+          policy,
+          metrics: dependencies.operator.metrics(),
+          maximumWindow: dependencies.operator.maximumWindow,
+          pacingWait: dependencies.operator.pacingWait,
+          localState: "unresolved",
+        });
+        dispatchCheckpoint = true;
       };
       b = new BProbe(
         setup,
@@ -103,7 +128,7 @@ export async function runQualification(
         undefined,
         save,
       );
-      dependencies.operator.onChange = save;
+      dependencies.operator.onChange = persist;
     }
     result = {
       shareAbsence: "not-run",

@@ -111,6 +111,7 @@ export class Operator {
   rateLimited = false;
   tokenLost = false;
   bTokenLost = false;
+  bPersistenceFailed = false;
   private bEnabled = false;
   private bActive = false;
   private bProbeCount = 0;
@@ -246,6 +247,7 @@ export class Operator {
     const finalizing = this.bFinalizing;
     if (
       !this.bEnabled ||
+      this.bPersistenceFailed ||
       this.bTokenLost ||
       (!finalizing && (this.tokenLost || this.stopped)) ||
       !Number.isSafeInteger(attempts) ||
@@ -306,7 +308,6 @@ export class Operator {
         this.tokenLost = true;
         this.stopped = true;
       }
-      this.onChange?.();
     }
     if (status === 429) {
       this.stopped = true;
@@ -314,6 +315,14 @@ export class Operator {
       return "rateLimited";
     }
     return status >= 200 && status < 400 ? "success" : "error";
+  }
+  private persistChange(account: "A" | "B") {
+    try {
+      this.onChange?.();
+    } catch (error) {
+      this.bPersistenceFailed = true;
+      if (account === "B") throw error;
+    }
   }
   async call<T extends { status: number }>(
     route: Alias,
@@ -332,6 +341,13 @@ export class Operator {
     await this.wait(Math.max(0, this.end + 1200 - now, windowWait));
     this.reserve(1, this.cleanupReserve());
     this.countCall(account);
+    this.inFlight = { route, method, start: this.time.now() };
+    try {
+      this.persistChange(account);
+    } catch (error) {
+      this.inFlight = undefined;
+      throw error;
+    }
     const start = this.time.now();
     this.starts.push(start);
     this.maximumWindow = Math.max(
@@ -339,7 +355,6 @@ export class Operator {
       this.starts.filter((t) => t > start - 60_000).length,
     );
     this.inFlight = { route, method, start };
-    this.onChange?.();
     let terminal: Terminal = "error";
     try {
       const result = await withinDeadline(5000, send);
@@ -364,7 +379,7 @@ export class Operator {
       sample[terminal]++;
       this.samples.set(key, sample);
       this.inFlight = undefined;
-      this.onChange?.();
+      this.persistChange(account);
     }
   }
   metrics() {
