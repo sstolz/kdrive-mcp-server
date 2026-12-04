@@ -245,8 +245,7 @@ rate-ceiling discovery, and broad trash or drive clean-up.
   runtime unsuccessful and valid partial evidence stays publishable. B
   `qualified` never claims full acceptance or closes #87. The docs give the
   owner recovery for B: when B cleanup is `unresolved`, `revocation` is
-  `not-proven`, `invitation` is `accepted`, `contradiction` or `uncertain`
-  and `revocation` is not `proven`, B is `failed` with `tokenLostAccount` `B` or `both`,
+  `not-proven`, (`invitation` is `accepted`, `contradiction` or `uncertain`, and `revocation` is not `proven`), B is `failed` with `tokenLostAccount` `B` or `both`,
   `bQualification.preconditions` is `marker-check-failed` or
   `share-check-failed` (a BR-476 refusal for a live marker child or a
   pre-existing share), or no summary is published after `bSetup` `present`,
@@ -925,3 +924,6 @@ None. Q1 (A's e-mail as a protected secret) was resolved by
   the closed metric alias list with fixed aliases for B's routes and A's
   `shared_with_me` and names them in the code; AC-09 asserts the list
   accepts exactly those aliases.
+- 87-spec-review-28-opus F1 (minor) — retained — the BR-471 v4 trigger on
+  `invitation` and `revocation` is wrapped in parentheses so it reads as one
+  trigger. Applied by the orchestrator.
