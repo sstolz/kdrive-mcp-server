@@ -798,7 +798,11 @@ in normal PR CI; no test calls the real provider.
   cleanup nor the finalizer sends a `GET /2/drive/{dB}/users` read, the
   B cleanup worst case stays 15 of 16, the cleanup order holds, and no journal
   intent is dispatched twice (step 2 after a revocation whose listing
-  still holds A is a new intent). Verified by:
+  still holds A is a new intent). Also given a `b-directory` intent
+  followed by a 5xx on the share step before any `b-share` intent, then an
+  operator loss, Then neither the operator nor the finalizer sends step 2,
+  and `cleanup` is `clean` when listing 3 holds only B's access and steps
+  4–7 are proven. Verified by:
   `TestBR478_v2_b_revocation_and_cleanup_proof`.
 - **AC-08** (BR-467 v4, BR-463 v2) — Given virtual time and worst-case B
   scripts, including a 429 before B cleanup, a redirect on a B route and a
@@ -1186,3 +1190,7 @@ None. Q1 (A's e-mail as a protected secret) was resolved by
   timeout and redirect cases, invitation `pages: 2` and 503, and asserts
   `qualified` on the passing path and `actorMatch: not-run` on the user
   listing failures.
+- 87-spec-review-30-opus F1 (minor) — retained — AC-07 adds a fault after
+  `b-directory` and before any `b-share` intent: no step 2 from the
+  operator or the finalizer, and `clean` when the listing and steps 4–7
+  prove it. Applied by the orchestrator.
