@@ -25,7 +25,8 @@ AC and decision not named here keeps its v2 text.
   there is one, and with the access listing's A entry after the share, as
   in v1 (BR-476 v3, BR-477 v3).
 - **Invitations.** An invitation of any `status` is tolerated unless its
-  `file_id` is B's marker or a live child of the marker; an entry without
+  `file_id` is B's marker, a live child of the marker, B's drive root or
+  `Private`; an entry without
   an integer `file_id` fails closed. Cleanup step 6 fails on an invitation
   on the run's folder or without an integer `file_id`. Only `status` and
   `file_id` are read (BR-476 v3, BR-478 v3, D-58-21).
@@ -415,11 +416,14 @@ rate-ceiling discovery, and broad trash or drive clean-up.
   folders, live or trashed, keeping the marker; in every case the owner
   then checks B's kDrive user management: any user other than B and A
   (External) and any team is removed; A, listed or not, is never re-added
-  or re-invited for the run; when `invitation-check-failed` is recorded
-  with `invitationListing` `entry-field` (an invitation without an integer
-  `file_id`), the owner also cancels every pending invitation in B's user
-  management that is not tied to a file, and, for `invitationListing`
-  `subtree`, every invitation on B's drive root or on `Private`. Signed in as A, the owner checks that A's
+  or re-invited for the run; when the run records `invitationListing`
+  `entry-field` (an invitation without an integer `file_id`), whatever
+  `preconditions` value it records, the owner also cancels every pending
+  invitation in B's user management that is not tied to a file, and, for
+  `invitationListing` `subtree`, every invitation on B's drive root or on
+  `Private`; if the run after this recovery reports the same
+  `invitationListing` value, no further owner attempt is made and a
+  D-58-10 follow-up is opened. Signed in as A, the owner checks that A's
   shared-with-me view holds no item from B's drive and, if one remains,
   removes it with "Cancel the sharing" while signed in as B. Recovery is
   complete when the next run passes BR-476 v3's preconditions; the ticket
@@ -831,7 +835,10 @@ in normal PR CI; no test calls the real provider.
   entries, an entry without `role`, a non-JSON body, answering 403 and
   503, timing out, with A's `external` `id` different from A's bound
   actor, and with A's bound actor lacking integer form (a non-decimal
-  string); B invitation listings with a `pending` and with a `cancelled`
+  string, a leading-zero string `"042"` and a decimal string above the
+  safe-integer limit `"9007199254740993"`, each giving `userListing:
+  qualified`, `actorMatch: not-run`, B `not qualified` and zero B
+  writes); B invitation listings with a `pending` and with a `cancelled`
   entry on B's marker, an entry without `file_id`, an entry whose
   `file_id` is a string, an entry on B's drive root, an entry on B's
   `Private` folder, an entry without `status`, `pages: 2`, a non-JSON
@@ -1026,8 +1033,11 @@ in normal PR CI; no test calls the real provider.
   `user-check-failed`, `invitation-check-failed` or `share-check-failed`,
   and `share` `granted`, `contradiction` or `uncertain` without
   `revocation` `proven`), the removal of every access and invitation on
-  B's marker and its disposable folders, the unconditional check of B's
-  user management that removes any user other than B and A and any team,
+  B's marker and its disposable folders, the cancellation of every pending
+  invitation not tied to a file (for `invitationListing` `entry-field`)
+  and of every invitation on B's drive root or on `Private` (for
+  `subtree`), each keyed on that value alone and matched by Owner setup
+  step 5, the unconditional check of B's user management that removes any user other than B and A and any team,
   runtime success follows BR-471 v6, and no success claims full
   acceptance. Verified by: `TestBR471_v6_records_and_result_status`.
 - **AC-12** (all) — Given main after merge and the v3 owner setup done,
@@ -1037,13 +1047,15 @@ in normal PR CI; no test calls the real provider.
   `qualified` (hence `cleanup` `clean`), `tokenLostAccount` `none` and
   every A result equal to its value in the accepted F-057 v3 run on main
   `57b3736`. One of the two runs is meant to measure the share to A while
-  A is not listed among B's drive users: at M8, A is not listed, so the
+  A is absent from B's drive user listing: at M8, A is absent, so the
   first run is expected to give `aListed: not-listed`, and the second,
   sent after the first run's revocation, may give either value (M8's
   delay is unknown). No run can force or prove that order, so the pass
   condition does not depend on it: the ticket records each run's
   `aListed`, and if neither run gives `not-listed`, it records that this
-  case stays unmeasured, which does not fail AC-12. The ticket records
+  case stays unmeasured, which does not fail AC-12. Only a `listed` run
+  shows that D5 returns externals; if neither run gives `listed`, the
+  ticket records that coverage as unmeasured. The ticket records
   both measured results and "secret deleted" with the date of Owner setup
   step 6. Otherwise F-058 stays unaccepted, BR-475 to BR-478 and the
   versioned BRs stay `pending acceptance`, the ticket records the
@@ -1204,7 +1216,7 @@ keeps A a user of B's drive (M8, D-58-20).
   D6 are read once with `page=1&per_page=100` and qualify only when fewer
   than 100 entries come back and, when `items_per_page` is present, fewer
   than it, which proves completeness when the page size is honoured or
-  reported; B's drive holds two users by setup. Rejected:
+  reported; B's drive holds one or two users by setup. Rejected:
   multi-page reads (more calls for an expected two-entry list).
 
 - **D-58-20 — v3: A's user ID from A's bound actor** (owner go,
@@ -1226,9 +1238,9 @@ keeps A a user of B's drive (M8, D-58-20).
 - **D-58-21 — v3: invitations tolerated outside the marker subtree** (owner
   go, 2026-12-04, from M8): earlier invitations may still be pending on
   B's side, so check 3 tolerates every invitation, whatever its `status`,
-  whose `file_id` is neither B's marker nor a live direct child of it,
-  both known from check 1 with no extra call; any status on the marker
-  fails, because an accepted invitation there would expose every
+  whose `file_id` is neither B's marker, nor a live direct child of it,
+  nor B's drive root or `Private`, all known from discovery with no extra
+  call; any status on the marker, root or `Private` fails, because an accepted invitation there would expose every
   disposable folder. An entry without an integer `file_id` fails closed.
   Cleanup step 6 checks only the run's folder. Only `status` and
   `file_id` are read. Residual risk, accepted: an invitation on a folder
@@ -1240,12 +1252,20 @@ keeps A a user of B's drive (M8, D-58-20).
   subtree and would cover the run's folder, so check 3 fails it closed as
   `subtree` using the two IDs already known from discovery; and were one
   accepted during the run, A's folder read (a 200 is `not-proven`) and the
-  access listing still fail closed. Rejected: v2's no-pending rule (would
+  access listing still fail closed. Residual, accepted: if B's invitation listing keeps `cancelled`,
+  `accepted` or `expired` entries (unmeasured), recovery, which only
+  cancels, may not clear check 3; the run after recovery then reports the
+  same `invitationListing` value, no further owner attempt is made and a
+  D-58-10 follow-up is opened. Rejected: v2's no-pending rule (would
   fail every run on an old pending invitation); reading each invited file
   (extra unbudgeted calls); tolerating an entry without `file_id`
   (unmeasured form).
 - **D-58-22 — v3: AC-12 order and `aListed`** (orchestrator, 2026-12-04):
-  the run cannot make A absent from B's users (no drive-user write, and
+  `not-listed` proves only that A is absent from B's drive user listing
+  (D5 sends no `types` or `status` filter), not that A is no longer an
+  External user; only a `listed` run shows that D5 returns externals, and
+  if neither run gives `listed` that coverage stays unmeasured. The run
+  cannot make A absent from B's users (no drive-user write, and
   M8's delay is unknown), so AC-12 asks two `qualified` runs and the
   summary records `aListed` per run, a class with no identifier. Schema
   version 5 changes in place (`aListed`, `invitationFileId`,
@@ -1516,3 +1536,17 @@ v3 decisions on 2026-12-04 (D-58-20 to D-58-22).
   `subtree` (IDs known from discovery, no extra call, no call count or
   bound changed), with one AC-05 case; BR-471 v6 recovery cancels such an
   invitation.
+- 87-spec-decision-12-fable F1 (minor) — retained — AC-05 and a BR-476
+  example add `"042"` and `"9007199254740993"` as non-integer-form actors
+  (zero B writes).
+- 87-spec-decision-12-fable F2 (minor) — retained — AC-11 now names both
+  extra recovery steps and owner step 5's matching sentence.
+- 87-spec-decision-12-fable F3 (minor) — retained — both steps are keyed on
+  `invitationListing` alone; a repeat after recovery ends owner attempts
+  with a D-58-10 follow-up; residual recorded in D-58-21.
+- 87-spec-decision-12-fable F4 (minor) — retained — AC-12 and D-58-22 say
+  "absent from B's drive user listing"; only a `listed` run shows D5
+  returns externals, else unmeasured; no pass condition changed.
+- 87-spec-decision-12-fable F5 (minor) — retained — the Invitations
+  summary and D-58-21 name B's root and `Private`; D-58-19 says "one or
+  two users".
