@@ -1319,7 +1319,7 @@ F-058 v1's pending versions were superseded by v2 before acceptance.
 | [BR-461](BR-461.md) | v4              | Setup states and per-account token loss  |
 | [BR-463](BR-463.md) | v2              | 53/33/5-minute workflow bounds           |
 | [BR-464](BR-464.md) | v4              | Closed B mutation table                  |
-| [BR-465](BR-465.md) | v3              | A inventory with B external drive        |
+| [BR-465](BR-465.md) | v4              | A inventory with B external drive        |
 | [BR-467](BR-467.md) | v4              | B allocations and shared cleanup reserve |
 | [BR-471](BR-471.md) | v5              | Owner setup, recovery and status         |
 | [BR-472](BR-472.md) | v4              | Evidence schema v5                       |
