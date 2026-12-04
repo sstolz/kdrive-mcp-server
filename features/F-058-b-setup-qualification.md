@@ -327,10 +327,7 @@ token, the e-mail (an account identifier under BR-462) and B's journal.
   e-mail, another right or another status is `contradiction` and B
   `failed`. A 2xx item `result` `error_already_exist` is `already-exists`;
   any other non-success item `result` or a 4xx (a 401 included, as a
-  candidate route) is `refused`; both make B `not qualified`. After
-  `refused`, a qualified listing that holds an A entry turns `invitation`
-  into `contradiction` and B `failed`, and BR-478's cleanup removes that
-  entry from its listing 1. A timeout,
+  candidate route) is `refused`; both make B `not qualified`. After `refused` or `already-exists`, a qualified listing that holds an A entry turns `invitation` into `contradiction` and B `failed`; BR-478's cleanup handles that entry from its own listing 1 (steps 2–3), and any A entry left in listing 4 makes cleanup `unresolved`. A timeout,
   transport error, 5xx or 2xx body without exactly one `data[]` item is
   `uncertain`, settled by the same single listing
   read: an A entry with A's e-mail and status `pending` gives `pending`, no
@@ -451,8 +448,8 @@ in normal PR CI; no test calls the real provider.
 - **AC-06** (BR-477, BR-464 v4) — Given invitation outcomes `accepted` with
   matching and mismatching user ID, `pending`, `rejected`, `cancelled`,
   `error_already_exist`, another non-success result, 401, 403, 422, 503,
-  429, a 2xx with two `data[]` items, a 422 followed by a listing holding an
-  A entry, and a timeout followed by a listing
+  429, a 2xx with two `data[]` items, a 422 and an `error_already_exist`
+  each followed by a listing holding an A entry, and a timeout followed by a listing
   with a pending entry, no A entry and an accepted entry; listings in the
   array and the three-array shapes, with a `has_more: true`, a `total` key,
   an unknown `data` key, an entry without `email`, disagreeing kinds, no or
@@ -462,8 +459,9 @@ in normal PR CI; no test calls the real provider.
   true, false and absent, and an A item read answering 401, 403 and 404,
   When the B phase runs, Then each case maps to the
   BR-477 enum and B result, the item-read 401, 403 and 404 give `absent`
-  with B `not qualified` and no A `tokenLost`, the 422 with an A entry gives
-  `contradiction`, B `failed` and a cleanup that deletes that entry, every
+  with B `not qualified` and no A `tokenLost`, the 422 and the `error_already_exist`
+  with an A entry each give `contradiction`, B `failed` and a cleanup that
+  handles that entry from its own listing 1, every
   unqualified listing after a success send gives `uncertain` and B `not qualified`, the 429
   sends no listing read, the invitation body is exactly the fixed body, and
   no route outside the extended table is dispatched. Verified by:
@@ -664,3 +662,9 @@ None. Q1 (A's e-mail as a protected secret) was resolved by
   finalizer share the 16-attempt B cleanup reserve; exhaustion before
   `clean` gives `unresolved` (BR-467 v3, BR-478); AC-07 and AC-08 extended;
   no total changes.
+- 87-spec-review-25-opus F1 (minor) — retained — BR-477 now says BR-478's
+  cleanup handles the A entry from its own listing 1 (steps 2–3) and any A
+  entry left in listing 4 makes cleanup `unresolved`.
+- 87-spec-review-25-opus F2 (minor) — retained — the `refused` rule also
+  applies after `already-exists`; AC-06 adds an `error_already_exist` row
+  with an A entry. Applied by the orchestrator.
