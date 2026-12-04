@@ -2,7 +2,7 @@
 id: F-058
 title: Account-B setup and B-to-A share qualification in protected CI
 ticket: "#87"
-status: draft
+status: frozen
 version: 1
 ---
 
@@ -350,8 +350,7 @@ token, the e-mail (an account identifier under BR-462) and B's journal.
   drive, or a check that does not prove their absence); `failed` for a B
   `tokenLost`. The marker check runs before the
   share check. `bQualification.preconditions` is `not-run` when `bSetup` is
-  not `present`, an A-side cause or B's boundary refusal prevents the
-  checks, or a 429 or a `tokenLost` of either account occurs before both
+  not `present`, an A-side cause, B's boundary refusal or a BR-475 distinctness failure prevents the checks, or a 429 or a `tokenLost` of either account occurs before both
   checks complete; otherwise it is `marker-check-failed` when the marker
   children check does not prove zero live children (a child, or any other
   answer or shape), `share-check-failed` when the marker check passed and
@@ -546,8 +545,7 @@ in normal PR CI; no test calls the real provider.
   markers, equal and different drive IDs and actors, When B discovery and
   binding run, Then refusals make zero B writes with `boundary: refused` and
   B `not qualified`, an equal drive ID refuses before the folder create
-  with zero B writes, `boundary: qualified`, `distinctAccounts: no` and B
-  `failed`, and
+  with zero B writes, `boundary: qualified`, `distinctAccounts: no`, `preconditions: not-run` and B `failed`, and
   an equal actor disposes only the proven folder with `distinctAccounts:
   no` and B `failed`. Verified by:
   `TestBR475_b_boundary_identity_and_distinctness`.
@@ -927,3 +925,7 @@ None. Q1 (A's e-mail as a protected secret) was resolved by
 - 87-spec-review-28-opus F1 (minor) — retained — the BR-471 v4 trigger on
   `invitation` and `revocation` is wrapped in parentheses so it reads as one
   trigger. Applied by the orchestrator.
+- 87-spec-decision-10-fable F1 (minor) — retained — a BR-475 distinctness
+  failure is a `preconditions: not-run` cause (BR-476) and AC-04 pins it, so
+  it fires no needless recovery trigger. Applied by the orchestrator at
+  freeze.
