@@ -501,11 +501,15 @@ it("TestBR461_v3_three_secret_admission_and_b_setup", async () => {
       expect(summary.success).toBe(state === "absent");
     }
   }
-  for (const afterWrite of [false, true]) {
+});
+it.each(["init", "marker", "after-write"])(
+  "TestBR461_v3_three_secret_admission_and_b_setup B 401 at %s",
+  async (stage) => {
     const c = bComposition();
+    const route = stage === "init" ? "b-init" : "b-item";
+    const id = () => (stage === "marker" ? 3 : c.folder());
     c.before.push((x) =>
-      x.route === (afterWrite ? "b-item" : "b-init") &&
-      (!afterWrite || x.params.id === c.folder())
+      x.route === route && (stage === "init" || x.params.id === id())
         ? { status: 401 }
         : undefined,
     );
@@ -514,16 +518,25 @@ it("TestBR461_v3_three_secret_admission_and_b_setup", async () => {
     expect(summary.results.B).toBe("failed");
     expect(summary.results.identity).toBe("qualified");
     expect(summary.bQualification.cleanup).toBe(
-      afterWrite ? "unresolved" : "not-run",
+      stage === "after-write" ? "unresolved" : "not-run",
     );
     const lost = c.calls.findIndex(
-      (x) =>
-        x.route === (afterWrite ? "b-item" : "b-init") &&
-        (!afterWrite || x.params.id === c.folder()),
+      (x) => x.route === route && (stage === "init" || x.params.id === id()),
     );
+    expect(lost).toBeGreaterThanOrEqual(0);
     expect(c.calls.slice(lost + 1)).toEqual([]);
-  }
-});
+    if (stage === "marker") {
+      expect(summary.bQualification).toMatchObject({
+        boundary: "refused",
+        preconditions: "not-run",
+      });
+      expect(c.writes).toEqual([]);
+      expect(c.journal.entries.filter((x) => x.route.startsWith("b-"))).toEqual(
+        [],
+      );
+    }
+  },
+);
 it("TestBR461_v3_three_secret_admission_and_b_setup account isolation", async () => {
   for (const bLost of [false, true]) {
     const c = bComposition();

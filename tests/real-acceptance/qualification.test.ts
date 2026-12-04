@@ -1226,32 +1226,83 @@ it("TestBR475_b_boundary_identity_and_distinctness", async () => {
     distinctAccounts: "yes",
   });
 });
-it.each(["drive", "actor", "marker", "extra-drive"])(
-  "TestBR475_b_boundary_identity_and_distinctness %s",
-  async (fault) => {
-    const d = bComposition();
-    if (fault === "drive") {
-      d.init.data = { drives: [{ id: 101, role: "admin" }] };
-      for (const item of d.items.values()) item.drive_id = 101;
-    }
-    if (fault === "actor")
-      for (const item of d.items.values()) item.created_by = 9;
-    if (fault === "marker") d.items.delete(3);
-    if (fault === "extra-drive")
-      d.init.data = {
-        drives: [
-          { id: 202, role: "admin" },
-          { id: 303, role: "external" },
-        ],
-      };
-    const result = await d.summary();
-    expect(result.results.B).toBe(
-      ["drive", "actor"].includes(fault) ? "failed" : "not qualified",
-    );
-    expect(d.calls.filter((x) => x.route === "b-invitation")).toEqual([]);
-    if (fault !== "actor") expect(d.writes).toEqual([]);
-  },
-);
+function bBoundaryFault(d: ReturnType<typeof bComposition>, fault: string) {
+  if (fault === "drive") {
+    d.init.data = { drives: [{ id: 101, role: "admin" }] };
+    for (const item of d.items.values()) item.drive_id = 101;
+  }
+  if (fault === "actor")
+    for (const item of d.items.values()) item.created_by = 9;
+  if (fault === "marker") d.items.delete(3);
+  if (fault === "two-markers") d.items.set(4, { ...d.items.get(3), id: 4 });
+  if (fault === "zero-drive") d.init.data = { drives: [] };
+  if (fault === "extra-drive")
+    d.init.data = {
+      drives: [
+        { id: 202, role: "admin" },
+        { id: 303, role: "external" },
+      ],
+    };
+}
+it.each([
+  "drive",
+  "actor",
+  "marker",
+  "two-markers",
+  "zero-drive",
+  "extra-drive",
+])("TestBR475_b_boundary_identity_and_distinctness %s", async (fault) => {
+  const d = bComposition();
+  bBoundaryFault(d, fault);
+  const result = await d.summary();
+  expect(result.results.B).toBe(
+    ["drive", "actor"].includes(fault) ? "failed" : "not qualified",
+  );
+  expect(d.calls.filter((x) => x.route === "b-invitation")).toEqual([]);
+  if (fault !== "actor") expect(d.writes).toEqual([]);
+  if (fault === "drive")
+    expect(result.bQualification).toMatchObject({
+      boundary: "qualified",
+      distinctAccounts: "no",
+      preconditions: "not-run",
+      cleanup: "not-run",
+    });
+  if (fault === "actor") {
+    expect(result.bQualification).toMatchObject({
+      boundary: "qualified",
+      distinctAccounts: "no",
+      cleanup: "clean",
+    });
+    expect(d.writes.map((x) => x.route)).toEqual([
+      "b-directory",
+      "b-trash",
+      "b-trash-purge",
+    ]);
+    expect(d.items.has(d.folder())).toBe(false);
+  }
+  if (!["drive", "actor"].includes(fault))
+    expect(result.bQualification).toMatchObject({
+      boundary: "refused",
+      preconditions: "not-run",
+      cleanup: "not-run",
+    });
+});
+
+it("TestBR475_b_boundary_identity_and_distinctness init identity refusal", async () => {
+  const c = bComposition();
+  c.init.data = { drives: [{ id: 202, role: "admin" }], user: { id: 99 } };
+  const summary = await c.summary();
+  expect(summary.results.B).toBe("not qualified");
+  expect(summary.bQualification).toMatchObject({
+    boundary: "refused",
+    identityBinding: "contradiction",
+    distinctAccounts: "not-run",
+    preconditions: "not-run",
+    cleanup: "not-run",
+  });
+  expect(c.writes).toEqual([]);
+  expect(c.journal.entries.filter((x) => x.route.startsWith("b-"))).toEqual([]);
+});
 
 it("TestBR476_b_sequencing_and_preconditions", async () => {
   const c = bComposition();
@@ -1295,6 +1346,12 @@ it("TestBR476_b_sequencing_and_preconditions", async () => {
     });
     const summary = await d.summary();
     expect(d.writes).toEqual([]);
+    expect(summary.results.B).toBe(
+      fault === "identity" ? "not run" : "not qualified",
+    );
+    expect(summary.bQualification.boundary).toBe(
+      fault === "identity" ? "not-run" : "refused",
+    );
     expect(summary.bQualification.preconditions).toBe(
       fault === "identity"
         ? "not-run"
@@ -1303,6 +1360,87 @@ it("TestBR476_b_sequencing_and_preconditions", async () => {
           : "marker-check-failed",
     );
   }
+});
+
+import { BProbe } from "../../scripts/real-acceptance/b-probe.ts";
+it.each(["unresolved", "cleanup"] as const)(
+  "TestBR476_b_sequencing_and_preconditions A %s alone",
+  async (fault) => {
+    const c = bComposition();
+    const a = await c.a.run();
+    expect(a.failure).toBe("none");
+    expect(a.identityBinding).toBe("first-create-bound");
+    if (fault === "unresolved") a.identityBinding = "unresolved";
+    else a.cleanup = "unresolved";
+    const b = new BProbe(c.setup, c.provider, c.operator, c.journal);
+    await b.init();
+    await b.run({ drive: 101, actor: "9", result: a });
+    expect(b.result(a)).toBe(fault === "unresolved" ? "not run" : "qualified");
+    expect(b.state.qualification.preconditions).toBe(
+      fault === "unresolved" ? "not-run" : "met",
+    );
+    expect(b.state.qualification.boundary).toBe(
+      fault === "unresolved" ? "not-run" : "qualified",
+    );
+    if (fault === "unresolved") {
+      expect(c.writes).toEqual([]);
+      expect(c.calls.map((x) => x.route)).toEqual(["b-init"]);
+      expect(c.journal.entries.filter((x) => x.route.startsWith("b-"))).toEqual(
+        [],
+      );
+    } else {
+      expect(c.writes.map((x) => x.route)).toEqual([
+        "b-directory",
+        "b-invitation",
+        "b-access-delete",
+        "b-trash",
+        "b-trash-purge",
+      ]);
+      expect(b.state.qualification.cleanup).toBe("clean");
+      expect(
+        c.journal.entries
+          .filter((x) => x.route.startsWith("b-") && x.state === "dispatched")
+          .map((x) => x.operation),
+      ).toEqual([
+        "b-directory",
+        "b-invitation",
+        "revoke",
+        "b-trash",
+        "b-trash-purge",
+      ]);
+    }
+  },
+);
+it("TestBR476_b_sequencing_and_preconditions A phase 429", async () => {
+  const c = bComposition();
+  c.a.before.push((x) =>
+    x.route === "versions" ? { status: 429 } : undefined,
+  );
+  const summary = await c.summary();
+  expect(c.operator.rateLimited).toBe(true);
+  expect(summary.results.B).toBe("not run");
+  expect(summary.bQualification).toMatchObject({
+    boundary: "not-run",
+    preconditions: "not-run",
+    cleanup: "not-run",
+  });
+  expect(c.calls.map((x) => x.route)).toEqual(["b-init"]);
+  expect(c.writes).toEqual([]);
+});
+it("TestBR476_b_sequencing_and_preconditions A shared listing 503", async () => {
+  const c = bComposition();
+  c.before.push((x) =>
+    x.route === "shared-with-me" ? { status: 503 } : undefined,
+  );
+  const summary = await c.summary();
+  expect(summary.results.B).toBe("not qualified");
+  expect(summary.bQualification).toMatchObject({
+    boundary: "refused",
+    preconditions: "share-check-failed",
+    cleanup: "not-run",
+  });
+  expect(c.writes).toEqual([]);
+  expect(c.journal.entries.filter((x) => x.route.startsWith("b-"))).toEqual([]);
 });
 it("TestBR464_v4_closed_mutation_tables", async () => {
   const c = bComposition();

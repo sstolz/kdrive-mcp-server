@@ -652,7 +652,6 @@ export class BProbe {
       !this.operator.rateLimited &&
       bound(a.identityBinding) &&
       a.failure === "none" &&
-      a.cleanup !== "unresolved" &&
       this.q.boundary !== "refused"
     );
   }
@@ -932,7 +931,7 @@ export class BProbe {
       (this.state.dispatched && this.operator.tokenLost) ||
       this.q.cleanup === "unresolved" ||
       this.q.distinctAccounts === "no" ||
-      this.q.identityBinding === "contradiction" ||
+      (this.state.dispatched && this.q.identityBinding === "contradiction") ||
       this.q.invitation === "contradiction" ||
       this.q.actorMatch === "no" ||
       this.q.aVisibility === "contradiction" ||
@@ -951,7 +950,6 @@ export class BProbe {
       this.operator.tokenLost ||
       !bound(a.identityBinding) ||
       a.failure !== "none" ||
-      a.cleanup === "unresolved" ||
       (this.operator.rateLimited && !this.state.dispatched)
     )
       return "not run";
