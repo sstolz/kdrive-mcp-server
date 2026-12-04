@@ -215,8 +215,8 @@ export function validateSummary(input: unknown): Summary {
     "pacingWait",
     "localState",
   ]);
-  one(summary.version, [4]);
-  one(summary.bSetup, ["absent", "partial", "invalid", "present"]);
+  one(summary.version, [5]);
+  one(summary.bSetup, ["absent", "present"]);
   one(summary.tokenLostAccount, ["none", "A", "B", "both"]);
   const b = object(summary.bQualification);
   keys(b, Object.keys(B_ENUMS));

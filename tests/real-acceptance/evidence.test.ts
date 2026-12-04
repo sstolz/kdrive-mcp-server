@@ -74,6 +74,10 @@ import {
 import { v2Composition, jsonReply } from "./v2-double.ts";
 
 const presenceFields = [
+  "userRole",
+  "userStatus",
+  "invitationStatus",
+  "invitationFileId",
   "accessId",
   "accessKind",
   "accessRight",
@@ -111,7 +115,7 @@ const presenceFields = [
 ] as const;
 export function v3Summary() {
   return {
-    version: 4,
+    version: 5,
     bSetup: "absent",
     tokenLostAccount: "none",
     bQualification: emptyB(),
@@ -477,7 +481,7 @@ it.each([
 it("TestBR472_v2_field_presence_schema_and_canaries v2 refusal and closed enums", async () => {
   const c = v2Composition();
   const summary = await c.summary();
-  expect(summary.version).toBe(4);
+  expect(summary.version).toBe(5);
   expect(summary.fieldPresence).toMatchObject({
     shareUrl: true,
     shareFileId: true,
@@ -525,7 +529,7 @@ it.each(
   async ({ alias, status }) => {
     const c = alias.startsWith("b-")
       ? bComposition({
-          ...(alias === "b-invitation-delete"
+          ...(alias === "b-access-delete"
             ? { invitation: "pending" as const }
             : {}),
         })
@@ -588,7 +592,6 @@ it.each([
   "b-trash",
   "b-trash-purge",
   "b-access-delete",
-  "b-invitation-delete",
 ] as const)(
   "TestBR474_mutation_failure_status_class empty DELETE %s",
   (alias) => {
@@ -717,11 +720,11 @@ it.each([
 
 import { bComposition } from "./b-double.ts";
 import { B_ENUMS } from "../../scripts/real-acceptance/b-protocol.ts";
-it("TestBR472_v3_b_schema_and_canaries", async () => {
+it("TestBR472_v5_b_schema_and_canaries", async () => {
   const c = bComposition();
   const summary = await c.summary();
   expect(validateSummary(summary)).toEqual(summary);
-  expect(summary.version).toBe(4);
+  expect(summary.version).toBe(5);
   expect(() => validateSummary({ ...summary, version: 3 })).toThrow();
   for (const [key, values] of Object.entries(B_ENUMS)) {
     for (const value of values)
@@ -745,7 +748,7 @@ it("TestBR472_v3_b_schema_and_canaries", async () => {
     "boundary",
     "distinctAccounts",
     "preconditions",
-    "invitation",
+    "share",
     "actorMatch",
     "aVisibility",
     "revocation",
@@ -767,23 +770,16 @@ it("TestBR472_v3_b_schema_and_canaries", async () => {
   ])
     expect(JSON.stringify(summary)).not.toContain(canary);
 });
-it("TestBR474_v2_b_mutation_failure_status_class", async () => {
+it("TestBR474_v3_b_mutation_failure_status_class", async () => {
   const c = bComposition({ invitation: "pending" });
-  c.before.push((x) =>
-    x.route === "b-invitation" ? { status: 422 } : undefined,
-  );
+  c.before.push((x) => (x.route === "b-share" ? { status: 422 } : undefined));
   const summary = await c.summary();
-  expect(summary.mutationFailureStatus["b-invitation"]).toBe("422");
+  expect(summary.mutationFailureStatus["b-share"]).toBe("422");
   const clean = await bComposition().summary();
-  for (const key of [
-    "b-trash",
-    "b-trash-purge",
-    "b-access-delete",
-    "b-invitation-delete",
-  ])
+  for (const key of ["b-trash", "b-trash-purge", "b-access-delete"])
     expect(clean.mutationFailureStatus).not.toHaveProperty(key);
 });
-it("TestBR472_v3_b_schema_and_canaries qualification conjunction at every boundary", async () => {
+it("TestBR472_v5_b_schema_and_canaries qualification conjunction at every boundary", async () => {
   const summary = await bComposition().summary();
   const publisher = githubDouble(summary);
   for (const change of [
@@ -816,10 +812,11 @@ it("TestBR472_v3_b_schema_and_canaries qualification conjunction at every bounda
     "b-item",
     "b-children",
     "b-access",
+    "b-users",
+    "b-invitations",
     "b-directory",
-    "b-invitation",
+    "b-share",
     "b-access-delete",
-    "b-invitation-delete",
     "b-trash",
     "b-trash-read",
     "b-trash-purge",
@@ -835,7 +832,7 @@ it("TestBR472_v3_b_schema_and_canaries qualification conjunction at every bounda
     }),
   ).toThrow();
 });
-it("TestBR472_v3_b_schema_and_canaries provider identifiers remain private", async () => {
+it("TestBR472_v5_b_schema_and_canaries provider identifiers remain private", async () => {
   for (const field of ["actor", "drive", "folder", "invitation", "email"]) {
     const c = bComposition();
     const canary = 997000001;
@@ -845,11 +842,11 @@ it("TestBR472_v3_b_schema_and_canaries provider identifiers remain private", asy
       c.init.data = { drives: [{ id: canary, role: "admin" }] };
       for (const item of c.items.values()) item.drive_id = canary;
     }
-    if (field === "email") c.setup.aEmail = c.email.toUpperCase();
+
     c.faults.push((x, reply) => {
       if (field === "folder" && x.route === "b-directory")
         return { status: 200, result: "success", data: { id: canary } };
-      if (field === "invitation" && x.route === "b-invitation") {
+      if (field === "invitation" && x.route === "b-share") {
         const data = structuredClone(reply.data) as Record<string, unknown>[];
         data[0]!.id = canary;
         return { status: 201, result: "success", data };
@@ -880,3 +877,97 @@ it("TestBR472_v3_b_schema_and_canaries provider identifiers remain private", asy
       expect(publicText).not.toContain(value);
   }
 });
+it("TestBR472_v5_b_schema_and_canaries rejects prior contracts", async () => {
+  const summary = await bComposition().summary();
+  for (const version of [3, 4])
+    expect(() => validateSummary({ ...summary, version })).toThrow();
+  for (const bSetup of ["partial", "invalid"])
+    expect(() => validateSummary({ ...summary, bSetup })).toThrow();
+  for (const [key, value] of [
+    ["invitation", "accepted"],
+    ["invitationResult", "success"],
+    ["userListing", "membership"],
+    ["invitationListing", "pending"],
+  ]) {
+    expect(() =>
+      validateSummary({
+        ...summary,
+        bQualification: { ...summary.bQualification, [key!]: value },
+      }),
+    ).toThrow();
+  }
+  for (const alias of ["b-invitation", "b-invitation-delete"])
+    expect(() =>
+      validateSummary({
+        ...summary,
+        mutationFailureStatus: { [alias]: "422" },
+      }),
+    ).toThrow();
+});
+it("TestBR472_v5_b_schema_and_canaries drive listing private fields", async () => {
+  const c = bComposition();
+  const email = "  " + c.email.toUpperCase() + "  ";
+  const privateFields = {
+    email,
+    name: "<NAME>",
+    display_name: "<DISPLAY_NAME>",
+    first_name: "<FIRST_NAME>",
+    last_name: "<LAST_NAME>",
+    url: "<URL>",
+    key: "<KEY>",
+  };
+  c.faults.push((x, reply) => {
+    if (x.route === "b-users")
+      return {
+        status: 200,
+        data: [{ id: 19, role: "admin", status: "active", ...privateFields }],
+      };
+    if (x.route === "b-invitations")
+      return {
+        status: 200,
+        data: [
+          {
+            id: 997000003,
+            status: "pending",
+            file_id: 997000004,
+            ...privateFields,
+          },
+        ],
+      };
+    return reply;
+  });
+  const checkpoints: unknown[] = [];
+  c.deps.checkpoint = (summary) => {
+    checkpoints.push(structuredClone(validateSummary(summary)));
+  };
+  const summary = await c.summary();
+  expect(summary.results.B).toBe("qualified");
+  expect(summary.fieldPresence).toMatchObject({
+    userRole: true,
+    userStatus: true,
+    invitationStatus: true,
+    invitationFileId: true,
+  });
+  const publisher = githubDouble(summary);
+  await publish(summary, publisher);
+  const text =
+    JSON.stringify(checkpoints) +
+    JSON.stringify(summary) +
+    render(summary) +
+    JSON.stringify(publisher.comments);
+  for (const canary of [
+    ...Object.values(privateFields),
+    email.trim().toLowerCase(),
+    "997000003",
+    "997000004",
+  ])
+    expect(text).not.toContain(canary);
+});
+it.each([true, false, "success", undefined])(
+  "TestBR474_v3_b_mutation_failure_status_class boolean result %s",
+  (result) => {
+    const failures = {};
+    recordFailure(failures, "b-share", { status: 201, data: [{ result }] });
+    expect(failures).toEqual(result === true ? {} : { "b-share": "other" });
+  },
+);

@@ -61,8 +61,7 @@
           "env": {
             "GITHUB_TOKEN": "${{ github.token }}",
             "ACCEPTANCE_A_TOKEN": "${{ secrets.ACCEPTANCE_A_TOKEN }}",
-            "ACCEPTANCE_B_TOKEN": "${{ secrets.ACCEPTANCE_B_TOKEN }}",
-            "ACCEPTANCE_A_EMAIL": "${{ secrets.ACCEPTANCE_A_EMAIL }}"
+            "ACCEPTANCE_B_TOKEN": "${{ secrets.ACCEPTANCE_B_TOKEN }}"
           }
         },
         {

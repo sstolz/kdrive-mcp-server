@@ -352,7 +352,7 @@ it.each(outcomes)(
       failure: outcome.failure,
       localState: outcome.localState,
     });
-    expect(summary.version).toBe(4);
+    expect(summary.version).toBe(5);
     expect(summary).toHaveProperty("shareAbsence");
     expect(summary).toHaveProperty("shareCleanupAbsence");
     expect(summary).toHaveProperty("mutationFailureStatus");
@@ -491,7 +491,6 @@ it.each([
         ? {}
         : {
             ACCEPTANCE_B_TOKEN: "private-B-canary",
-            ACCEPTANCE_A_EMAIL: ["synthetic-a", "invalid"].join("@"),
           }),
     };
     writeFileSync(environment.GITHUB_STEP_SUMMARY, "");
@@ -521,11 +520,7 @@ it.each([
     ).toBe(0);
     const rendered = readFileSync(join(directory, "step-summary"), "utf8");
     expect(rendered).toContain(`B: ${result}`);
-    for (const canary of [
-      "private-B-canary",
-      "private-canary",
-      environment.ACCEPTANCE_A_EMAIL,
-    ].filter(Boolean))
+    for (const canary of ["private-B-canary", "private-canary"].filter(Boolean))
       expect(rendered).not.toContain(canary);
     expect(existsSync(join(directory, "real-acceptance-private"))).toBe(false);
     expect(existsSync(join(directory, "real-acceptance-state"))).toBe(false);

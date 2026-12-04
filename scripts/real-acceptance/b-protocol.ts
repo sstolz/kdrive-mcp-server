@@ -11,13 +11,10 @@ export const B_ENUMS = {
   boundary: ["not-run", "qualified", "refused"],
   identityBinding: IDENTITY_BINDINGS,
   distinctAccounts: ["not-run", "yes", "no"],
-  invitation: [
+  share: [
     "not-run",
-    "accepted",
+    "granted",
     "pending",
-    "rejected",
-    "cancelled",
-    "already-exists",
     "refused",
     "uncertain",
     "contradiction",
@@ -37,15 +34,35 @@ export const B_ENUMS = {
     "not-run",
     "met",
     "marker-check-failed",
+    "user-check-failed",
+    "invitation-check-failed",
     "share-check-failed",
   ],
-  invitationResult: [
+  shareResult: ["not-run", "success", "failure", "other", "missing"],
+  userListing: [
     "not-run",
-    "success",
-    "already-exists",
-    "asynchronous",
-    "other",
-    "missing",
+    "qualified",
+    "transport",
+    "http-4xx",
+    "http-5xx",
+    "shape",
+    "paging",
+    "entry-field",
+    "membership-count",
+    "membership-role-status",
+    "membership-admin-id",
+  ],
+  aListed: ["not-run", "listed", "not-listed"],
+  invitationListing: [
+    "not-run",
+    "qualified",
+    "transport",
+    "http-4xx",
+    "http-5xx",
+    "shape",
+    "paging",
+    "entry-field",
+    "subtree",
   ],
   accessListing: [
     "not-run",
@@ -64,31 +81,27 @@ export const B_ENUMS = {
 export type BQualification = {
   -readonly [K in keyof typeof B_ENUMS]: (typeof B_ENUMS)[K][number];
 };
-export type BSetup = "absent" | "partial" | "invalid" | "present";
-export function bSetup(token?: string, email?: string): BSetup {
-  if (!token && !email) return "absent";
-  if (!token || !email) return "partial";
-  return email.length >= 3 &&
-    email.length <= 254 &&
-    email.split("@").length === 2 &&
-    !/[\s\p{Cc}]/u.test(email)
-    ? "present"
-    : "invalid";
+export type BSetup = "absent" | "present";
+export function bSetup(token?: string): BSetup {
+  return token ? "present" : "absent";
 }
 export function emptyB(): BQualification {
   return {
     boundary: "not-run",
     identityBinding: "not-attempted",
     distinctAccounts: "not-run",
-    invitation: "not-run",
+    share: "not-run",
     actorMatch: "not-run",
     aVisibility: "not-run",
     revocation: "not-run",
     cleanup: "not-run",
     preconditions: "not-run",
-    invitationResult: "not-run",
+    shareResult: "not-run",
     accessListing: "not-run",
     listingForm: "not-run",
+    userListing: "not-run",
+    invitationListing: "not-run",
+    aListed: "not-run",
   };
 }
 export function bQualified(
@@ -100,7 +113,7 @@ export function bQualified(
     q.boundary === "qualified" &&
     q.distinctAccounts === "yes" &&
     q.preconditions === "met" &&
-    q.invitation === "accepted" &&
+    q.share === "granted" &&
     q.actorMatch === "yes" &&
     q.aVisibility === "visible-write" &&
     q.revocation === "proven" &&
@@ -111,18 +124,6 @@ export function bQualified(
 }
 export const bound = (binding?: IdentityBinding) =>
   binding === "init-match" || binding === "first-create-bound";
-function asciiEmail(value: string) {
-  let start = 0,
-    end = value.length;
-  const whitespace = (code: number) => code === 32 || (code >= 9 && code <= 13);
-  while (start < end && whitespace(value.charCodeAt(start))) start++;
-  while (end > start && whitespace(value.charCodeAt(end - 1))) end--;
-  return value
-    .slice(start, end)
-    .replaceAll(/[A-Z]/gu, (letter) => letter.toLowerCase());
-}
-export const sameEmail = (left: string, right: string) =>
-  asciiEmail(left) === asciiEmail(right);
 export interface Access {
   id: number;
   access: "user" | "invitation" | "team";
@@ -197,7 +198,9 @@ function projectEntries(data: unknown): Access[] | undefined {
   }
   return projected;
 }
-function httpDiagnosis(reply: Reply | undefined): Listing["diagnosis"] {
+function httpDiagnosis(
+  reply: Reply | undefined,
+): "transport" | "http-4xx" | "http-5xx" {
   if (reply && reply.status >= 400 && reply.status < 500) return "http-4xx";
   if (reply && reply.status >= 500 && reply.status < 600) return "http-5xx";
   return "transport";
@@ -245,13 +248,13 @@ export function accessListing(
   }
   return result;
 }
-export function invitationReply(reply?: Reply): {
-  invitation: BQualification["invitation"];
-  diagnostic: BQualification["invitationResult"];
+export function shareReply(reply?: Reply): {
+  share: BQualification["share"];
+  diagnostic: BQualification["shareResult"];
 } {
   if (!reply || !ok(reply))
     return {
-      invitation:
+      share:
         reply &&
         reply.status >= 400 &&
         reply.status < 500 &&
@@ -261,26 +264,87 @@ export function invitationReply(reply?: Reply): {
       diagnostic: "not-run",
     };
   const data = reply.raw ? reply.raw.data : reply.data;
-  const value =
-    Array.isArray(data) && data.length === 1
-      ? (data as unknown[])[0]
-      : undefined;
+  const value: unknown =
+    Array.isArray(data) && data.length === 1 ? data[0] : undefined;
   const item =
     value && typeof value === "object" && !Array.isArray(value)
       ? object(value)
       : {};
-  return invitationDiagnostic(item);
+  if (!Object.hasOwn(item, "result"))
+    return { share: "uncertain", diagnostic: "missing" };
+  if (item.result === true)
+    return { share: "uncertain", diagnostic: "success" };
+  if (item.result === false) return { share: "refused", diagnostic: "failure" };
+  return { share: "uncertain", diagnostic: "other" };
 }
-function invitationDiagnostic(
-  item: Record<string, unknown>,
-): ReturnType<typeof invitationReply> {
-  if (typeof item.result !== "string")
-    return { invitation: "uncertain", diagnostic: "missing" };
-  if (item.result === "success")
-    return { invitation: "uncertain", diagnostic: "success" };
-  if (item.result === "error" && item.message === "error_already_exist")
-    return { invitation: "already-exists", diagnostic: "already-exists" };
-  if (item.result === "asynchronous")
-    return { invitation: "uncertain", diagnostic: "asynchronous" };
-  return { invitation: "refused", diagnostic: "other" };
+export function integerActor(value: unknown): number | undefined {
+  if (typeof value === "string" && !/^[1-9]\d*$/u.test(value)) return;
+  if (typeof value !== "string" && typeof value !== "number") return;
+  const id = Number(value);
+  return Number.isSafeInteger(id) && id > 0 ? id : undefined;
+}
+type DriveDiagnosis =
+  BQualification["userListing"] | BQualification["invitationListing"];
+function drivePaging(raw: Record<string, unknown>, count: number) {
+  const invalid = (key: string, predicate: (value: unknown) => boolean) =>
+    Object.hasOwn(raw, key) && !predicate(raw[key]);
+  return (
+    count >= 100 ||
+    Object.hasOwn(raw, "cursor") ||
+    Object.hasOwn(raw, "next") ||
+    invalid("has_more", (value) => value === false) ||
+    invalid("page", (value) => value === 1) ||
+    invalid("pages", (value) => value === 0 || value === 1) ||
+    invalid("total", (value) => value === count) ||
+    invalid(
+      "items_per_page",
+      (value) => typeof value === "number" && value > count,
+    )
+  );
+}
+function driveEntry(
+  value: unknown,
+  kind: "users" | "invitations",
+): Record<string, unknown> | undefined {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return;
+  const entry = object(value);
+  if (typeof entry.status !== "string") return;
+  if (kind === "users") {
+    if (!Number.isInteger(entry.id) || typeof entry.role !== "string") return;
+    return { id: entry.id, role: entry.role, status: entry.status };
+  }
+  if (!Number.isInteger(entry.file_id)) return;
+  return { status: entry.status, file_id: entry.file_id };
+}
+export function driveListing(
+  reply: Reply | undefined,
+  kind: "users" | "invitations",
+): { diagnosis: DriveDiagnosis; entries: Record<string, unknown>[] } {
+  if (!reply || !ok(reply))
+    return { diagnosis: httpDiagnosis(reply), entries: [] };
+  const raw = reply.raw ?? (reply as unknown as Record<string, unknown>);
+  if (!Array.isArray(raw.data)) return { diagnosis: "shape", entries: [] };
+  if (drivePaging(raw, raw.data.length))
+    return { diagnosis: "paging", entries: [] };
+  const entries: Record<string, unknown>[] = [];
+  for (const value of raw.data) {
+    const entry = driveEntry(value, kind);
+    if (!entry) return { diagnosis: "entry-field", entries: [] };
+    entries.push(entry);
+  }
+  return { diagnosis: "qualified", entries };
+}
+export function userMembership(
+  entries: Record<string, unknown>[],
+  actor: string,
+): BQualification["userListing"] {
+  if (entries.length === 0 || entries.length > 2) return "membership-count";
+  const admins = entries.filter((entry) => entry.role === "admin");
+  if (
+    admins.length !== 1 ||
+    admins[0]?.status !== "active" ||
+    entries.some((entry) => entry.role !== "admin" && entry.role !== "external")
+  )
+    return "membership-role-status";
+  return String(admins[0].id) === actor ? "qualified" : "membership-admin-id";
 }

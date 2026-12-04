@@ -11,7 +11,7 @@ it("TestBR471_v3_records_and_result_status", () => {
   for (let n = 460; n <= 474; n++) checkRuleRecord(n);
   const docs = readFileSync("docs/real-acceptance.md", "utf8");
   expect(readFileSync("business-rules/BR-015.md", "utf8")).toContain(
-    "version: 10",
+    "version: 11",
   );
   for (const word of [
     "main-only",
@@ -31,20 +31,22 @@ function checkRuleRecord(n: number) {
   const text = readFileSync(`business-rules/BR-${n}.md`, "utf8");
   const revised = [464, 466, 471, 472, 474].includes(n);
   const pending = new Map([
-    [461, 3],
+    [461, 4],
     [463, 2],
     [464, 4],
-    [465, 3],
-    [467, 3],
-    [471, 4],
-    [472, 3],
-    [474, 2],
+    [465, 5],
+    [467, 4],
+    [471, 6],
+    [472, 5],
+    [474, 3],
   ]);
   expect(text).toContain(
     pending.has(n) ? "status: pending acceptance" : "status: active",
   );
   expect(text).toContain(
-    pending.has(n) ? "source: F-058 v1" : `source: F-057 v${revised ? 3 : 2}`,
+    pending.has(n)
+      ? `source: F-058 v${[463, 464].includes(n) ? 1 : [465, 471, 472].includes(n) ? 3 : 2}`
+      : `source: F-057 v${revised ? 3 : 2}`,
   );
   expect(text).toContain(`TestBR${n}_`);
   expect(text).toContain(
@@ -299,13 +301,18 @@ it("TestBR471_v3_records_and_result_status successful unavailable setter status"
   expect(render(summary)).toContain("B: pending setup");
 });
 
-it("TestBR471_v4_records_and_result_status", () => {
+it("TestBR471_v6_records_and_result_status", () => {
   const docs = readFileSync("docs/real-acceptance.md", "utf8");
   for (const phrase of [
     "Owner setup",
     "B recovery",
     "ACCEPTANCE_B_TOKEN",
     "ACCEPTANCE_A_EMAIL",
+    "user-check-failed",
+    "invitation-check-failed",
+    "invitationListing",
+    "entry-field",
+    "subtree",
     "marker-check-failed",
     "share-check-failed",
     "recovery done",
@@ -318,7 +325,7 @@ it("TestBR471_v4_records_and_result_status", () => {
     );
 });
 import { bComposition } from "./b-double.ts";
-it("TestBR471_v4_records_and_result_status B result matrix", async () => {
+it("TestBR471_v6_records_and_result_status B result matrix", async () => {
   const summary = await bComposition().summary();
   for (const result of [
     "qualified",

@@ -15,14 +15,12 @@ export interface Credentials {
   token: string;
   bSetup?: import("./b-protocol.ts").BSetup;
   bToken?: string | undefined;
-  aEmail?: string | undefined;
 }
 export type Setup = Credentials | ResolvedSetup;
 export interface ResolvedSetup {
   token: string;
   bSetup?: import("./b-protocol.ts").BSetup;
   bToken?: string | undefined;
-  aEmail?: string | undefined;
   identity: { account: string; user: string };
   drives: number[];
   drive: number;

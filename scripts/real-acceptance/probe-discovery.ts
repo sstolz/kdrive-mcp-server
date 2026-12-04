@@ -943,7 +943,6 @@ export async function qualifyDiscovered(
     if (
       new Set(ids).size !== ids.length ||
       own.length !== 1 ||
-      (!context.bPresent && external.length !== 0) ||
       (context.bPresent &&
         context.bDrive !== undefined &&
         (external.length > 1 ||

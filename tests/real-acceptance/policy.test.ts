@@ -185,7 +185,7 @@ it("BR-463 rejects scheduled qualification triggers", () => {
     validateQualification(scheduled);
   }).toThrow("workflow policy");
 });
-it("TestBR015_v10_acceptance_secret_policy", () => {
+it("TestBR015_v11_acceptance_secret_policy", () => {
   const all = Object.fromEntries(
     readdirSync(".github/workflows")
       .filter((name) => /\.ya?ml$/u.test(name))
@@ -249,7 +249,7 @@ it.each([
   "ACCEPTANCE_A_EMAIL",
   "ACCEPTANCE_B_IDENTITY",
   "ACCEPTANCE_B_DRIVES",
-])("TestBR015_v10_acceptance_secret_policy", (secret) => {
+])("TestBR015_v11_acceptance_secret_policy", (secret) => {
   const parsed = object(workflow());
   const jobs = object(parsed.jobs);
   const runtime = object(jobs["real-acceptance"]);
@@ -266,3 +266,19 @@ it.each([
     validatePolicy({ "real-acceptance.yml": parsed });
   }).toThrow();
 });
+it.each(["ACCEPTANCE_A_TOKEN", "ACCEPTANCE_B_TOKEN"])(
+  "TestBR015_v11_acceptance_secret_policy misplaced %s",
+  (secret) => {
+    for (const event of ["pull_request", "workflow_dispatch"]) {
+      const parsed = {
+        on: event,
+        jobs: {
+          other: { steps: [{ env: { BAD: "${{ secrets." + secret + " }}" } }] },
+        },
+      };
+      expect(() => {
+        validatePolicy({ "other.yml": parsed });
+      }).toThrow();
+    }
+  },
+);

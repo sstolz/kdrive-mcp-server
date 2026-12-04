@@ -1,6 +1,6 @@
 # Protected phase-1 real qualification
 
-F-058 v1 (#87, pending acceptance) extends the accepted F-057 A-only qualification
+F-058 v4 (#87, pending acceptance) extends the accepted F-057 A-only qualification
 with protected B-to-A share qualification. Release gating remains disabled.
 It does not establish full real acceptance, #75/#87 closure, a fixture baseline,
 product latency, client compatibility or activation. F-057 v3 was accepted on
@@ -18,8 +18,8 @@ main `57b3736` on 2026-12-03 ([#87 acceptance](https://github.com/sstolz/kdrive-
    mode `qualification`, before provisioning A. Inspect the sanitized policy
    result. Missing A then refuses qualification; this is expected, not success.
 3. Prepare dedicated synthetic account A with exactly one reachable test drive.
-   Without B setup, the complete inventory includes received drives and extra
-   reachable drives refuse before any write. Issue a token with product-wide `drive` scope only. Store
+   The complete inventory includes received drives. A tolerates external drives
+   without reading them when B is absent. Issue a token with product-wide `drive` scope only. Store
    only `ACCEPTANCE_A_TOKEN` in the protected environment. Keep expiry, revocation
    and rotation instructions in private owner setup records. Replace the token
    and update that expiry record when needed; CI never refreshes it.
@@ -32,32 +32,35 @@ main `57b3736` on 2026-12-03 ([#87 acceptance](https://github.com/sstolz/kdrive-
 5. Supply no private identity, drive allowlist/selector, prefix, anchor or initial
    state through secrets, inputs, variables or files.
 
-### Owner setup for B (F-058)
+### Owner setup for B (F-058 v4)
 
-Perform these one-time steps in order; record no account name, e-mail or ID publicly.
+Perform these one-time steps in order; record only placeholders publicly.
+No owner step makes or keeps A a user of B's drive.
 
 1. Create dedicated synthetic account B, distinct from A and the owner's accounts,
-   with its own kDrive and no real data. Its drive has no other user, team,
-   invitation or share. This confines a mistaken drive-level invitation deletion
-   to a 404, rather than another invitation.
+   with its own kDrive and no real data. B's drive has no user other than B,
+   except A as an External user, listed or not; no team.
 2. Signed in as B in the kDrive web UI, create the empty directory
-   `kdrive-mcp-acceptance-marker` at the top level of personal files. Share nothing
-   with A by hand.
+   `kdrive-mcp-acceptance-marker` at the top level of personal files. Put nothing
+   in it and never share it.
 3. Create B's API token in "Tokens API → Créer un token", with application
    "Application par défaut" and scope `drive` only. Keep its expiry privately.
-4. Add `ACCEPTANCE_B_TOKEN` and `ACCEPTANCE_A_EMAIL` only as secrets of the existing
-   main-only `real-acceptance` environment. Copy A's sign-in e-mail from A's
-   account page; never type it. It must be A's dedicated synthetic address,
-   never a real person's address. The private values are `<B_TOKEN>` and
-   `<A_SYNTHETIC_EMAIL>`; neither is a repository or organization secret.
-5. Check that A has no received share from anyone and that B still has no other
-   user, team, invitation or share.
+4. Keep secret `ACCEPTANCE_B_TOKEN`, with private value `<B_TOKEN>`, only in the
+   existing main-only `real-acceptance` environment, never at repository or
+   organization scope.
+5. Signed in as B, check that user management lists B and at most A (External),
+   no other user and no team, and that the marker has no share, invitation or
+   child. Signed in as A, check that shared-with-me holds no item from B.
+   Invitations on other files may remain, but none on B's drive root or on
+   `Private`, and none without a file: cancel every pending invitation in B's
+   user management that is not tied to a file.
+6. `ACCEPTANCE_A_EMAIL` may stay in the environment for later use, unreferenced
+   by any workflow. BR-015 v11 rejects every reference, so it is never exposed
+   to a run. Delete it only if the owner chooses to, after this version merges;
+   v1 on main still reads it before then.
 
-Absent B secrets give `bSetup: absent`, B `pending setup` and zero B calls.
-Exactly one secret gives `partial`; both with an invalid e-mail give `invalid`.
-Both states also make runtime unsuccessful. Validation accepts 3–254 characters,
-exactly one `@` and no whitespace or control character; only `present` makes B's
-credentials available to B work. No e-mail value is emitted.
+No B token gives `bSetup: absent`, B `pending setup` and zero B calls or A-side B
+calls. A B token gives `present`. No e-mail or identity input is accepted.
 
 ## Discovery and binding
 
@@ -190,7 +193,7 @@ loss. Known-target teardown stays bounded; deliberate denial assertions are exem
 ## Public evidence and interpretation
 
 Only `real-acceptance-summary-<run_id>-<run_attempt>-<SHA>/summary.json` is uploaded
-for 30 days. Schema version 4 is bounded to 64 KiB with only fixed enums, numbers,
+for 30 days. Schema version 5 is bounded to 64 KiB with only fixed enums, numbers,
 SHA/run/attempt/date and exactly the BR-472 boolean presence fields. Its mandatory
 `identityBinding` is `init-match`, `first-create-bound`, `contradiction`,
 `unresolved` or `not-attempted`. Presence means a raw property exists, including
@@ -260,8 +263,8 @@ and `1700000000`. Probe restoration is that same single canonical upload and
 its own exact read-back. A placeholder anchor is non-canonical and requires
 owner recovery; CI never repairs an interrupted bootstrap on a later run.
 
-F-057 originally emitted schema 3. F-058 accepts only schema 4 at runtime,
-checkpoints and publication; schemas 2 and 3 are refused. `shareUrl`, `shareFileId`, `shareRight`, `shareValidUntil`
+F-057 originally emitted schema 3. F-058 accepts only schema 5 at runtime,
+checkpoints and publication; schemas 2, 3 and 4 are refused. `shareUrl`, `shareFileId`, `shareRight`, `shareValidUntil`
 and `shareAccessBlocked` are presence booleans, replacing `shareEnabled`.
 `shareAbsence` is `not-run | http-404 | null-data | http-4xx | http-5xx |
 object-data | other-2xx | other-status | none`. `shareCleanupAbsence` is
@@ -286,64 +289,87 @@ marker. Keep evidence private and sanitized. Restore a non-canonical anchor
 only through the existing owner recovery procedure, preserving the marker;
 repeat contradictions require the next F-057 version before another dispatch.
 
-## B qualification and recovery (F-058, pending acceptance)
+## B qualification and recovery (F-058 v4, pending acceptance)
 
 B init precedes A's first write; all other B work follows A's cleanup. A admits
 exactly one non-external drive. With present B setup, known B init permits at
-most one external drive equal to B's; if B init fails, received external drives
-are tolerated without phase-1 reads. B faults leave A's phase-1 results intact.
+most one external drive equal to B's. With absent B setup or a B init fault,
+received external drives are tolerated without phase-1 reads. B faults leave
+A's phase-1 results intact.
 
-B writes require bound A identity, no contradiction, token loss or 429, B's
-verified unique marker, an empty complete marker-children page and a complete
-A `shared_with_me` listing with no B drive. The marker check precedes the share
-check. B creates one disposable directory, binds its actor from read-back and
-checks that both drive IDs and actors differ. It sends one e-mail invitation
-with right `write`; it never resends it or accepts an invitation as A. A pending
-invitation is `not qualified`, requiring a later contract version if measured.
-Only a complete qualified access projection with B's own access and exactly
-one accepted A user, matching A's bound actor, can proceed to A visibility.
-A must see the exact directory and its `can_write: true` capability.
+B writes require bound A identity, no contradiction, token loss or 429 and B's
+verified unique marker. Four checks run in order: empty complete marker children;
+B's drive users; B's drive invitations; A's complete shared-with-me with no item
+from B's drive. The two drive listings each request `page=1&per_page=100` and
+must prove a complete listing of fewer than 100 entries. Users must contain B's
+single active admin and at most A as External, with any status. A's user ID is
+A's bound actor in positive safe integer form; a listed External user must match
+it. Invitations require an integer `file_id` and a string `status`; an invitation
+on the marker, a live marker child, the root or `Private` refuses, regardless of
+status. Other-file invitations are tolerated. If the user check fails, the
+invitation read still runs once for diagnostics, with zero writes.
+
+B creates one disposable directory, binds its actor from read-back and checks
+that both drive IDs and actors differ. It sends exactly one user share with
+right `write`, whether or not A is listed among B's drive users. Its private
+intent/ACK journal records the recipient before dispatch. Only a boolean `true`
+share result and the qualified access listing with exactly one matching A user
+can grant the share. A pending share is `not qualified`. A must see the exact
+directory and its `can_write: true` capability.
 
 Revocation requires the own-access-only listing, no B drive in A's received
-shares, an A item denial (401/403/404) and no external drive in A init. Every
-A item read of B's drive is exempt from A token loss. A `shared_with_me` 401
+shares and an A item denial (401/403/404). It never reads A's init for proof.
+Every A item read of B's drive is exempt from A token loss. A shared-with-me 401
 still loses A's token; after B's first dispatch it makes B `failed`, skips all
 A cleanup calls and leaves B cleanup `unresolved`. B token loss stops every
 B call, finalizer included. A and B loss together is `tokenLostAccount: both`.
-A 429 stops both probe phases; cleanup retains its own quiet-period allocation.
+A 429 stops both probe phases; cleanup retains its quiet-period allocation.
 
-The B probe worst case is 42 calls; cleanup is 15. The operator and finalizer
-share 16 cleanup attempts; interruption never grants another allocation. The
-private state and intent/ACK journal are flushed before dispatch. Cleanup reads
-accesses, deletes at most the single A user and single A invitation from that
-fresh listing, reads accesses again, trashes the verified directory, performs
-the exact-trash and filtered/unfiltered positive controls, purges it and proves
-404, then checks A's received shares. Each intent is dispatched at most once.
-An unresolved listing does not prevent disposal but prevents `clean`; a
-post-purge 404 proves no invitation absence. Only the live own-access-only
-listing can supply that proof. Runner loss leaves recovery unresolved.
+The B probe worst case is 43 of 48 calls; cleanup is 15 of 16. The operator and
+finalizer share 16 cleanup attempts; interruption grants no extra allocation.
+Cleanup reads accesses, deletes at most the single A user whose ID matches the
+share intent in B's journal, reads accesses again, trashes the verified directory,
+performs exact-trash and filtered/unfiltered positive controls, purges it and
+proves 404. It then reads B's drive invitations and A's received shares.
+Cleanup never reads B's drive users and never changes drive membership.
+An invitation on the run's folder, whatever its status, or without integer
+`file_id`, prevents `clean`; other-file invitations are tolerated. Invitation
+and team access entries cannot be removed by the run and require owner recovery.
+Each intent is dispatched at most once; cleanup deletion after revocation is a
+new intent. A share intent without its recipient skips deletion and is unresolved.
 
 ### B recovery
 
 Recover when B cleanup is `unresolved`, revocation is `not-proven`,
-(`invitation` is `accepted`, `contradiction` or `uncertain` and `revocation` is
-not `proven`), B is `failed` with `tokenLostAccount` `B` or `both`,
-`bQualification.preconditions` is `marker-check-failed` or `share-check-failed`,
-or no summary is published after `bSetup: present`.
+(`share` is `granted`, `contradiction` or `uncertain` and `revocation` is not
+`proven`), B is `failed` with `tokenLostAccount` `B` or `both`,
+`bQualification.preconditions` is `marker-check-failed`, `user-check-failed`,
+`invitation-check-failed` or `share-check-failed`, or no summary is published
+after `bSetup: present`.
 
-Signed in as B, remove every access of A and every pending invitation on the
-disposable folders directly under B's marker. Permanently delete those folders,
-live or trashed, preserving the marker. In every recovery case, unconditionally
-check B's kDrive sharing and user management for an external user or pending
-invitation of A and remove it, even when no folder remains. Signed in as A,
-check the shared-with-me view and leave any remaining share received from B.
-Recovery is complete only when the next run passes BR-476's preconditions.
+Signed in as B, use "Cancel the sharing" to remove every access other than B's
+own and every invitation on B's marker and on disposable folders directly under
+it. Permanently delete those folders, live or trashed, preserving the marker.
+In every recovery case, then check B's kDrive user management: remove every user
+other than B and A (External), and every team. A, listed or not, is never re-added
+or re-invited for the run.
+
+Whenever `invitationListing` is `entry-field`, regardless of `preconditions`,
+also cancel every pending invitation in B's user management that is not tied to
+a file. Whenever it is `subtree`, also cancel every invitation on B's drive root
+or on `Private`. If the next run reports the same `invitationListing` value,
+make no further owner attempt and open a D-58-10 follow-up.
+Signed in as A, check that shared-with-me holds no item from B's drive; if one
+remains, cancel it with "Cancel the sharing" while signed in as B.
+Recovery is complete only when the next run passes BR-476 v3's preconditions.
 Record only "recovery done" and the date in the ticket.
 
-B `qualified` is exactly the schema-v4 conjunction of qualified boundary,
-distinct accounts, met preconditions, accepted invitation, matching actor,
+B `qualified` is exactly the schema-v5 conjunction of qualified boundary,
+distinct accounts, met preconditions, granted share, matching actor,
 visible write access, proven revocation, clean B cleanup, no token loss and
-no 429. It never establishes full acceptance, activation or ticket closure.
-AC-12 remains the later owner Real run: F-058 and its BR versions stay pending
-until B is qualified and clean, no token is lost and A's results equal the
-accepted F-057 v3 run. Any other measurement requires a D-58-10 follow-up version.
+no 429. Runtime succeeds only with B absent and `pending setup`, or B present
+and `qualified`, alongside the existing A success conditions. Valid partial
+evidence stays publishable. B qualification never claims full acceptance.
+AC-12 remains two later Real dispatches: F-058 and its BR versions stay pending
+until both have B qualified and clean, no token loss and unchanged accepted A
+results. Each run records `aListed`; either membership case may stay unmeasured.

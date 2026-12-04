@@ -29,8 +29,10 @@ import {
   bound,
   bQualified,
   accessListing,
-  invitationReply,
-  sameEmail,
+  shareReply,
+  integerActor,
+  driveListing,
+  userMembership,
   type BQualification,
   type Access,
 } from "./b-protocol.ts";
@@ -49,6 +51,8 @@ export interface BState {
   trashProven: boolean;
   attempted: string[];
   failures: MutationFailures;
+  intents: Intent[];
+  privateFolder: number;
   presence: ReturnType<Presence["snapshot"]>;
 }
 export function newBState(): BState {
@@ -64,6 +68,8 @@ export function newBState(): BState {
     accessClean: false,
     trashProven: false,
     attempted: [],
+    intents: [],
+    privateFolder: 0,
     failures: {},
     presence: new Presence().snapshot(),
   };
@@ -98,27 +104,21 @@ export function validateBMutation(
   if (
     !target.folder ||
     params.id !== target.folder ||
-    ![
-      "b-invitation",
-      "b-access-delete",
-      "b-invitation-delete",
-      "b-trash",
-      "b-trash-purge",
-    ].includes(route)
+    !["b-share", "b-access-delete", "b-trash", "b-trash-purge"].includes(route)
   )
     throw new Error("B target refused");
-  if (["b-access-delete", "b-invitation-delete"].includes(route))
-    numeric(params.access);
-  if (route === "b-invitation") {
+  if (route === "b-access-delete") numeric(params.access);
+  if (route === "b-share") {
     const value = object(body);
     if (
       Object.keys(value).length !== 2 ||
       value.right !== "write" ||
-      !Array.isArray(value.emails) ||
-      value.emails.length !== 1 ||
-      typeof value.emails[0] !== "string"
+      !Array.isArray(value.user_ids) ||
+      value.user_ids.length !== 1 ||
+      typeof value.user_ids[0] !== "number" ||
+      integerActor(value.user_ids[0]) === undefined
     )
-      throw new Error("B invitation refused");
+      throw new Error("B share refused");
   }
 }
 /** The B phase shares the existing provider, operator, journal and discovery predicates. */
@@ -208,17 +208,17 @@ export class BProbe {
     validateBMutation(route, coordinates, this.state, body);
     if (this.state.attempted.includes(key))
       throw new Error("B write already dispatched");
-    const method: Method = ["b-directory", "b-invitation"].includes(route)
+    const method: Method = ["b-directory", "b-share"].includes(route)
       ? "POST"
       : "DELETE";
     const intent: Intent = {
       operation: key,
       route,
       params: coordinates,
-      expected: route === "b-invitation" ? undefined : body,
+      expected: body,
       state: "intent",
     };
-    this.journal.record(intent);
+    this.recordIntent(intent);
     const dispatch = { sent: false };
     let reply: Reply | undefined;
     try {
@@ -227,7 +227,7 @@ export class BProbe {
         this.state.attempted.push(key);
         this.q.cleanup = "unresolved";
         intent.state = "dispatched";
-        this.journal.record(intent);
+        this.recordIntent(intent);
         await this.save();
         dispatch.sent = true;
         return this.provider.request(
@@ -254,10 +254,30 @@ export class BProbe {
           reply,
         );
         intent.state = reply ? "ack" : "unresolved";
-        this.journal.record(intent);
+        this.recordIntent(intent);
         await this.save();
       }
     }
+  }
+  private recordIntent(intent: Intent) {
+    this.journal.record(intent);
+    this.state.intents.push(structuredClone(intent));
+  }
+  private cleanupUserId() {
+    const intent = this.state.intents.find(
+      (entry) => entry.route === "b-share",
+    );
+    if (
+      !intent ||
+      !intent.expected ||
+      typeof intent.expected !== "object" ||
+      Array.isArray(intent.expected)
+    )
+      return;
+    const ids = object(intent.expected).user_ids;
+    return Array.isArray(ids) && ids.length === 1
+      ? integerActor(ids[0])
+      : undefined;
   }
   async init() {
     this.operator.enableB();
@@ -364,6 +384,7 @@ export class BProbe {
     let personal: Record<string, unknown>[] = [];
     if (privateFolders[0]) {
       const id = numeric(privateFolders[0].id);
+      this.state.privateFolder = id;
       await this.exact(id, 1, "Private");
       personal = await this.children(id);
     }
@@ -493,57 +514,58 @@ export class BProbe {
       this.q.identityBinding = "first-create-bound";
     return true;
   }
-  private recipient(entry: Access | undefined): entry is Access {
+  private recipient(
+    entry: Access | undefined,
+    userId: number,
+  ): entry is Access {
     return (
       entry !== undefined &&
-      entry.access !== "team" &&
-      entry.email !== undefined &&
-      sameEmail(entry.email, this.setup.aEmail ?? "") &&
+      entry.access === "user" &&
+      entry.id === userId &&
       entry.right === "write"
     );
   }
-  private pendingInvitation(entries: Access[]) {
-    if (entries.length === 0) return;
-    const entry = entries[0];
-    this.q.invitation =
-      entries.length === 1 &&
-      entry?.email !== undefined &&
-      sameEmail(entry.email, this.setup.aEmail ?? "") &&
-      entry.status === "pending"
-        ? "pending"
-        : "contradiction";
+  private compareActor(entry: Access | undefined, userId: number) {
+    if (entry?.access !== "user") return;
+    if (String(entry.id) !== String(userId)) this.q.actorMatch = "no";
+    else if (this.q.actorMatch !== "no") this.q.actorMatch = "yes";
   }
-  private mapInvitation(
-    listing: ReturnType<typeof accessListing>,
-    diagnostic: BQualification["invitationResult"],
+  private projectedShare(
+    entries: Access[],
+    diagnostic: BQualification["shareResult"],
+    userId: number,
   ) {
-    if (listing.diagnosis !== "qualified") {
-      if (diagnostic === "success" || this.q.invitation === "uncertain")
-        this.q.invitation = "uncertain";
+    const entry = entries[0];
+    if (diagnostic !== "success" && entries.length === 0) return;
+    if (entries.length !== 1 || !this.recipient(entry, userId)) {
+      this.q.share = "contradiction";
       return;
     }
-    const entries = listing.others,
-      entry = entries[0];
-    if (["refused", "already-exists"].includes(this.q.invitation)) {
-      if (entries.length) this.q.invitation = "contradiction";
-      return;
-    }
-    if (diagnostic !== "success") {
-      this.pendingInvitation(entries);
-      return;
-    }
-    if (entries.length !== 1 || !this.recipient(entry)) {
-      this.q.invitation = "contradiction";
-      return;
-    }
-    if (
-      entry.access === "user" &&
+    if (entry.status === "pending") this.q.share = "pending";
+    else if (
+      diagnostic === "success" &&
       ["accepted", "active"].includes(entry.status)
     )
-      this.q.invitation = "accepted";
-    else if (["pending", "rejected", "cancelled"].includes(entry.status))
-      this.q.invitation = entry.status as "pending" | "rejected" | "cancelled";
-    else this.q.invitation = "contradiction";
+      this.q.share = "granted";
+    else this.q.share = "contradiction";
+  }
+  private mapShare(
+    listing: ReturnType<typeof accessListing>,
+    diagnostic: BQualification["shareResult"],
+    userId: number,
+  ) {
+    if (listing.diagnosis !== "qualified") {
+      if (diagnostic === "success" || this.q.share === "uncertain")
+        this.q.share = "uncertain";
+      return;
+    }
+    const entries = listing.others;
+    if (entries.length === 1) this.compareActor(entries[0], userId);
+    if (this.q.share === "refused") {
+      if (entries.length) this.q.share = "contradiction";
+      return;
+    }
+    this.projectedShare(entries, diagnostic, userId);
   }
   private async visibility() {
     try {
@@ -621,24 +643,11 @@ export class BProbe {
         "A",
         false,
       );
-      const init = good(await this.read("init", {}, "A"));
-      const data = object(init.data),
-        drives = array(data.drives);
-      snapshot(
-        init.raw ?? (init as unknown as Record<string, unknown>),
-        drives.length,
-      );
-      snapshot(data, drives.length);
       if (
         listing.diagnosis === "qualified" &&
         listing.others.length === 0 &&
         !shares.some((item) => item.drive_id === this.state.drive) &&
-        [401, 403, 404].includes(denial.status) &&
-        drives.every(
-          (drive) =>
-            typeof object(drive).role === "string" &&
-            object(drive).role !== "external",
-        )
+        [401, 403, 404].includes(denial.status)
       )
         this.q.revocation = "proven";
     } catch {
@@ -656,7 +665,13 @@ export class BProbe {
       this.q.boundary !== "refused"
     );
   }
-  private checkFailed(stage: "marker-check-failed" | "share-check-failed") {
+  private checkFailed(
+    stage:
+      | "marker-check-failed"
+      | "user-check-failed"
+      | "invitation-check-failed"
+      | "share-check-failed",
+  ) {
     if (
       !this.operator.tokenLost &&
       !this.operator.bTokenLost &&
@@ -666,7 +681,61 @@ export class BProbe {
       this.q.boundary = "refused";
     }
   }
-  private async preconditions() {
+  private async userCheck(userId: number | undefined) {
+    const attempt = await this.attemptRead("b-users");
+    const listing = driveListing(attempt.reply, "users");
+    if (listing.diagnosis === "qualified")
+      listing.diagnosis = userMembership(listing.entries, this.state.actor);
+    if (attempt.sent)
+      this.q.userListing = listing.diagnosis as BQualification["userListing"];
+    if (listing.diagnosis !== "qualified" || userId === undefined) return false;
+    const external = listing.entries.find((entry) => entry.role === "external");
+    if (external)
+      this.q.actorMatch = String(external.id) === String(userId) ? "yes" : "no";
+    if (this.q.actorMatch === "no") return false;
+    this.q.aListed = external ? "listed" : "not-listed";
+    return true;
+  }
+  private async invitationCheck(cleanup = false) {
+    const attempt = await this.attemptRead("b-invitations");
+    const listing = driveListing(attempt.reply, "invitations");
+    const forbidden = cleanup
+      ? [this.state.folder].filter(Boolean)
+      : [1, this.state.marker, this.state.privateFolder].filter(Boolean);
+    if (
+      listing.diagnosis === "qualified" &&
+      listing.entries.some((entry) => forbidden.includes(Number(entry.file_id)))
+    )
+      listing.diagnosis = "subtree";
+    if (
+      attempt.sent &&
+      (this.q.invitationListing === "not-run" ||
+        this.q.invitationListing === "qualified")
+    )
+      this.q.invitationListing =
+        listing.diagnosis as BQualification["invitationListing"];
+    await this.save();
+    return listing.diagnosis === "qualified";
+  }
+  private async membershipChecks(userId: number | undefined) {
+    const users = await this.userCheck(userId);
+    if (!users) {
+      this.checkFailed("user-check-failed");
+      if (
+        !this.operator.rateLimited &&
+        !this.operator.bTokenLost &&
+        !this.operator.tokenLost
+      )
+        await this.invitationCheck();
+      return false;
+    }
+    if (!(await this.invitationCheck())) {
+      this.checkFailed("invitation-check-failed");
+      return false;
+    }
+    return true;
+  }
+  private async preconditions(userId: number | undefined) {
     try {
       if ((await this.children(this.state.marker, 1)).length !== 0)
         throw new Error("B marker not empty");
@@ -674,6 +743,7 @@ export class BProbe {
       this.checkFailed("marker-check-failed");
       return false;
     }
+    if (!(await this.membershipChecks(userId))) return false;
     try {
       if (
         (await this.shared()).some((item) => item.drive_id === this.state.drive)
@@ -686,48 +756,57 @@ export class BProbe {
     this.q.preconditions = "met";
     return true;
   }
-  private async invite(aActor: string) {
+  private async share(userId: number) {
     const reply = await this.write(
-      "b-invitation",
+      "b-share",
       { id: this.state.folder },
-      { emails: [this.setup.aEmail], right: "write" },
+      { user_ids: [userId], right: "write" },
     );
-    if (!this.state.attempted.includes("b-invitation")) return;
-    const mapped = invitationReply(reply);
-    this.q.invitation = mapped.invitation;
-    this.q.invitationResult = mapped.diagnostic;
+    if (!this.state.attempted.includes("b-share")) return;
+    const mapped = shareReply(reply);
+    this.q.share = mapped.share;
+    this.q.shareResult = mapped.diagnostic;
     if (this.operator.rateLimited) return;
     const listing = await this.listing();
-    this.mapInvitation(listing, mapped.diagnostic);
-    if (this.q.invitation !== "accepted") return;
+    this.mapShare(listing, mapped.diagnostic, userId);
+    if (this.q.share !== "granted") return;
     const entry = listing.others[0];
-    this.q.actorMatch = String(entry?.id) === aActor ? "yes" : "no";
     if (this.q.actorMatch !== "yes" || !entry) return;
     await this.visibility();
     if (this.q.aVisibility === "visible-write" && !this.operator.stopped)
       await this.revoke(entry);
   }
+  private async discoverMarker() {
+    try {
+      await this.marker();
+      return true;
+    } catch {
+      if (!this.operator.rateLimited) this.q.boundary = "refused";
+      return false;
+    }
+  }
   async run(a: { drive: number; actor: string; result: ProbeResult }) {
     this.operator.bPhase();
     try {
       if (!this.canStart(a.result)) return;
-      try {
-        await this.marker();
-      } catch {
-        if (!this.operator.rateLimited) this.q.boundary = "refused";
-        return;
-      }
+      if (!(await this.discoverMarker())) return;
       if (a.drive === this.state.drive) {
         this.q.distinctAccounts = "no";
         return;
       }
-      if (!(await this.preconditions()) || !(await this.createFolder())) return;
+      const userId = integerActor(a.actor);
+      if (
+        !(await this.preconditions(userId)) ||
+        userId === undefined ||
+        !(await this.createFolder())
+      )
+        return;
       if (this.state.actor === a.actor) {
         this.q.distinctAccounts = "no";
         return;
       }
       this.q.distinctAccounts = "yes";
-      await this.invite(a.actor);
+      await this.share(userId);
     } catch {
       /* Closed states preserve the partial observation. */
     } finally {
@@ -857,26 +936,40 @@ export class BProbe {
       /* No unproven reference is adopted. */
     }
   }
-  private async removeAccess(others: Access[], kind: "user" | "invitation") {
-    const entries = others.filter((entry) => entry.access === kind);
-    const entry = entries[0];
-    const route = kind === "user" ? "b-access-delete" : "b-invitation-delete";
-    const key = `cleanup-${kind}`;
-    if (entries.length !== 1 || !entry || this.state.attempted.includes(key))
+  private async removeAccess(others: Access[]) {
+    const entries = others.filter((entry) => entry.access === "user");
+    const entry = entries[0],
+      userId = this.cleanupUserId();
+    if (
+      entries.length !== 1 ||
+      !entry ||
+      entry.id !== userId ||
+      this.state.attempted.includes("cleanup-user")
+    )
       return;
     try {
       await this.write(
-        route,
+        "b-access-delete",
         { id: this.state.folder, access: entry.id },
         undefined,
-        key,
+        "cleanup-user",
       );
     } catch {
-      /* An unusable access reference never authorizes another target. */
+      /* Cleanup retains the unresolved class. */
     }
   }
   private tokensAvailable() {
     return !this.operator.tokenLost && !this.operator.bTokenLost;
+  }
+  private cleanupListingUsable(listing: ReturnType<typeof accessListing>) {
+    if (listing.diagnosis !== "qualified") return false;
+    if (listing.others.length === 0) return true;
+    const entry = listing.others[0];
+    return (
+      listing.others.length === 1 &&
+      entry?.access === "user" &&
+      entry.id === this.cleanupUserId()
+    );
   }
   private async cleanupAccess() {
     if (
@@ -886,12 +979,15 @@ export class BProbe {
       return this.state.accessClean;
     const first = await this.listing();
     if (first.diagnosis === "qualified") {
-      for (const kind of ["user", "invitation"] as const)
-        await this.removeAccess(first.others, kind);
+      await this.removeAccess(first.others);
     }
     const fourth = await this.listing();
     this.state.accessClean =
-      fourth.diagnosis === "qualified" && fourth.others.length === 0;
+      this.cleanupListingUsable(first) &&
+      fourth.diagnosis === "qualified" &&
+      fourth.others.length === 0 &&
+      (!this.state.intents.some((entry) => entry.route === "b-share") ||
+        this.cleanupUserId() !== undefined);
     await this.save();
     return this.state.accessClean;
   }
@@ -903,7 +999,8 @@ export class BProbe {
     await this.recoverFolder();
     let accessClean = false,
       disposed = false,
-      invisible = false;
+      invisible = false,
+      invitationsClean = false;
     if (this.state.folder) {
       accessClean = await this.cleanupAccess();
       try {
@@ -913,6 +1010,7 @@ export class BProbe {
         /* The folder remains unresolved. */
       }
     }
+    invitationsClean = await this.invitationCheck(true);
     if (this.tokensAvailable()) {
       try {
         invisible = !(await this.shared()).some(
@@ -922,7 +1020,13 @@ export class BProbe {
         /* Absence remains unproven. */
       }
     }
-    if (accessClean && disposed && invisible && this.tokensAvailable())
+    if (
+      accessClean &&
+      disposed &&
+      invitationsClean &&
+      invisible &&
+      this.tokensAvailable()
+    )
       this.q.cleanup = "clean";
     await this.save();
   }
@@ -934,7 +1038,7 @@ export class BProbe {
       this.q.cleanup === "unresolved" ||
       this.q.distinctAccounts === "no" ||
       (this.state.dispatched && this.q.identityBinding === "contradiction") ||
-      this.q.invitation === "contradiction" ||
+      this.q.share === "contradiction" ||
       this.q.actorMatch === "no" ||
       this.q.aVisibility === "contradiction" ||
       this.q.revocation === "not-proven"
@@ -952,7 +1056,9 @@ export class BProbe {
       this.operator.tokenLost ||
       !bound(a.identityBinding) ||
       a.failure !== "none" ||
-      (this.operator.rateLimited && !this.state.dispatched)
+      (this.operator.rateLimited &&
+        !this.state.dispatched &&
+        this.q.preconditions !== "user-check-failed")
     )
       return "not run";
     return "not qualified";

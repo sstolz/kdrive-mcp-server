@@ -125,22 +125,16 @@ export function loadSetup(directory: string): Setup {
     throw new Error("private directory refused");
   if (
     readdirSync(directory).some(
-      (name) => !["a-token", "b-token", "a-email"].includes(name),
+      (name) => !["a-token", "b-token"].includes(name),
     )
   )
     throw new Error("legacy setup refused");
   const token = guardedFile(directory, "a-token");
   if (!/^[\x21-\x7e]{1,8192}$/u.test(token))
     throw new Error("credential refused");
-  const hasB = existsSync(join(directory, "b-token"));
-  const hasEmail = existsSync(join(directory, "a-email"));
-  if (!hasB && !hasEmail) return { token };
-  if (!hasB || !hasEmail) return { token, bSetup: "partial" };
-  const aEmail = guardedFile(directory, "a-email", false);
-  if (bSetup("present", aEmail) !== "present")
-    return { token, bSetup: "invalid" };
+  if (!existsSync(join(directory, "b-token"))) return { token };
   const bToken = guardedFile(directory, "b-token");
-  return { token, bToken, aEmail };
+  return { token, bToken };
 }
 function context(): Provenance {
   return {
@@ -264,7 +258,7 @@ async function finalizeEntry(dependencies: EntryDependencies) {
     throw new Error("recovery provenance refused");
   if (!value.b.dispatched || value.b.qualification.cleanup === "clean") return;
   const setup = loadSetup(dependencies.paths.private);
-  if (bSetup(setup.bToken, setup.aEmail) !== "present") return;
+  if (bSetup(setup.bToken) !== "present") return;
   const operator = new Operator();
   operator.restore(value.allocation);
   const save = () => {

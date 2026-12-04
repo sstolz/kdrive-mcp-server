@@ -97,12 +97,24 @@ interface WireComponents {
   items?: Map<number, Record<string, unknown>>;
   folder?: () => number;
 }
-function bRoute(
+function bAccessRoute(
   request: Seen,
   params: Params,
-  route: Alias,
-  components: WireComponents,
+  segments: string[],
 ): Alias {
+  params.id = Number(segments[5]);
+  if (segments[7] === "users") {
+    if (request.method === "POST") {
+      if (request.query.toString() !== "lang=en")
+        throw new Error("share query refused");
+      return "b-share";
+    }
+    params.access = Number(segments.at(-1));
+    return "b-access-delete";
+  }
+  return "b-access";
+}
+function bRoute(request: Seen, params: Params, route: Alias): Alias {
   if (request.path === "/3/drive/files/shared_with_me") {
     const cursor = request.query.get("cursor");
     if (cursor) params.cursor = cursor;
@@ -116,18 +128,16 @@ function bRoute(
   if (params.drive !== 202) return route;
   const segments = request.path.split("/");
   if (segments[4] === "users") {
-    params.id = components.folder?.() ?? 44;
-    params.access = Number(segments.at(-1));
-    return "b-invitation-delete";
+    if (
+      request.method !== "GET" ||
+      request.query.toString() !== "page=1&per_page=100"
+    )
+      throw new Error("drive listing route refused");
+    delete params.id;
+    return segments[5] === "invitation" ? "b-invitations" : "b-users";
   }
   if (segments[6] !== "access") return ("b-" + route) as Alias;
-  params.id = Number(segments[5]);
-  if (segments[7] === "invitations") return "b-invitation";
-  if (segments[7] === "users") {
-    params.access = Number(segments.at(-1));
-    return "b-access-delete";
-  }
-  return "b-access";
+  return bAccessRoute(request, params, segments);
 }
 function bodyParams(
   route: Alias,
@@ -188,7 +198,7 @@ export async function wireComposition(components: WireComponents) {
         params,
         components.setup.anchorName ?? "kdrive-mcp-acceptance-anchor.txt",
       );
-      const route = bRoute(request, params, decoded, components);
+      const route = bRoute(request, params, decoded);
       const body = await requestBody(request, route);
       bodyParams(route, body, params, components);
       const reply = await components.provider.request(
