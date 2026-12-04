@@ -1320,7 +1320,7 @@ v2's changed versions by v3.
 | [BR-461](BR-461.md) | v4              | Setup states and per-account token loss  |
 | [BR-463](BR-463.md) | v2              | 53/33/5-minute workflow bounds           |
 | [BR-464](BR-464.md) | v4              | Closed B mutation table                  |
-| [BR-465](BR-465.md) | v4              | A inventory with B external drive        |
+| [BR-465](BR-465.md) | v5              | A inventory with B external drive        |
 | [BR-467](BR-467.md) | v4              | B allocations and shared cleanup reserve |
 | [BR-471](BR-471.md) | v6              | Owner setup, recovery and status         |
 | [BR-472](BR-472.md) | v5              | Evidence schema v5                       |
