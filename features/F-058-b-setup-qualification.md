@@ -2,7 +2,7 @@
 id: F-058
 title: Account-B setup and B-to-A share qualification in protected CI
 ticket: "#87"
-status: draft
+status: frozen
 version: 3
 ---
 
