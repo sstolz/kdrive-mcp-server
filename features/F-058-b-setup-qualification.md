@@ -2,7 +2,7 @@
 id: F-058
 title: Account-B setup and B-to-A share qualification in protected CI
 ticket: "#87"
-status: draft
+status: frozen
 version: 2
 ---
 
@@ -487,11 +487,7 @@ define, and the caps and timeouts are unchanged.
   integer `id` and a string `status` and, on the user listing, a string
   `role`. Any other answer or shape is unqualified. No other user ID source
   (the e-mail, the access listing, a user read) is used.
-  When check 2 fails for any cause other than a 429 or a `tokenLost`
-  (`actorMatch` `no` included), check 3's read is still sent once, for
-  its diagnostic only; check 4 is not sent, and `preconditions` keeps
-  naming the user check.
-  Otherwise B makes zero writes and reports: `not run` for an A-side cause
+  When check 2 fails for any cause other than a 429 or a `tokenLost` (`actorMatch` `no` included), B still makes zero writes; check 3's read is still sent once, for its diagnostic only; check 4 is not sent, and `preconditions` keeps naming the user check. A 429 on that diagnostic read applies BR-467 v2's 429 handling and records `invitationListing: http-4xx`, while `preconditions` (`user-check-failed`) and B's outcome still come from check 2. In every case B makes zero writes and reports: `not run` for an A-side cause
   (A identity not bound, a 429, an A-phase contradiction or an A
   `tokenLost`); `failed` for a B `tokenLost` or `actorMatch` `no`; `not
   qualified` with `boundary: refused` for any other B-side cause (B
@@ -656,7 +652,7 @@ define, and the caps and timeouts are unchanged.
   table removes or changes a user of B's drive: no drive-user removal
   route (for example `DELETE /2/drive/{dB}/users/{id}`) or other
   drive-user write is ever dispatched, by the operator or the finalizer,
-  so the run never removes A from B's drive (M7). Verified by: AC-07;
+  so no request targets B's drive users; whether `b-access-delete` leaves A External is the M7 assumption measured by AC-12. Verified by: AC-07;
   `TestBR478_v2_b_revocation_and_cleanup_proof`.
 
 ## Acceptance criteria
@@ -768,7 +764,7 @@ in normal PR CI; no test calls the real provider.
   only after `String()` normalization), `userListing` and `invitationListing` are
   `qualified`, both listings are sent with query exactly
   `page=1&per_page=100`, and the call order is B init, A phase, A cleanup,
-  marker, user, invitation and share checks, B writes. Verified by:
+  marker, user, invitation and share checks, B writes. Also given a user check failing on `membership-count` and a 429 on check 3's diagnostic read, Then `invitationListing` is `http-4xx`, `preconditions` is `user-check-failed`, B is `not qualified` with `boundary: refused`, no further B call is sent and B makes zero writes. Verified by:
   `TestBR476_v2_b_sequencing_and_preconditions`.
 - **AC-06** (BR-477 v2, BR-464 v4, BR-472 v4) — Given share outcomes
   `granted`, `pending` and an A entry with another `id`, a `result` `false`,
@@ -1295,3 +1291,14 @@ None. Q1 (A's e-mail as a protected secret) was resolved by
   step 6 use "Cancel the sharing" and never "Remove access to the drive";
   the per-run revocation is presumed to match "Cancel the sharing" and the
   first two Real runs measure it (AC-12).
+- 87-spec-review-31-opus F1 (minor) — retained — a 429 on check 3's
+  diagnostic read applies BR-467 v2 and records `invitationListing:
+  http-4xx`; `preconditions` and B's outcome still come from check 2;
+  AC-05 case added. Applied by the orchestrator.
+- 87-spec-review-31-opus F2 (minor) — retained — the diagnostic branch
+  states "B still makes zero writes" and the outcome list now reads "In
+  every case". Applied by the orchestrator.
+- 87-spec-review-31-opus F3 (minor) — retained — BR-478 v2 claims only that
+  no request targets B's drive users; that `b-access-delete` leaves A
+  External is the M7 assumption measured by AC-12. Applied by the
+  orchestrator.
