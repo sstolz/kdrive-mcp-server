@@ -24,7 +24,7 @@ export interface Provenance {
   date: string;
 }
 export interface Summary extends ProbeResult, Provenance {
-  version: 4;
+  version: 5;
   bSetup: BSetup;
   tokenLostAccount: Operator["tokenLostAccount"];
   bQualification: BQualification;
@@ -89,7 +89,7 @@ export async function runQualification(
       },
     );
     const setup = await dependencies.load();
-    bState = setup.bSetup ?? bSetup(setup.bToken, setup.aEmail);
+    bState = setup.bSetup ?? bSetup(setup.bToken);
     if (bState === "present") {
       let dispatchCheckpoint = false;
       const persist = () => {
@@ -100,7 +100,7 @@ export async function runQualification(
         persist();
         if (!b?.state.dispatched || dispatchCheckpoint) return;
         await dependencies.checkpoint?.({
-          version: 4,
+          version: 5,
           bSetup: bState,
           tokenLostAccount: dependencies.operator.tokenLostAccount,
           bQualification: { ...b.state.qualification, cleanup: "unresolved" },
@@ -140,7 +140,7 @@ export async function runQualification(
       failure: "probe failed",
     };
     await dependencies.checkpoint?.({
-      version: 4,
+      version: 5,
       bSetup: bState,
       tokenLostAccount: dependencies.operator.tokenLostAccount,
       bQualification: b?.state.qualification ?? emptyB(),
@@ -178,7 +178,7 @@ export async function runQualification(
     );
     if (b) {
       await dependencies.checkpoint?.({
-        version: 4,
+        version: 5,
         bSetup: bState,
         tokenLostAccount: dependencies.operator.tokenLostAccount,
         bQualification: b.state.qualification,
@@ -198,9 +198,7 @@ export async function runQualification(
       await b.run({ drive: aDrive, actor: aActor, result });
       mergeBResult(result, b, dependencies.operator);
     }
-    result.success &&=
-      bState === "absent" ||
-      (bState === "present" && result.results.B === "qualified");
+    result.success &&= bState === "absent" || result.results.B === "qualified";
   } catch {
     result.success = false;
     if (b) result.results.B = b.result(result);
@@ -215,7 +213,7 @@ export async function runQualification(
     }
   }
   return {
-    version: 4,
+    version: 5,
     bSetup: bState,
     tokenLostAccount: dependencies.operator.tokenLostAccount,
     bQualification: b?.state.qualification ?? emptyB(),

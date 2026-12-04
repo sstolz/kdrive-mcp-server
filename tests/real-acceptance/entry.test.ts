@@ -293,13 +293,13 @@ it("TestBR461_v2_token_only_and_candidate_401", () => {
   const directory = mkdtempSync(join(tmpdir(), "qualification-token-only-"));
   writeFileSync(join(directory, "a-token"), "private-canary", { mode: 0o600 });
   expect(loadSetup(directory)).toEqual({ token: "private-canary" });
-  // A partial B setup exposes only its state, with no B provider call.
+  // A missing B token exposes only its setup state.
   writeFileSync(join(directory, "b-token"), "private-B-canary", {
     mode: 0o600,
   });
   expect(loadSetup(directory)).toEqual({
     token: "private-canary",
-    bSetup: "partial",
+    bToken: "private-B-canary",
   });
   for (const name of [
     "a-identity",
@@ -481,29 +481,24 @@ it.each(["versions", "share"] as const)(
 );
 
 import { bComposition, qualifiedAProtocol } from "./b-double.ts";
-it("TestBR461_v3_three_secret_admission_and_b_setup", async () => {
-  for (const [bToken, aEmail, state] of [
-    [undefined, undefined, "absent"],
-    ["synthetic", undefined, "partial"],
-    [undefined, ["a", "b"].join("@"), "partial"],
-    ["synthetic", "bad", "invalid"],
-    ["synthetic", ["a", "", "b"].join("@"), "invalid"],
-    ["synthetic", ["a b", "c"].join("@"), "invalid"],
-    ["synthetic", ["a", "b"].join("@"), "present"],
+it("TestBR461_v4_two_secret_admission_and_b_setup", async () => {
+  for (const [bToken, state] of [
+    [undefined, "absent"],
+    ["synthetic", "present"],
   ] as const) {
     const c = bComposition();
-    Object.assign(c.a.setup, { bToken, aEmail });
+    Object.assign(c.a.setup, { bToken });
     const summary = await c.summary();
     expect(summary.bSetup).toBe(state);
     if (state !== "present") {
       expect(c.calls).toEqual([]);
       expect(summary.results.B).toBe("pending setup");
-      expect(summary.success).toBe(state === "absent");
+      expect(summary.success).toBe(true);
     }
   }
 });
 it.each(["init", "marker", "after-write"])(
-  "TestBR461_v3_three_secret_admission_and_b_setup B 401 at %s",
+  "TestBR461_v4_two_secret_admission_and_b_setup B 401 at %s",
   async (stage) => {
     const c = bComposition();
     const route = stage === "init" ? "b-init" : "b-item";
@@ -537,7 +532,7 @@ it.each(["init", "marker", "after-write"])(
     }
   },
 );
-it("TestBR461_v3_three_secret_admission_and_b_setup account isolation", async () => {
+it("TestBR461_v4_two_secret_admission_and_b_setup account isolation", async () => {
   for (const bLost of [false, true]) {
     const c = bComposition();
     if (bLost)
@@ -573,30 +568,26 @@ it("TestBR461_v3_three_secret_admission_and_b_setup account isolation", async ()
   ).toEqual([]);
   expect(c.writes.some((x) => x.route === "b-trash-purge")).toBe(true);
 });
-it("TestBR461_v3_three_secret_admission_and_b_setup private file boundary", () => {
-  for (const variant of ["partial", "invalid", "present"]) {
+it("TestBR461_v4_two_secret_admission_and_b_setup private file boundary", () => {
+  for (const present of [false, true]) {
     const directory = mkdtempSync(join(tmpdir(), "qualification-b-boundary-"));
     writeFileSync(join(directory, "a-token"), "private-canary", {
       mode: 0o600,
     });
-    writeFileSync(join(directory, "b-token"), "private-B-canary", {
-      mode: 0o600,
+    if (present)
+      writeFileSync(join(directory, "b-token"), "private-B-canary", {
+        mode: 0o600,
+      });
+    expect(loadSetup(directory)).toEqual({
+      token: "private-canary",
+      ...(present ? { bToken: "private-B-canary" } : {}),
     });
-    const email =
-      variant === "invalid"
-        ? " " + ["synthetic-a", "invalid"].join("@")
-        : ["synthetic-a", "invalid"].join("@");
-    if (variant !== "partial")
-      writeFileSync(join(directory, "a-email"), email, { mode: 0o600 });
-    const setup = loadSetup(directory);
-    expect(setup).toEqual(
-      variant === "present"
-        ? { token: "private-canary", bToken: "private-B-canary", aEmail: email }
-        : { token: "private-canary", bSetup: variant },
-    );
+    writeFileSync(join(directory, "a-email"), "<EMAIL>", { mode: 0o600 });
+    expect(() => loadSetup(directory)).toThrow();
   }
 });
-it("TestBR461_v3_three_secret_admission_and_b_setup B init failures", async () => {
+
+it("TestBR461_v4_two_secret_admission_and_b_setup B init failures", async () => {
   for (const fault of ["timeout", "503", "429", "two-drives"]) {
     const c = bComposition();
     const request = c.provider.request.bind(c.provider);
@@ -645,7 +636,7 @@ it("TestBR461_v3_three_secret_admission_and_b_setup B init failures", async () =
   }
 });
 
-it("TestBR471_v4_B_dispatch_checkpoints_before_provider_without_finalizer", async () => {
+it("TestBR471_v6_B_dispatch_checkpoints_before_provider_without_finalizer", async () => {
   const c = bComposition();
   let checkpoint: ReturnType<typeof validateSummary> | undefined;
   c.deps.checkpoint = async (summary) => {

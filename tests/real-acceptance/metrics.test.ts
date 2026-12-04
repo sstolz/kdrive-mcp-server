@@ -370,7 +370,7 @@ it.each(
   },
 );
 
-it("TestBR467_v3_direct_call_pacing_and_budget_bounds", async () => {
+it("TestBR467_v4_direct_call_pacing_and_budget_bounds", async () => {
   let time = 0;
   const op = new Operator({
     now: () => time,
@@ -398,7 +398,7 @@ it("TestBR467_v3_direct_call_pacing_and_budget_bounds", async () => {
   expect(op.maximumWindow).toBeLessThanOrEqual(50);
   expect(time).toBeLessThanOrEqual(1_960_000);
 });
-it("TestBR467_v3_direct_call_pacing_and_budget_bounds shared finalizer", async () => {
+it("TestBR467_v4_direct_call_pacing_and_budget_bounds shared finalizer", async () => {
   let time = 0;
   const clock = {
     now: () => time,
@@ -436,7 +436,7 @@ it("TestBR467_v3_direct_call_pacing_and_budget_bounds shared finalizer", async (
 });
 
 import { bComposition } from "./b-double.ts";
-it("TestBR467_v3_direct_call_pacing_and_budget_bounds bounded B scripts", async () => {
+it("TestBR467_v4_direct_call_pacing_and_budget_bounds bounded B scripts", async () => {
   const c = bComposition();
   c.items.set(2, { ...c.items.get(3), id: 2, parent_id: 1, name: "Private" });
   c.items.get(3)!.parent_id = 2;
@@ -468,8 +468,8 @@ it("TestBR467_v3_direct_call_pacing_and_budget_bounds bounded B scripts", async 
   const summary = await c.summary();
   expect(summary.results.B).toBe("qualified");
   // The conservative table also allocates the single lost-create reconciliation.
-  expect(c.operator.snapshot().bProbeCount + 1).toBe(42);
-  expect(c.operator.snapshot().bCleanupCount).toBe(13);
+  expect(c.operator.snapshot().bProbeCount + 1).toBe(43);
+  expect(c.operator.snapshot().bCleanupCount).toBe(14);
   const cleanup = bComposition();
   let listings = 0,
     cleanupShares = 0;
@@ -490,13 +490,6 @@ it("TestBR467_v3_direct_call_pacing_and_budget_bounds bounded B scripts", async 
             access: "user",
             right: "write",
             status: "active",
-            email: cleanup.email,
-          },
-          {
-            id: 39,
-            access: "invitation",
-            right: "write",
-            status: "pending",
             email: cleanup.email,
           },
         ],

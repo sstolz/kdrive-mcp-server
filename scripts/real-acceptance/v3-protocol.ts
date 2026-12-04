@@ -2,9 +2,8 @@ import type { Reply } from "./probe-protocol.ts";
 
 export const MUTATIONS = [
   "b-directory",
-  "b-invitation",
+  "b-share",
   "b-access-delete",
-  "b-invitation-delete",
   "b-trash",
   "b-trash-purge",
   "directory",
@@ -99,6 +98,17 @@ export function shareAbsence(reply?: Reply): ShareAbsence {
 export const absent = (form: ShareAbsence): form is "http-404" | "null-data" =>
   form === "http-404" || form === "null-data";
 
+function mutationSucceeded(alias: (typeof MUTATIONS)[number], reply: Reply) {
+  if (alias !== "b-share") return definite(reply);
+  const data = reply.raw ? reply.raw.data : reply.data;
+  return (
+    reply.status >= 200 &&
+    reply.status < 300 &&
+    Array.isArray(data) &&
+    data.length === 1 &&
+    (data[0] as Record<string, unknown> | null | undefined)?.result === true
+  );
+}
 export function recordFailure(
   failures: MutationFailures,
   alias: (typeof MUTATIONS)[number],
@@ -112,12 +122,7 @@ export function recordFailure(
     alias === "b-trash-purge";
   if (
     reply &&
-    ((definite(reply) &&
-      (alias !== "b-invitation" ||
-        (Array.isArray(reply.data) &&
-          reply.data.length === 1 &&
-          (reply.data[0] as Record<string, unknown> | null | undefined)
-            ?.result === "success"))) ||
+    (mutationSucceeded(alias, reply) ||
       (emptyDelete &&
         reply.status >= 200 &&
         reply.status < 300 &&

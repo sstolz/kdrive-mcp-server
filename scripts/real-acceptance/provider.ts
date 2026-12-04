@@ -40,10 +40,11 @@ export async function productionProvider(
     "b-item": ["GET"],
     "b-children": ["GET"],
     "b-access": ["GET"],
+    "b-users": ["GET"],
+    "b-invitations": ["GET"],
     "b-directory": ["POST"],
-    "b-invitation": ["POST"],
+    "b-share": ["POST"],
     "b-access-delete": ["DELETE"],
-    "b-invitation-delete": ["DELETE"],
     "b-trash": ["DELETE"],
     "b-trash-read": ["GET"],
     "b-trash-purge": ["DELETE"],
@@ -104,17 +105,12 @@ export async function productionProvider(
   }
   function accessRoute(alias: Alias, params: Params): Route {
     const drive = id(params.drive);
-    if (alias === "b-invitation-delete")
-      return {
-        template: "/2/drive/{d}/users/invitation/{id}",
-        target: `/2/drive/${drive}/users/invitation/${id(params.access)}`,
-      };
     const file = id(params.id);
     let suffix = "",
       templateSuffix = "";
-    if (alias === "b-invitation") {
-      suffix = "/invitations";
-      templateSuffix = suffix;
+    if (alias === "b-share") {
+      suffix = "/users?lang=en";
+      templateSuffix = "/users";
     }
     if (alias === "b-access-delete") {
       suffix = "/users/" + id(params.access);
@@ -125,21 +121,33 @@ export async function productionProvider(
       target: `/2/drive/${drive}/files/${file}/access${suffix}`,
     };
   }
+  function trashReadRoute(params: Params, driveId: string): Route {
+    const trashFilter =
+      params.parent === undefined
+        ? ""
+        : "directory_id=" + id(params.parent) + "&";
+    return params.id === undefined
+      ? {
+          template: "/3/drive/{d}/trash",
+          target: `/3/drive/${driveId}/trash?${trashFilter}limit=50`,
+        }
+      : routes.trash(params.drive, Number(id(params.id)));
+  }
   function route(
     alias: Alias,
     params: Params,
     method: string,
     body: unknown,
   ): Route {
+    if (alias === "b-users" || alias === "b-invitations") {
+      const suffix = alias === "b-users" ? "" : "/invitation";
+      return {
+        template: "/2/drive/{d}/users" + suffix,
+        target: `/2/drive/${id(params.drive)}/users${suffix}?page=1&per_page=100`,
+      };
+    }
     if (alias === "shared-with-me") return routes.sharedWithMe(params.cursor);
-    if (
-      [
-        "b-invitation",
-        "b-access",
-        "b-access-delete",
-        "b-invitation-delete",
-      ].includes(alias)
-    )
+    if (["b-share", "b-access", "b-access-delete"].includes(alias))
       return accessRoute(alias, params);
     if (alias.startsWith("b-"))
       return route(alias.slice(2) as Alias, params, method, body);
@@ -163,18 +171,8 @@ export async function productionProvider(
         return routes.download(params.drive, Number(id(params.id)));
       case "trash":
         return mutationRoutes.trash(params.drive, Number(id(params.id)));
-      case "trash-read": {
-        const trashFilter =
-          params.parent === undefined
-            ? ""
-            : "directory_id=" + id(params.parent) + "&";
-        return params.id === undefined
-          ? {
-              template: "/3/drive/{d}/trash",
-              target: `/3/drive/${driveId}/trash?${trashFilter}limit=50`,
-            }
-          : routes.trash(params.drive, Number(id(params.id)));
-      }
+      case "trash-read":
+        return trashReadRoute(params, driveId);
       case "create":
       case "upload":
       case "timestamp": {

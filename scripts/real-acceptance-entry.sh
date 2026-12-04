@@ -7,11 +7,10 @@ mode=${1-}
 docker=${2-}
 case "$mode" in admit|qualification|finalize|publish) ;; *) fail ;; esac
 # Copies are deliberately unexported before the first Docker/Compose process.
-unset account_a_token account_a_email account_a_identity account_a_drives account_probe account_b_token account_b_identity account_b_drives
+unset account_a_token account_a_identity account_a_drives account_probe account_b_token account_b_identity account_b_drives
 account_a_token=${ACCEPTANCE_A_TOKEN-}
 account_b_token=${ACCEPTANCE_B_TOKEN-}
-account_a_email=${ACCEPTANCE_A_EMAIL-}
-unset ACCEPTANCE_A_TOKEN ACCEPTANCE_A_EMAIL ACCEPTANCE_B_EMAIL ACCEPTANCE_A_IDENTITY ACCEPTANCE_A_DRIVES ACCEPTANCE_PROBE ACCEPTANCE_B_TOKEN ACCEPTANCE_B_IDENTITY ACCEPTANCE_B_DRIVES
+unset ACCEPTANCE_A_TOKEN ACCEPTANCE_B_EMAIL ACCEPTANCE_A_IDENTITY ACCEPTANCE_A_DRIVES ACCEPTANCE_PROBE ACCEPTANCE_B_TOKEN ACCEPTANCE_B_IDENTITY ACCEPTANCE_B_DRIVES
 checkout=$(pwd -P)
 for name in .env compose.override.yaml compose.override.yml docker-compose.override.yaml docker-compose.override.yml GNUmakefile; do
   test ! -e "$name" && test ! -L "$name" || fail
@@ -76,7 +75,7 @@ if test "$mode" = finalize; then
   fi
   if test -d "$root"; then
     # Only this invocation's fixed private files; never broad provider cleanup.
-    rm -f "$root/a-token" "$root/b-token" "$root/a-email"
+    rm -f "$root/a-token" "$root/b-token"
     rmdir "$root" || fail
   fi
   if test -d "$recovery"; then
@@ -94,7 +93,7 @@ mkdir "$root" "$recovery"
 cleanup() {
   # B credentials and its durable journal survive a killed operator until finalization.
   if test ! -f "$recovery/b-state"; then
-    rm -f "$root/a-token" "$root/b-token" "$root/a-email"
+    rm -f "$root/a-token" "$root/b-token"
     rmdir "$root" 2>/dev/null || true
     rmdir "$recovery" 2>/dev/null || true
   fi
@@ -103,8 +102,7 @@ trap cleanup EXIT
 trap 'exit 1' HUP INT TERM
 printf '%s' "$account_a_token" > "$root/a-token"
 if test -n "$account_b_token"; then printf '%s' "$account_b_token" > "$root/b-token"; fi
-if test -n "$account_a_email"; then printf '%s' "$account_a_email" > "$root/a-email"; fi
-unset account_a_token account_a_email account_a_identity account_a_drives account_probe account_b_token account_b_identity account_b_drives
+unset account_a_token account_a_identity account_a_drives account_probe account_b_token account_b_identity account_b_drives
 case "${GITHUB_RUN_ID-}:${GITHUB_RUN_ATTEMPT-}:${GITHUB_SHA-}" in *[!0-9a-f:]*|'') fail ;; esac
 RA_SECRET_DIR=$root
 RA_EVIDENCE_DIR=$checkout/artifacts/real-acceptance-summary-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}-${GITHUB_SHA}

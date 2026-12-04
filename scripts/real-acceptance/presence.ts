@@ -1,5 +1,9 @@
 /** BR-472: presence records property existence, never its value or validity. */
 export const PRESENCE_FIELDS = [
+  "userRole",
+  "userStatus",
+  "invitationStatus",
+  "invitationFileId",
   "accessId",
   "accessKind",
   "accessRight",
@@ -100,7 +104,7 @@ export class Presence {
     ] as const)
       this.flag(key, data, name);
   }
-  private observeAccess(route: string, value: unknown) {
+  private observeAccess(value: unknown) {
     const data = record(value).data;
     const values: unknown[] = Array.isArray(data)
       ? (data as unknown[])
@@ -109,7 +113,7 @@ export class Presence {
         );
     for (const value of values) {
       const entry = record(value);
-      const access = route === "b-invitation" ? record(entry.access) : entry;
+      const access = entry;
       for (const [key, name] of [
         ["accessId", "id"],
         ["accessKind", "access"],
@@ -120,15 +124,29 @@ export class Presence {
     }
   }
   private observeB(route: string, value: unknown) {
-    if (route === "b-invitation" || route === "b-access")
-      this.observeAccess(route, value);
+    if (route === "b-access") this.observeAccess(value);
     const data = record(value).data;
+    this.observeDriveListing(route, data);
     if (route === "shared-with-me") {
       for (const entry of Array.isArray(data) ? data : [])
         this.flag("sharedDriveId", record(entry), "drive_id");
     }
     if (route === "b-item")
       this.flag("capCanWrite", record(record(data).capabilities), "can_write");
+  }
+  private observeDriveListing(route: string, data: unknown) {
+    if (!Array.isArray(data)) return;
+    for (const value of data) {
+      const entry = record(value);
+      if (route === "b-users") {
+        this.flag("userRole", entry, "role");
+        this.flag("userStatus", entry, "status");
+      }
+      if (route === "b-invitations") {
+        this.flag("invitationStatus", entry, "status");
+        this.flag("invitationFileId", entry, "file_id");
+      }
+    }
   }
   private observeItem(data: Record<string, unknown>) {
     for (const [key, name] of [

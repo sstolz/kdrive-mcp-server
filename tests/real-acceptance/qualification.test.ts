@@ -1185,7 +1185,7 @@ it("TestBR473_product_headers_and_bodyless_delete v3 share and timestamp wire", 
 });
 
 import { bComposition, qualifiedAProtocol } from "./b-double.ts";
-it("TestBR465_v3_inventory_with_b_external_drive", async () => {
+it("TestBR465_v5_inventory_with_b_external_drive", async () => {
   for (const fault of ["none", "timeout", "401", "503", "shape"]) {
     const c = bComposition();
     c.a.init.data = {
@@ -1217,7 +1217,7 @@ it("TestBR465_v3_inventory_with_b_external_drive", async () => {
   };
   expect((await c.summary()).results.inventory).toBe("not qualified");
 });
-it("TestBR475_b_boundary_identity_and_distinctness", async () => {
+it("TestBR475_v2_b_boundary_identity_and_distinctness", async () => {
   const c = bComposition();
   const summary = await c.summary();
   expect(summary.bQualification).toMatchObject({
@@ -1251,14 +1251,14 @@ it.each([
   "two-markers",
   "zero-drive",
   "extra-drive",
-])("TestBR475_b_boundary_identity_and_distinctness %s", async (fault) => {
+])("TestBR475_v2_b_boundary_identity_and_distinctness %s", async (fault) => {
   const d = bComposition();
   bBoundaryFault(d, fault);
   const result = await d.summary();
   expect(result.results.B).toBe(
     ["drive", "actor"].includes(fault) ? "failed" : "not qualified",
   );
-  expect(d.calls.filter((x) => x.route === "b-invitation")).toEqual([]);
+  expect(d.calls.filter((x) => x.route === "b-share")).toEqual([]);
   if (fault !== "actor") expect(d.writes).toEqual([]);
   if (fault === "drive")
     expect(result.bQualification).toMatchObject({
@@ -1288,7 +1288,7 @@ it.each([
     });
 });
 
-it("TestBR475_b_boundary_identity_and_distinctness init identity refusal", async () => {
+it("TestBR475_v2_b_boundary_identity_and_distinctness init identity refusal", async () => {
   const c = bComposition();
   c.init.data = { drives: [{ id: 202, role: "admin" }], user: { id: 99 } };
   const summary = await c.summary();
@@ -1304,7 +1304,7 @@ it("TestBR475_b_boundary_identity_and_distinctness init identity refusal", async
   expect(c.journal.entries.filter((x) => x.route.startsWith("b-"))).toEqual([]);
 });
 
-it("TestBR476_b_sequencing_and_preconditions", async () => {
+it("TestBR476_v3_b_sequencing_and_preconditions", async () => {
   const c = bComposition();
   const result = await c.summary();
   expect(result.bQualification.preconditions).toBe("met");
@@ -1364,7 +1364,7 @@ it("TestBR476_b_sequencing_and_preconditions", async () => {
 
 import { BProbe } from "../../scripts/real-acceptance/b-probe.ts";
 it.each(["unresolved", "cleanup"] as const)(
-  "TestBR476_b_sequencing_and_preconditions A %s alone",
+  "TestBR476_v3_b_sequencing_and_preconditions A %s alone",
   async (fault) => {
     const c = bComposition();
     const a = await c.a.run();
@@ -1391,7 +1391,7 @@ it.each(["unresolved", "cleanup"] as const)(
     } else {
       expect(c.writes.map((x) => x.route)).toEqual([
         "b-directory",
-        "b-invitation",
+        "b-share",
         "b-access-delete",
         "b-trash",
         "b-trash-purge",
@@ -1403,7 +1403,7 @@ it.each(["unresolved", "cleanup"] as const)(
           .map((x) => x.operation),
       ).toEqual([
         "b-directory",
-        "b-invitation",
+        "b-share",
         "revoke",
         "b-trash",
         "b-trash-purge",
@@ -1411,7 +1411,7 @@ it.each(["unresolved", "cleanup"] as const)(
     }
   },
 );
-it("TestBR476_b_sequencing_and_preconditions A phase 429", async () => {
+it("TestBR476_v3_b_sequencing_and_preconditions A phase 429", async () => {
   const c = bComposition();
   c.a.before.push((x) =>
     x.route === "versions" ? { status: 429 } : undefined,
@@ -1427,7 +1427,7 @@ it("TestBR476_b_sequencing_and_preconditions A phase 429", async () => {
   expect(c.calls.map((x) => x.route)).toEqual(["b-init"]);
   expect(c.writes).toEqual([]);
 });
-it("TestBR476_b_sequencing_and_preconditions A shared listing 503", async () => {
+it("TestBR476_v3_b_sequencing_and_preconditions A shared listing 503", async () => {
   const c = bComposition();
   c.before.push((x) =>
     x.route === "shared-with-me" ? { status: 503 } : undefined,
@@ -1448,9 +1448,8 @@ it("TestBR464_v4_closed_mutation_tables", async () => {
   for (const write of c.writes) {
     expect([
       "b-directory",
-      "b-invitation",
+      "b-share",
       "b-access-delete",
-      "b-invitation-delete",
       "b-trash",
       "b-trash-purge",
     ]).toContain(write.route);
@@ -1458,13 +1457,13 @@ it("TestBR464_v4_closed_mutation_tables", async () => {
     if (write.route === "b-directory") expect(write.params.parent).toBe(3);
     else expect(write.params.id).toBe(c.folder());
   }
-  expect(c.calls.find((x) => x.route === "b-invitation")?.body).toEqual({
-    emails: [c.email],
+  expect(c.calls.find((x) => x.route === "b-share")?.body).toEqual({
+    user_ids: [9],
     right: "write",
   });
 });
 
-it("TestBR477_b_invitation_and_a_visibility", async () => {
+it("TestBR477_v3_b_share_and_a_visibility", async () => {
   for (const invitation of [
     "accepted",
     "pending",
@@ -1473,9 +1472,19 @@ it("TestBR477_b_invitation_and_a_visibility", async () => {
   ] as const) {
     const c = bComposition({ invitation });
     const summary = await c.summary();
-    expect(summary.bQualification.invitation).toBe(invitation);
+    expect(summary.bQualification.share).toBe(
+      invitation === "accepted"
+        ? "granted"
+        : invitation === "pending"
+          ? "pending"
+          : "contradiction",
+    );
     expect(summary.results.B).toBe(
-      invitation === "accepted" ? "qualified" : "not qualified",
+      invitation === "accepted"
+        ? "qualified"
+        : invitation === "pending"
+          ? "not qualified"
+          : "failed",
     );
   }
   for (const status of [401, 403, 404]) {
@@ -1491,22 +1500,17 @@ it("TestBR477_b_invitation_and_a_visibility", async () => {
   }
   for (const result of ["error", "asynchronous", "synthetic", undefined]) {
     const c = bComposition({ invitation: "pending" });
+    // JSON serialization omits undefined, exercising an absent result field.
     c.before.push((x) =>
-      x.route === "b-invitation"
-        ? { status: 201, data: [{ result }], result: "success" }
+      x.route === "b-share"
+        ? jsonReply({ data: [{ result }], result: "success" }, 201)
         : undefined,
     );
     const summary = await c.summary();
-    expect(summary.bQualification.invitationResult).toBe(
-      result === undefined
-        ? "missing"
-        : result === "asynchronous"
-          ? "asynchronous"
-          : "other",
+    expect(summary.bQualification.shareResult).toBe(
+      result === undefined ? "missing" : "other",
     );
-    expect(summary.bQualification.invitation).toBe(
-      [undefined, "asynchronous"].includes(result) ? "uncertain" : "refused",
-    );
+    expect(summary.bQualification.share).toBe("uncertain");
   }
 });
 
@@ -1556,7 +1560,7 @@ function listingFault(variant: string, reply: Reply) {
   return { status: 200, raw, data: raw.data };
 }
 it.each(Object.keys(listingDiagnoses))(
-  "TestBR477_b_invitation_and_a_visibility listing diagnostics %s",
+  "TestBR477_v3_b_share_and_a_visibility listing diagnostics %s",
   async (variant) => {
     const c = bComposition();
     let listings = 0;
@@ -1577,13 +1581,13 @@ it.each(Object.keys(listingDiagnoses))(
             ? "keyed"
             : "array",
     );
-    expect(summary.bQualification.invitation).toBe(
-      variant === "keyed" ? "accepted" : "uncertain",
+    expect(summary.bQualification.share).toBe(
+      variant === "keyed" ? "granted" : "uncertain",
     );
   },
 );
 
-it("TestBR477_b_invitation_and_a_visibility invitation failures and contradictions", async () => {
+it("TestBR477_v3_b_share_and_a_visibility invitation failures and contradictions", async () => {
   for (const variant of [
     "already",
     "error",
@@ -1601,7 +1605,7 @@ it("TestBR477_b_invitation_and_a_visibility invitation failures and contradictio
   ]) {
     const c = bComposition();
     c.faults.push((x) => {
-      if (x.route !== "b-invitation") return undefined;
+      if (x.route !== "b-share") return undefined;
       if (variant === "timeout") throw new Error("synthetic-provider-message");
       if (/^\d+$/u.test(variant)) return { status: Number(variant) };
       const result =
@@ -1628,18 +1632,18 @@ it("TestBR477_b_invitation_and_a_visibility invitation failures and contradictio
       };
     });
     const summary = await c.summary();
-    expect(summary.bQualification.invitation).toBe(
+    expect(summary.bQualification.share).toBe(
       variant === "429" ? "uncertain" : "contradiction",
     );
     expect(summary.results.B).toBe(
       variant === "429" ? "not qualified" : "failed",
     );
-    expect(c.writes.filter((x) => x.route === "b-invitation")).toHaveLength(1);
+    expect(c.writes.filter((x) => x.route === "b-share")).toHaveLength(1);
     expect(JSON.stringify(summary)).not.toContain("synthetic-provider-result");
     expect(JSON.stringify(summary)).not.toContain("synthetic-provider-message");
   }
 });
-it("TestBR477_b_invitation_and_a_visibility unverified A answers", async () => {
+it("TestBR477_v3_b_share_and_a_visibility unverified A answers", async () => {
   for (const route of ["shared-with-me", "b-item"] as const)
     for (const fault of [
       "timeout",
@@ -1715,19 +1719,18 @@ function inventoryAdmitted(
     drives.filter((drive) => drive.role !== "external").length !== 1
   )
     return false;
-  if (setup === "fault") return true;
+  if (setup === "fault" || setup === "absent") return true;
   if (drives.length === 1) return true;
   return (
     setup === "known" && drives.length === 2 && drives[1] === matrixExternal
   );
 }
 it.each(inventoryCases)(
-  "TestBR465_v3_inventory_with_b_external_drive complete matrix $setup $drives",
+  "TestBR465_v5_inventory_with_b_external_drive complete matrix $setup $drives",
   async ({ setup, drives }) => {
     const c = bComposition();
     c.a.init.data = { drives };
-    if (setup === "absent")
-      Object.assign(c.a.setup, { bToken: undefined, aEmail: undefined });
+    if (setup === "absent") Object.assign(c.a.setup, { bToken: undefined });
     if (setup === "fault")
       c.before.push((x) =>
         x.route === "b-init" ? { status: 503 } : undefined,
@@ -1830,7 +1833,7 @@ it.each([
   "no-write",
   "no-capability",
 ])(
-  "TestBR477_b_invitation_and_a_visibility private actor and visibility predicates %s",
+  "TestBR477_v3_b_share_and_a_visibility private actor and visibility predicates %s",
   async (variant) => {
     const c = bComposition();
     const listing = { count: 0 };
@@ -1839,9 +1842,9 @@ it.each([
     );
     const summary = await c.summary();
     expect(summary.results.B).toBe(
-      variant === "case"
+      ["case", "other-email"].includes(variant)
         ? "qualified"
-        : ["actor", "other-email", "team", "read", "two"].includes(variant)
+        : ["actor", "team", "read", "two"].includes(variant)
           ? "failed"
           : "not qualified",
     );
@@ -1854,7 +1857,7 @@ it.each([
   },
 );
 
-it("TestBR475_b_boundary_identity_and_distinctness post-create init contradiction", async () => {
+it("TestBR475_v2_b_boundary_identity_and_distinctness post-create init contradiction", async () => {
   const c = bComposition();
   c.init.data = { drives: [{ id: 202, role: "admin" }], user: { id: 19 } };
   c.faults.push((call, reply) =>
@@ -1879,7 +1882,7 @@ it("TestBR475_b_boundary_identity_and_distinctness post-create init contradictio
   expect(c.items.has(c.folder())).toBe(false);
 });
 
-it("TestBR475_b_init_persists_only_user_id", async () => {
+it("TestBR475_v2_b_init_persists_only_user_id", async () => {
   const c = bComposition();
   c.init.data = {
     drives: [{ id: 202, role: "admin" }],
@@ -1906,7 +1909,7 @@ it("TestBR475_b_init_persists_only_user_id", async () => {
 });
 
 it.each([false, true])(
-  "TestBR475_b_persistence_failure_preserves_A after-write=%s",
+  "TestBR475_v2_b_persistence_failure_preserves_A after-write=%s",
   async (afterWrite) => {
     const c = bComposition();
     let failed = false;
@@ -1929,7 +1932,7 @@ it.each([false, true])(
   },
 );
 
-it("TestBR475_b_write_persistence_failure_prevents_provider_dispatch", async () => {
+it("TestBR475_v2_b_write_persistence_failure_prevents_provider_dispatch", async () => {
   const c = bComposition();
   c.deps.persistB = (state) => {
     if (state.dispatched) throw new Error("synthetic persistence failure");

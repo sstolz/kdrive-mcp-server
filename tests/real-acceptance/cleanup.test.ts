@@ -1084,7 +1084,7 @@ it.each([undefined, null, {}, 88])(
 );
 
 import { bComposition } from "./b-double.ts";
-it("TestBR478_b_revocation_and_cleanup_proof", async () => {
+it("TestBR478_v3_b_revocation_and_cleanup_proof", async () => {
   for (const invitation of ["accepted", "pending"] as const) {
     const c = bComposition({ invitation });
     const summary = await c.summary();
@@ -1096,9 +1096,7 @@ it("TestBR478_b_revocation_and_cleanup_proof", async () => {
     const dispatched = c.a.journal.entries.filter(
       (x) => x.state === "dispatched",
     );
-    expect(dispatched.filter((x) => x.route === "b-invitation")).toHaveLength(
-      1,
-    );
+    expect(dispatched.filter((x) => x.route === "b-share")).toHaveLength(1);
     const operations = dispatched
       .filter((x) => x.route.startsWith("b-"))
       .map((x) => x.operation);
@@ -1107,7 +1105,7 @@ it("TestBR478_b_revocation_and_cleanup_proof", async () => {
   for (const fault of ["delete", "listing", "purge", "share"]) {
     const c = bComposition({ invitation: "pending" });
     c.before.push((x) => {
-      if (fault === "delete" && x.route === "b-invitation-delete")
+      if (fault === "delete" && x.route === "b-access-delete")
         return { status: 404 };
       if (fault === "listing" && x.route === "b-access") return { status: 503 };
       if (fault === "purge" && x.route === "b-trash-purge")
@@ -1131,7 +1129,7 @@ import { BProbe, type BState } from "../../scripts/real-acceptance/b-probe.ts";
 import { Operator } from "../../scripts/real-acceptance/operator.ts";
 import { Journal } from "../../scripts/real-acceptance/probe.ts";
 it.each(["multiple-users", "unqualified-listing"] as const)(
-  "TestBR478_b_revocation_and_cleanup_proof listing 1 %s",
+  "TestBR478_v3_b_revocation_and_cleanup_proof listing 1 %s",
   async (fault) => {
     const c = bComposition({ invitation: "pending" });
     c.before.push((x) => {
@@ -1161,7 +1159,7 @@ it.each(["multiple-users", "unqualified-listing"] as const)(
     );
     expect(c.writes.map((x) => x.route)).toEqual([
       "b-directory",
-      "b-invitation",
+      "b-share",
       "b-trash",
       "b-trash-purge",
     ]);
@@ -1170,47 +1168,49 @@ it.each(["multiple-users", "unqualified-listing"] as const)(
       .map((x) => x.operation);
     expect(operations).toEqual([
       "b-directory",
-      "b-invitation",
+      "b-share",
       "b-trash",
       "b-trash-purge",
     ]);
     expect(
       c.journal.entries.some((x) =>
-        ["cleanup-user", "cleanup-invitation"].includes(x.operation ?? ""),
+        ["cleanup-user", "cleanup-user"].includes(x.operation ?? ""),
       ),
     ).toBe(false);
   },
 );
-it("TestBR478_b_revocation_and_cleanup_proof invitation delete 404 is unqualified", async () => {
+it("TestBR478_v3_b_revocation_and_cleanup_proof invitation delete 404 is unqualified", async () => {
   const c = bComposition({ invitation: "pending" });
   c.before.push((x) =>
-    x.route === "b-invitation-delete" ? { status: 404 } : undefined,
+    x.route === "b-access-delete" ? { status: 404 } : undefined,
   );
   const summary = await c.summary();
-  expect(summary.mutationFailureStatus["b-invitation-delete"]).toBe("404");
+  expect(summary.mutationFailureStatus["b-access-delete"]).toBe("404");
   expect(summary.bQualification).toMatchObject({
     cleanup: "unresolved",
     accessListing: "qualified",
-    invitation: "pending",
+    share: "pending",
   });
   expect(summary.results.B).toBe("failed");
   expect(c.writes.map((x) => x.route)).toEqual([
     "b-directory",
-    "b-invitation",
-    "b-invitation-delete",
+    "b-share",
+    "b-access-delete",
     "b-trash",
     "b-trash-purge",
   ]);
-  expect(
-    c.writes.find((x) => x.route === "b-invitation-delete")?.params,
-  ).toEqual({ drive: 202, id: c.folder(), access: 39 });
+  expect(c.writes.find((x) => x.route === "b-access-delete")?.params).toEqual({
+    drive: 202,
+    id: c.folder(),
+    access: 9,
+  });
   expect(
     c.journal.entries
-      .filter((x) => x.operation === "cleanup-invitation")
+      .filter((x) => x.operation === "cleanup-user")
       .map((x) => x.state),
   ).toEqual(["intent", "dispatched", "ack"]);
 });
-it("TestBR478_b_revocation_and_cleanup_proof post-purge 200 is unresolved", async () => {
+it("TestBR478_v3_b_revocation_and_cleanup_proof post-purge 200 is unresolved", async () => {
   const c = bComposition({ invitation: "pending" });
   c.before.push((x) =>
     x.route === "b-trash-read" &&
@@ -1224,8 +1224,8 @@ it("TestBR478_b_revocation_and_cleanup_proof post-purge 200 is unresolved", asyn
   expect(summary.results.B).toBe("failed");
   expect(c.writes.map((x) => x.route)).toEqual([
     "b-directory",
-    "b-invitation",
-    "b-invitation-delete",
+    "b-share",
+    "b-access-delete",
     "b-trash",
     "b-trash-purge",
   ]);
@@ -1260,10 +1260,9 @@ async function restoreBCleanup(loss: "token-lost" | "reserve") {
     const reached =
       loss === "token-lost"
         ? allocation.bTokenLost
-        : state.attempted.includes("cleanup-invitation") &&
+        : state.attempted.includes("cleanup-user") &&
           allocation.samples.some(
-            ([, row]) =>
-              row.route === "b-invitation-delete" && row.success === 1,
+            ([, row]) => row.route === "b-access-delete" && row.success === 1,
           );
     if (!captured && reached)
       captured = structuredClone({
@@ -1286,7 +1285,7 @@ async function restoreBCleanup(loss: "token-lost" | "reserve") {
   const b = new BProbe(c.setup, c.provider, operator, journal, saved.state);
   return { c, saved, operator, journal, b };
 }
-it("TestBR478_b_revocation_and_cleanup_proof B token loss survives finalizer", async () => {
+it("TestBR478_v3_b_revocation_and_cleanup_proof B token loss survives finalizer", async () => {
   const { c, saved, operator, journal, b } =
     await restoreBCleanup("token-lost");
   expect(saved.state.dispatched).toBe(true);
@@ -1305,7 +1304,7 @@ it("TestBR478_b_revocation_and_cleanup_proof B token loss survives finalizer", a
   expect(c.writes.map((x) => x.route)).toEqual(["b-directory"]);
   expect(journal.entries).toEqual([]);
 });
-it("TestBR478_b_revocation_and_cleanup_proof shared reserve exhausted in finalizer", async () => {
+it("TestBR478_v3_b_revocation_and_cleanup_proof shared reserve exhausted in finalizer", async () => {
   const { c, saved, operator, journal, b } = await restoreBCleanup("reserve");
   // Restore a durable partial cleanup with one shared attempt remaining.
   operator.restore({ ...saved.allocation, bCleanupCount: 15 });
@@ -1321,7 +1320,7 @@ it("TestBR478_b_revocation_and_cleanup_proof shared reserve exhausted in finaliz
   ).toEqual([{ operation: "b-trash", state: "intent" }]);
 });
 it.each(["invitation", "partial-cleanup"])(
-  "TestBR478_b_revocation_and_cleanup_proof finalizer after $0",
+  "TestBR478_v3_b_revocation_and_cleanup_proof finalizer after $0",
   async (loss) => {
     const c = bComposition({ invitation: "pending" });
     let captured:
@@ -1337,12 +1336,11 @@ it.each(["invitation", "partial-cleanup"])(
       const reached =
         loss === "invitation"
           ? allocation.samples.some(
-              ([, row]) => row.route === "b-invitation" && row.success === 1,
+              ([, row]) => row.route === "b-share" && row.success === 1,
             ) && !allocation.bFinalizing
-          : state.attempted.includes("cleanup-invitation") &&
+          : state.attempted.includes("cleanup-user") &&
             allocation.samples.some(
-              ([, row]) =>
-                row.route === "b-invitation-delete" && row.success === 1,
+              ([, row]) => row.route === "b-access-delete" && row.success === 1,
             );
       if (!captured && reached)
         captured = structuredClone({
@@ -1372,18 +1370,18 @@ it.each(["invitation", "partial-cleanup"])(
     await finalizer.cleanup();
     expect(finalizer.state.qualification.cleanup).toBe("clean");
     expect(operator.snapshot().bCleanupCount).toBeLessThanOrEqual(16);
-    expect(c.writes.filter((x) => x.route === "b-invitation")).toHaveLength(1);
-    expect(
-      c.writes.filter((x) => x.route === "b-invitation-delete"),
-    ).toHaveLength(1);
+    expect(c.writes.filter((x) => x.route === "b-share")).toHaveLength(1);
+    expect(c.writes.filter((x) => x.route === "b-access-delete")).toHaveLength(
+      1,
+    );
     expect(
       journal.entries
         .filter((x) => x.state === "dispatched")
-        .every((x) => x.route !== "b-directory" && x.route !== "b-invitation"),
+        .every((x) => x.route !== "b-directory" && x.route !== "b-share"),
     ).toBe(true);
   },
 );
-it("TestBR478_b_revocation_and_cleanup_proof revocation predicates", async () => {
+it("TestBR478_v3_b_revocation_and_cleanup_proof revocation predicates", async () => {
   for (const fault of ["listing", "shares", "item", "init"]) {
     const c = bComposition();
     let revoked = false;
@@ -1439,8 +1437,10 @@ it("TestBR478_b_revocation_and_cleanup_proof revocation predicates", async () =>
           : undefined,
       );
     const summary = await c.summary();
-    expect(summary.bQualification.revocation).toBe("not-proven");
-    expect(summary.results.B).toBe("failed");
+    expect(summary.bQualification.revocation).toBe(
+      fault === "init" ? "proven" : "not-proven",
+    );
+    expect(summary.results.B).toBe(fault === "init" ? "qualified" : "failed");
     expect(c.writes.some((x) => x.route === "b-trash-purge")).toBe(true);
     if (fault === "listing") {
       expect(
@@ -1458,7 +1458,6 @@ it("TestBR478_b_revocation_and_cleanup_proof revocation predicates", async () =>
   const pending = bComposition({ invitation: "pending" });
   await pending.summary();
   expect(
-    pending.writes.find((x) => x.route === "b-invitation-delete")?.params
-      .access,
-  ).toBe(39);
+    pending.writes.find((x) => x.route === "b-access-delete")?.params.access,
+  ).toBe(9);
 });

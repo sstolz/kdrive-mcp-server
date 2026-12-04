@@ -6,8 +6,9 @@ User-facing changes follow Keep a Changelog and Semantic Versioning.
 
 ### Added
 
-- #87 / F-058 v1 (pending acceptance): protected B-to-A invitation, visibility,
-  revocation and cleanup qualification, schema-v4 diagnostics and owner recovery;
+- #87 / F-058 v4 (pending acceptance): protected B-to-A user share, visibility,
+  membership and invitation preconditions, journal-bound revocation and cleanup,
+  schema-v5 diagnostics and owner recovery;
   no full-acceptance claim.
 
 - #87 / F-057 v1 (superseded by F-057 v2 before acceptance): main-only protected A-only provider

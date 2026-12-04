@@ -13,7 +13,7 @@ export function bComposition(
 ) {
   const a = v2Composition();
   const email = ["synthetic-a", "invalid"].join("@");
-  Object.assign(a.setup, { bToken: "private-B-canary", aEmail: email });
+  Object.assign(a.setup, { bToken: "private-B-canary" });
   const items = new Map<number, Record<string, unknown>>();
   items.set(3, {
     id: 3,
@@ -45,8 +45,8 @@ export function bComposition(
     name: "synthetic-entry-name",
   });
   const entry = () => ({
-    id: options.invitation === "pending" ? 39 : 9,
-    access: options.invitation === "pending" ? "invitation" : "user",
+    id: 9,
+    access: "user",
     right: "write",
     status: options.invitation ?? "accepted",
     email,
@@ -78,6 +78,14 @@ export function bComposition(
     switch (route) {
       case "b-init":
         return jsonReply(init);
+      case "b-users":
+        return jsonReply({
+          data: [
+            { id: items.get(3)?.created_by, role: "admin", status: "active" },
+          ],
+        });
+      case "b-invitations":
+        return jsonReply({ data: [] });
       case "b-children":
         return jsonReply({
           result: "success",
@@ -116,7 +124,7 @@ export function bComposition(
           name: call.params.name,
         });
         return jsonReply({ result: "success", data: { id: folder } });
-      case "b-invitation":
+      case "b-share":
         invitation = true;
         sharing = !options.invitation || options.invitation === "accepted";
         return jsonReply(
@@ -125,7 +133,7 @@ export function bComposition(
             data: [
               {
                 id: 777,
-                result: "success",
+                result: true,
                 message: "synthetic-provider-message",
                 access: entry(),
               },
@@ -134,7 +142,6 @@ export function bComposition(
           201,
         );
       case "b-access-delete":
-      case "b-invitation-delete":
         invitation = false;
         sharing = false;
         return { status: 204, emptyBody: true };

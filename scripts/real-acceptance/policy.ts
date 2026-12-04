@@ -10,7 +10,6 @@ export const DOWNLOAD =
 export const SECRET_NAMES = [
   "ACCEPTANCE_A_TOKEN",
   "ACCEPTANCE_B_TOKEN",
-  "ACCEPTANCE_A_EMAIL",
 ] as const;
 function keys(value: Record<string, unknown>, names: string[]) {
   if (Object.keys(value).some((name) => !names.includes(name)))
