@@ -1,5 +1,17 @@
 # Capability map
 
+## Accepted — Read deadline retry
+
+[F-060 v1](features/F-060-read-deadline-retry.md) (#77),
+[BR-088 v2](business-rules/BR-088.md), [BR-193 v2](business-rules/BR-193.md),
+[BR-196 v2](business-rules/BR-196.md) and [BR-482 v1](business-rules/BR-482.md)
+are active: one eligible read deadline restart within the existing three-start
+cap, after authorization and with at least 2,000 ms remaining in the originating
+invocation. Fixed 5,000 ms transport and 10,000 ms invocation deadlines remain;
+streamed bodies, preflight, recording and mutations gain no deadline retries.
+Accepted on main `bf9db8c` on 2026-12-05
+([#77 acceptance](https://github.com/sstolz/kdrive-mcp-server/issues/77#issuecomment-7443437936)). F-060 v1 is done.
+
 ## Accepted — Share and timestamp qualification v3
 
 [F-057 v3](features/F-057-real-acceptance-in-ci.md) (#87),
@@ -103,7 +115,7 @@ are active: permanent payload-free mutation socket error handling,
 immediate unknown settlement and slot release on close without a response,
 and raw-port results only after a final non-1xx response event. Observer totals
 count request attempts, including pre-send failures, with unchanged timing,
-report keys and bounds. The separate read-deadline decision stays open on #77.
+report keys and bounds. The separate read-deadline decision is accepted under F-060 above.
 Accepted on actual main `b249860` on 2026-11-24
 ([#77 acceptance](https://github.com/sstolz/kdrive-mcp-server/issues/77#issuecomment-7143986357)). F-051 v1 is done.
 
