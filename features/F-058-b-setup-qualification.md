@@ -16,11 +16,13 @@ M10's direct-read evidence; product received-list behavior is tracked in
 - Direct A item read replaces listing presence as visibility proof;
   informational `aListing` preserves the listing outcome and real contradictions.
 - Revocation uses item-local 401/403/404 denial, with at most 12 reads in
-  60 seconds; listing absence no longer proves denial. Timing is unmeasured.
+  60 seconds plus a subsequent A init 2xx for token liveness; listing
+  absence no longer proves denial. Timing is unmeasured.
 - Cleanup separates access diagnostics from disposal, confines purge to the
-  exact proven trash item and reports a constant `cleanupBlocker` when unresolved.
+  exact proven trash item and reports `cleanupBlocker` plus independent
+  `disposal`; completed cleanup results survive one finalizer resumption.
   M9's most likely failure path is documented as a hypothesis (D-58-24).
-- Schema v6 adds the two summary fields; v5 was published in M9 and is no
+- Schema v6 adds four summary fields; v5 was published in M9 and is no
   longer changed in place. Rehearsal and two actual-main dispatches remain required.
 - BR-015 v12 incorporates the diagnostic's exact pinned workflow exception,
   replacing its transitional deviation; the diagnostic remains a measurement tool.
@@ -301,7 +303,16 @@ each D6 entry carries `file_id` as a JSON integer naming the shared file
 
 Current standing after M9/M10: API share and A direct readability have
 been observed with A absent from B's user listing. Received-list presence
-is conditional, not a qualification premise. Historical assumptions above
+is conditional, not a qualification premise. In particular M10 invalidates
+A's precondition listing as proof of absence of earlier B shares while A
+is not a drive user. BR-476 v3 check 4 detects listed contradictions only;
+`preconditions: met` does not prove that no earlier B share exists.
+B-side bounds are check 1 (no live marker child), check 3 (no invitation
+on marker/root/Private), and prior cleanup's exact post-purge 404 plus
+classified run-like trash residue (BR-478 v4). They do not form a complete
+current inventory of all old B shares or trash: no new preflight trash
+scan is added. Owner setup/recovery bounds state outside the marker.
+Historical assumptions above
 remain provenance; denial timing, exact real trash metadata and v5 cleanup
 success remain unmeasured. D-58-23/24 bound these risks and fail closed.
 
@@ -357,7 +368,14 @@ rate-ceiling discovery, and broad trash or drive clean-up.
   One additional workflow is admitted only at path
   `.github/workflows/share-diagnostic.yml` and only when its entire parsed
   value equals `DIAGNOSTIC_WORKFLOW` in `scripts/share-diagnostic/workflow.ts`
-  at base main `5f91049` (the exact pinned form, unchanged by v5). This
+  at base main `5f91049` (the exact pinned form, unchanged by v5). The
+  parsed form is independently pinned by SHA-256
+  `ed5d24165b0de5296f2f99feb5f8ea252da7580df3796e872e3ff78d0d78eac6`:
+  canonical UTF-8 JSON, recursively lexicographically sorted object keys,
+  array order preserved, no whitespace or trailing newline. Policy checks
+  the workflow and TS constant against this frozen digest, never just against
+  each other. Changing both together fails; changing the pin requires a
+  versioned policy change. This
   includes main-only dispatch, protected `real-acceptance`, shared fixture
   concurrency, pinned checkout and upload, and exactly the two tokens in
   its sole diagnostic runtime step. No partial match, extra key, altered
@@ -384,7 +402,10 @@ rate-ceiling discovery, and broad trash or drive clean-up.
   (BR-477 v2's item read and BR-478 v2's denial read) is exempt from A
   `tokenLost`: before revocation its 401, 403 or 404 gives `aVisibility:
   absent` (B `not qualified`); after revocation its 401, 403 or 404 is the
-  expected denial. A `tokenLost` stays for A's init and A's
+  expected denial, but alone cannot prove revocation. After the accepted
+  probe denial, BR-478 v4 requires one A init 2xx to establish token liveness;
+  its 401 is A `tokenLost`, without the item-local exemption. A `tokenLost`
+  stays for A's init and A's
   precondition `shared_with_me`; the post-share informational read is exempt. A `tokenLost` on A stops every further non-cleanup call
   of both accounts. After B's first write it makes B `failed`; B's cleanup
   still runs with B's token only and sends no A call (BR-478 v2 step 7 is not
@@ -443,13 +464,13 @@ rate-ceiling discovery, and broad trash or drive clean-up.
   overhead margin: runtime job 55 minutes; isolated evidence job 5
   minutes. Allocation table:
 
-  | Allocation | Attempt cap | Time cap |
-  | --- | --- | --- |
-  | A identity/enumeration, anchor and A-only probes (v2) | 128 | 900,000 ms incl. 60,000 ms quiet start |
-  | A probe cleanup and final verification (v2) | 48 | 600,000 ms |
-  | B probes, including A-side B reads and reconciliation | 60 | 420,000 ms |
-  | B cleanup and final verification | 16 | 160,000 ms incl. 60,000 ms quiet period |
-  | Whole operator | 252 | 2,080,000 ms |
+  | Allocation                                            | Attempt cap | Time cap                                |
+  | ----------------------------------------------------- | ----------- | --------------------------------------- |
+  | A identity/enumeration, anchor and A-only probes (v2) | 128         | 900,000 ms incl. 60,000 ms quiet start  |
+  | A probe cleanup and final verification (v2)           | 48          | 600,000 ms                              |
+  | B probes, including A-side B reads and reconciliation | 60          | 420,000 ms                              |
+  | B cleanup and final verification                      | 16          | 160,000 ms incl. 60,000 ms quiet period |
+  | Whole operator                                        | 252         | 2,080,000 ms                            |
 
   The B rows are reserved only when `bSetup` is `present` and never increase
   the A rows; unused B reserve never increases any probe cap. The operator
@@ -462,17 +483,37 @@ rate-ceiling discovery, and broad trash or drive clean-up.
   marker children 1; drive users 1; drive invitations 1; A precondition
   listing 4; folder create/reconciliation/read-back 3; share 1; access
   listing 1; informational A listing 4; A direct item read 1; revocation
-  1; access listing 1; A denial reads 12 — 50 attempts. There is no
+  1; access listing 1; A denial reads 12; post-denial A init 1 — 51 attempts. There is no
   revocation listing read by A. The 60-attempt probe reserve covers these
-  attempts with 10 attempts of margin; it cannot borrow cleanup attempts.
+  attempts with 9 attempts of margin; it cannot borrow cleanup attempts.
   The 60,000 ms denial window includes all its waits and reads; conservatively
-  50 × 6,200 + 60,000 = 370,000 ms fits the 420,000 ms B probe cap.
+  51 × 6,200 + 60,000 = 376,200 ms fits the 420,000 ms B probe cap.
   Cleanup worst case: access listing 1, access delete 1, access listing 1,
   trash 1, exact trash read 1, positive-control reads 2, exact trash read 1,
   purge 1, exact 404 read 1, invitations 1, A final denial read 1 — 12
-  attempts; uncertain-create recovery adds at most 2, making 14. Both
-  fit the shared 16-attempt/160,000 ms reserve including the
-  60,000 ms quiet period. B init is charged to the B probe row even though
+  attempts; uncertain-create recovery adds at most 2, making 14.
+  For the operator plus one finalizer pass, persist every completed read's
+  result (failures included), proof, step cursor and charged reservation
+  before the next dispatch; never re-read completed access/control/invitation/
+  denial diagnostics. A lost read may be charged without a saved result:
+  at most one such interrupted read is repeated, never a mutation. Before
+  an unsent purge, the finalizer makes one fresh exact trash identity read,
+  even if the operator saved its step-5 re-read; it supersedes that read.
+  Resume missing purge-path work first (folder recovery, trash proof, fresh
+  exact validation, unsent purge or uncertain-purge verification, exact 404).
+  Reserve all remaining mandatory purge-path attempts/time before spending
+  anything on missing diagnostic reads; read each remaining diagnostic at
+  most once only if that reserve remains. An interrupted diagnostic may
+  stay unresolved rather than consume disposal capacity. Saved failures
+  remain failures; skipping a required diagnostic prevents `clean`.
+  Thus the two-pass bound is 12 + 1 interrupted read + 1 fresh validation =
+  14 attempts, or 14 + 1 + 1 = 16 with uncertain-create recovery. At full
+  timeout these cost 86,800 or 99,200 ms; adding the one shared 60,000 ms
+  quiet period gives 146,800 or 159,200 ms, both within 160,000 ms. Loss
+  immediately before purge therefore cannot exhaust its reserve through
+  repeated diagnostics. The finalizer never resets the counters, elapsed
+  time or quiet-period state. No second finalizer pass is authorized.
+  B init is charged to the B probe row even though
   it precedes A's writes. The whole operator cap is the sum of its rows.
   Verified by: AC-01, AC-08;
   `TestBR467_v5_direct_call_pacing_and_budget_bounds`.
@@ -523,6 +564,11 @@ rate-ceiling discovery, and broad trash or drive clean-up.
   unverified | contradiction`;
   `aListing` `not-run | listed | not-listed | contradiction | unverified`;
   `revocation` `not-run | proven | not-proven`;
+  `denialClass` `none | 401 | 403 | 404` (strings, BR-478 v4);
+  `disposal` `not-run | purged | uncertain | not-sent:b-token |
+  not-sent:journal | not-sent:folder-proof | not-sent:trash-identity |
+  not-sent:trash-duplicate | not-sent:trash-proof | not-sent:purge-send |
+  not-sent:budget` (BR-478 v4);
   `cleanup` `not-run | clean | unresolved`;
   `cleanupBlocker` `none | b-token | journal | folder-proof | access-check |
   trash-identity | trash-duplicate | trash-proof | trash-control | purge-send |
@@ -548,7 +594,11 @@ rate-ceiling discovery, and broad trash or drive clean-up.
   `invitationStatus` and `invitationFileId` (D6 fields), with v2 presence
   semantics. Runtime, checkpoints and publisher accept only version 6. They reject
   a missing new field, unknown enum, or `cleanupBlocker` inconsistent with
-  `cleanup` as defined in BR-478 v4. `aListing` describes only the post-share
+  `cleanup` as defined in BR-478 v4. They also reject `disposal` inconsistent
+  with cleanup (`clean` requires `purged`, `not-run` requires `not-run`,
+  `unresolved` forbids `not-run`), or `revocation: proven` with `denialClass:
+  none`. `denialClass` records only the accepted probe denial, independently
+  of the aggregated `b-item` metrics. `aListing` describes only the post-share
   read, never the precondition listing or a later listing. No
   e-mail, user ID, invitation ID, drive ID, folder ID or other file ID (an
   invitation `file_id` included), access entry or drive user `name`,
@@ -561,7 +611,7 @@ rate-ceiling discovery, and broad trash or drive clean-up.
   `actorMatch` `yes`, `share` `granted`, `aVisibility` `visible-write`,
   `revocation` `proven`, `cleanup` `clean`, `tokenLostAccount` `none`, and
   `aListing` `listed`, `not-listed` or `unverified`, `cleanupBlocker`
-  `none`, and
+  `none`, `disposal` `purged`, `denialClass` `401`, `403` or `404`, and
   no 429 in the run (every metric's `rateLimited` count is 0). Runtime,
   checkpoints and publisher reject any summary that claims `qualified`
   with any other combination. The implementation extends the closed metric
@@ -797,7 +847,20 @@ control override supersedes BR-466's per-entry prerequisite at that step.
   qualified with only B's own access and A's direct `b-item` read of the
   exact shared folder on B's drive returns HTTP 401, 403 or 404. These
   statuses are expected item-local denial (never A `tokenLost`), not proof
-  of token validity elsewhere. No other status proves denial. Starting
+  of token validity elsewhere. After accepting the first such denial, send
+  exactly one A init on A's repository-observed route, charged to the B probe
+  row. Revocation additionally requires that read to return 2xx; otherwise
+  it is `not-proven`, B `failed`. A 401 on this init sets A `tokenLost` under
+  BR-461 v5; timeout, transport, redirect or any other non-2xx cannot prove
+  liveness, and 429 retains the global stop. Init snapshot membership never
+  proves revocation. The liveness read follows the accepted denial, outside
+  the denial window, and is not polled or repeated by the finalizer.
+  `denialClass` starts `none`, becomes `401`, `403` or `404` only for that
+  first accepted probe denial, and is never overwritten by visibility or
+  cleanup step-7 reads sharing the `b-item` alias. It reports the denial
+  even if liveness or B access proof fails. `revocation: proven` requires a
+  non-`none` `denialClass` and the post-denial liveness success; no other
+  status proves denial. Starting
   after the delete settles, a single 60,000 ms monotonic window allows at
   most 12 denial reads: first as soon as the access listing settles,
   subsequent dispatches at least
@@ -851,7 +914,10 @@ control override supersedes BR-466's per-entry prerequisite at that step.
   exhausted. Failed access or invitation/listing diagnostics alone never
   suppress it. Persist proof before dispatch; an uncertain purge is never
   resent, only checked by the exact read for 404. A finalizer reuses saved
-  proof but still validates the exact target before an unsent purge.
+  proof but still validates the exact target before an unsent purge. It
+  resumes exactly as BR-467 v5 specifies: completed results are persisted
+  and skipped, purge-path work has priority, at most one interrupted read
+  and one fresh target validation add attempts across the two passes.
   `clean` requires listing 3 qualified with only B's own access, valid
   journal user ID if shared, proven trash/purge with exact 404, qualified
   invitation listing with no run-folder entry and integer `file_id` on
@@ -867,11 +933,31 @@ control override supersedes BR-466's per-entry prerequisite at that step.
   `trash-duplicate`, `trash-proof`, `trash-control`, `purge-send`,
   `purge-proof`, `invitation-check`, `a-denial`, `budget`. A budget refusal
   is `budget` when no earlier proof failed; an unsent mutation caused by
-  persistence is `journal`. Only constants cross the sanitizer, never
-  exception text, URLs, identifiers or provider bodies. Proof failures
+  persistence is `journal`. Mandatory `disposal` reports independently of
+  `cleanupBlocker`:
+  `not-run` iff no B write intent dispatched; `purged` iff exact post-purge
+  404 proves removal; `uncertain` iff purge dispatched but removal is not
+  proven; otherwise `not-sent:<cause>`, where cause is exactly one of
+  `b-token | journal | folder-proof | trash-identity | trash-duplicate |
+  trash-proof | purge-send | budget`. For multiple blockers choose the first
+  in that order among actual causes that prevented purge dispatch; missing
+  proof due solely to a budget refusal is `budget`, not `trash-proof`.
+  Access, invitation and control diagnostics cannot mask this field. Cleanup
+  `clean` requires `disposal: purged`; `not-run` requires `disposal: not-run`.
+  Every step catches unexpected exceptions and records its closed failure:
+  steps 1–3 `access-check`; folder recovery `folder-proof`; trash send/exact
+  trash validation `trash-proof`; control parsing `trash-control` (a proven
+  target contradiction still uses `trash-identity` or `trash-duplicate`);
+  purge before dispatch `purge-send`; purge after dispatch or its verification
+  `purge-proof`; step 6 `invitation-check`; step 7 `a-denial`. Credential,
+  journal and reservation failures retain `b-token`, `journal` and `budget`.
+  A throw never skips later independent steps, including the unfiltered
+  control after a filtered-control throw; proof-dependent writes still
+  require their proof. A control-parsing throw alone therefore does not
+  suppress the step-5 exact read or purge. Only constants cross the sanitizer,
+  never exception text, URLs, identifiers or provider bodies. Proof failures
   remain recorded even when later steps succeed. Verified by: AC-07;
   `TestBR478_v4_b_revocation_and_cleanup_proof`.
-
 ## Acceptance criteria
 
 All tests run against the F-057 provider, GitHub-policy and evidence Doubles
@@ -884,7 +970,10 @@ in normal PR CI; no test calls the real provider.
   either token in any other workflow/job, `toJSON(secrets)`, dynamic secret
   syntax or inherited secrets, When policy validates, Then only the two
   exact protected contexts pass; other identity secrets remain rejected.
-  The diagnostic must equal the pinned whole parsed form, not a subset.
+  The diagnostic and its editable TS constant must each match BR-015 v12's
+  frozen canonical-JSON digest from base `5f91049`. Mutating both together
+  still fails; the test's literal expected digest is independent of the TS
+  constant and the workflow. The unmodified base parsed form matches it.
   The qualification job/run/finalizer timeouts are exactly 55/35/5 minutes;
   old 53/33 and any altered value are rejected. Verified by:
   `TestBR015_v12_acceptance_secret_policy`,
@@ -910,7 +999,12 @@ in normal PR CI; no test calls the real provider.
   revocation, and an A `shared_with_me` answering 401 after B's folder
   create, Then the item-read cases give `aVisibility: absent`, B `not
   qualified` and `tokenLostAccount: none`; the denial-read 401 counts as the
-  expected denial with `tokenLostAccount: none`; the post-share `shared_with_me` 401
+  expected item-local denial, but proves revocation only after a subsequent
+  A init 2xx, with `tokenLostAccount: none`. Given that same denial with
+  A init 401, Then `revocation: not-proven`, B `failed`, A `tokenLost`, no
+  later A call, and B-only disposal continues; given init timeout, transport,
+  redirect, 403/404/503 or 429, Then revocation stays `not-proven` and the
+  applicable global stop rules hold. The post-share `shared_with_me` 401
   gives `aListing: unverified` and `tokenLostAccount: none`, and the
   direct read and cleanup still run. The same 401 during the precondition
   retains A `tokenLost` with zero B writes. Also given a B 401 on the B marker discovery (before any B
@@ -1039,11 +1133,17 @@ in normal PR CI; no test calls the real provider.
   listing, A exact-folder 2xx reads followed by each of 401/403/404,
   perpetual 2xx, wrong identity, malformed body, transport failure, timeout,
   429 and other statuses, When virtual time advances, Then only the three
-  denial statuses prove revocation, at most 12 reads dispatch in the single
+  denial statuses plus a subsequent A init 2xx prove revocation; a denial
+  followed by init 401 (expired/revoked A token), other non-2xx, timeout or
+  transport failure gives `not-proven` with BR-461 v5 token-loss handling.
+  `denialClass` records the first accepted probe denial only, or `none`
+  if none was accepted; visibility and step-7 responses cannot change it.
+  At most 12 denial reads dispatch in the single
   60,000 ms window, at least 5,000 ms apart, with clipped timeouts and none
   at/after deadline. Test denial on the final allowed read and its absence,
   and an unqualified access listing despite successful A denial; no
-  shared-with-me or init read is part of revocation proof.
+  shared-with-me read or init membership snapshot proves revocation; one
+  post-denial A init 2xx is required solely for token liveness.
   Given cleanup with missing journal user ID, no share intent, multiple or
   wrong A users, invitation/team access, unqualified/4xx access listing,
   conflicting exact trash identity, missing trash fields, duplicate run
@@ -1057,16 +1157,27 @@ in normal PR CI; no test calls the real provider.
   explicit credential/journal/budget guards prevent an otherwise proven
   purge. No wrong target or drive-user write is dispatched, no intent is
   replayed, and the finalizer shares the remaining reserve and saved proof.
-  Given the M9 Double with three successful and two 4xx `b-access`, one
-  access delete, one trash, six 2xx trash reads across operator/finalizer,
-  and trash control data that v4 rejects on an unrelated entry, When the
-  legacy characterization runs, Then it reproduces zero purge dispatches,
-  `accessListing: http-4xx` and unresolved cleanup; When v5 runs on the same
-  response script, Then exact target proof permits exactly one purge and
-  its exact 404 verification, access failures remain classified with
-  `cleanup: unresolved`, `cleanupBlocker: access-check`, and finalizer
-  verification sends no second purge. Compare the shared prefix and
-  state/counters, not an identical total trace after v5's added purge.
+  Given the hypothesized M9 Double with three successful and two 4xx
+  `b-access`, one access delete, one trash, six 2xx trash reads across the
+  legacy operator/finalizer, and unrelated control data rejected by v4,
+  When a separate characterization runs on base main `5f91049` (containing
+  the v4 implementation), Then record the actual zero-purge/unresolved
+  result and command in the PR. This has not yet been run; a reproducing
+  synthetic script does not confirm the real M9 root cause. Keep only v5
+  assertions in the new suite, with shared response-prefix/state fixtures,
+  not a requirement for an identical legacy total trace.
+  When v5 runs with exact target proof and access 4xx, Then exactly one
+  purge and exact 404 verification occur, `cleanup: unresolved`,
+  `cleanupBlocker: access-check`, `disposal: purged`; finalizer sends no
+  second purge. Given access 4xx plus journal failure or exhausted purge
+  reserve, Then `cleanupBlocker` may remain `access-check` but `disposal`
+  is `not-sent:journal` or `not-sent:budget`, revealing the dispatch cause.
+  Given a throw while parsing control data after exact trash proof, Then
+  `trash-control` remains recorded, step-5 exact validation and purge still
+  dispatch, exact 404 gives `disposal: purged`, and cleanup is unresolved.
+  Inject throws in every other cleanup step as well: assert its BR-478 v4
+  constant, independent later steps, no raw exception output, and no
+  proof-dependent mutation without proof.
   Also given all access proofs successful with the same unrelated control
   data, Then cleanup is clean after purge, invitations and A direct denial.
   Verified by: `TestBR478_v4_b_revocation_and_cleanup_proof`,
@@ -1075,10 +1186,19 @@ in normal PR CI; no test calls the real provider.
 - **AC-08** (BR-467 v5, BR-463 v3) — Given virtual time, worst-case B
   enumeration and 12 denial reads, 429 before cleanup, redirects and partial
   cleanup followed by operator loss, When reservations run, Then worst
-  cases are 50 probe and 12 cleanup attempts (14 with
-  uncertain-create recovery), caps are 60 and 16, and
+  cases are 51 probe and 12 single-pass cleanup attempts (14 with
+  uncertain-create recovery). Across operator plus one finalizer they are
+  14 and 16 respectively, including at most one interrupted read and one
+  fresh exact target validation before unsent purge; caps are 60 and 16, and
   attempts 61/17 refuse before dispatch. Denial waits and timeouts fit
-  420,000 ms; cleanup including quiet period fits 160,000 ms; operator
+  420,000 ms (376,200 ms conservative probe bound); two-pass cleanup costs
+  at most 146,800/159,200 ms including the shared quiet period, within
+  160,000 ms. Inject operator loss before/after each dispatch and result
+  persistence, especially immediately before purge after both controls:
+  saved results/failures are skipped, one interrupted read is bounded,
+  purge-path work is reserved first, optional missing diagnostics cannot
+  consume that reserve, and purge still sends when its guards hold.
+  The full-reserve 16-attempt case leaves 800 ms; operator
   fits 2,080,000 ms. Finalizer cannot reset reserves/window or replay a
   mutation. A allocations, rolling 50/60 s and 1,200 ms pacing stay intact.
   Verified by: `TestBR467_v5_direct_call_pacing_and_budget_bounds`.
@@ -1093,7 +1213,8 @@ in normal PR CI; no test calls the real provider.
   provider `result` value), When runtime, checkpoint and publisher
   validate, Then only valid version-6 summaries pass (each of `bSetup`,
   `share`, `preconditions`, `shareResult`, `accessListing`, `listingForm`,
-  `userListing`, `aListed`, `aListing`, `cleanupBlocker` and `invitationListing` accepts exactly its BR-472 v6
+  `userListing`, `aListed`, `aListing`, `cleanupBlocker`, `disposal`,
+  `denialClass` and `invitationListing` accepts exactly its BR-472 v6
   values and rejects an unknown value, a v1 value such as `invitation`,
   `invitationResult`, or `bSetup` `partial` or `invalid`, a v2 draft value
   such as `userListing` `membership` or `invitationListing` `pending`, or a
@@ -1101,6 +1222,7 @@ in normal PR CI; no test calls the real provider.
   `qualified` passes only with the full BR-472 v6 conjunction and each
   summary that breaks one conjunct (for example `actorMatch` `not-run`,
   `aListing` `contradiction`, `cleanupBlocker` other than `none`,
+  `disposal` other than `purged`, `denialClass` `none`,
   `aVisibility` `not-run` or `unverified`, `revocation` `not-run`, or a
   recorded 429) with `qualified` is rejected by each of the three, failure
   classes map per BR-474 v3 (a 204 with an empty body on `b-trash`,
@@ -1108,7 +1230,8 @@ in normal PR CI; no test calls the real provider.
   `b-invitation-delete` keys are rejected), the metric route list accepts
   exactly the fixed B and A `shared_with_me` aliases BR-472 v6 adds, and no
   canary appears in any artifact, log or rendering. Each validator rejects
-  `cleanup`/`cleanupBlocker` inconsistencies and raw exception text; accepts
+  `cleanup`/`cleanupBlocker` and `cleanup`/`disposal` inconsistencies,
+  `revocation: proven` with `denialClass: none`, and raw exception text; accepts
   `qualified` with `aListing: not-listed` or `unverified` and all other
   conjuncts satisfied; and rejects new fields missing even from checkpoints. Verified by:
   `TestBR472_v6_b_schema_and_canaries`,
@@ -1157,8 +1280,10 @@ in normal PR CI; no test calls the real provider.
   case stays unmeasured, which does not fail AC-12. Only a `listed` run
   shows that D5 returns externals; if neither run gives `listed`, the
   ticket records that coverage as unmeasured. The ticket records
-  both measured results, `aListing`, `cleanupBlocker` and denial status
-  classes without timing claims not supported by the summary. Otherwise F-058 stays unaccepted, BR-475 to BR-478 and the
+  both measured results, `aListing`, `cleanupBlocker`, `disposal` and the
+  summary's `denialClass` (only the accepted probe denial, `none` otherwise),
+  without deriving phase-specific denial classes from aggregated `b-item`
+  metrics or making timing claims not supported by the summary. Otherwise F-058 stays unaccepted, BR-475 to BR-478 and the
   versioned BRs stay `pending acceptance`, the ticket records the
   measured result (and the BR-471 v6 recovery when cleanup is not
   `clean`), and a D-58-10 follow-up version is opened. Verified by: the
@@ -1404,7 +1529,10 @@ keeps A a user of B's drive (M8, D-58-20).
   purging any other residue or replaying an uncertain purge.
 - **D-58-25 — v5: bounded denial and budgets** (spec author, 2026-12-05):
   Keep 401/403/404 as item-local denial; M10 supports 401 but measures no
-  denial onset. Use a 60-second window, at most 12 reads spaced at least
+  denial onset. Item-local 401 can also mean token loss: require one A
+  init 2xx after the accepted denial, otherwise `not-proven`; init 401
+  sets A `tokenLost`. Budget 51/60 probes (376,200 ms) with that check.
+  Use a 60-second window, at most 12 reads spaced at least
   5 seconds, clipped to deadline, retrying exact 2xx visibility only.
   Enlarge the probe reservation and workflow timeouts explicitly (BR-467
   v5, BR-463 v3). Failure to converge fails qualification and invokes
@@ -1414,19 +1542,32 @@ keeps A a user of B's drive (M8, D-58-20).
   extra calls in the old reserve.
 - **D-58-26 — v5: evidence and diagnostic lifecycle** (spec author,
   2026-12-05): M9 published v5, so schema v6 adds `aListing` and
-  `cleanupBlocker` with closed enums and validator invariants. BR-015 v12
+  `cleanupBlocker`, independent `disposal` and probe-only `denialClass`
+  with closed enums and validator invariants. BR-015 v12
   adopts the exact diagnostic workflow pinned in `workflow.ts` at base
-  main `5f91049`, discharging the dated deviation without editing the tool.
+  main `5f91049`, pinned independently by BR-015 v12's canonical-JSON
+  digest, discharging the dated deviation without editing the tool.
   Any future change to that form requires a versioned policy change.
   Rejected: changing published schema v5 in place, broad permission for
   diagnostic workflows, or removing a useful measured tool. #168 remains
   outside F-058's qualification contract.
 
+- **D-58-27 — v5: precondition listing limit and residual risk** (spec
+  author, 2026-12-05): M10 means A's empty precondition listing cannot
+  exclude earlier B shares when A is not a drive user. Keep check 4 as
+  a listed-contradiction guard, not a no-share proof. B's empty live marker
+  child check, invitation check (including marker/root/Private), and prior
+  cleanup's exact 404 and run-like trash-residue classification bound
+  earlier synthetic state. They cannot exclude an unlisted old share on
+  another B folder, a marker/ancestor user access, or old trash not covered
+  by saved cleanup evidence. This residual risk is explicit: owner setup
+  and recovery establish the dedicated empty state; `preconditions: met`
+  proves only the four stated checks. Rejected: claiming A-list absence
+  proves B-wide absence, or adding unbudgeted B-wide access/trash scans.
+
 ## Open questions
 
-None. Owner visibility choice: `87-decision-9-owner` (2026-12-05).
-The bounded denial policy and cleanup proof choices are explicit in
-D-58-24/25; unmeasured behavior is a recorded risk, not an open question.
+None.
 
 ## Stress-test
 
@@ -1722,7 +1863,8 @@ Author devil's-advocate findings and dispositions (not independent approval):
   cannot authorize any other mutation; AC-07 covers wrong target/duplicates.
 - F4 (major) — retained: access 4xx must neither prevent purge nor turn
   unresolved access proof into clean. Keep `access-check` after successful
-  disposal and reproduce M9's legacy trace against a Double (AC-07/10).
+  disposal; characterize the hypothesized legacy trace separately on base
+  `5f91049`, keeping v5 assertions in the new suite (AC-07/10).
 - F5 (major) — retained: informational-listing 401 would still fail via
   token-loss policy. Narrow BR-461 v5 exemption to post-share diagnostic;
   retain precondition/other observed-route auth guards and global 429.
@@ -1736,3 +1878,30 @@ Author devil's-advocate findings and dispositions (not independent approval):
   Label the trash-control diagnosis as hypothesis and test one reproducing
   trace without asserting its payload was observed. Real trash metadata and
   denial convergence still need the rehearsal then AC-12 on actual main.
+
+- 87-spec-review-v5-1-reviewer #1 (major) — retained — independent closed
+  `disposal` exposes purge outcome/cause even when `access-check` is first;
+  per-step throw mappings preserve later independent work. BR-478/472 and
+  AC-07/09 cover control-parsing throws and access-plus-purge blockers.
+- 87-spec-review-v5-1-reviewer #2 (major) — retained — persist and skip
+  completed results, prioritize purge-path reserve, allow one interrupted
+  read and fresh validation. BR-467/478 and AC-08 bound two passes at
+  14/16 attempts, 146,800/159,200 ms including quiet time; no cap increase.
+- 87-spec-review-v5-1-reviewer #3 (major) — retained — one post-denial A
+  observed-route init 2xx is mandatory; 401 is A token loss, never proven
+  revocation. BR-461/467/478, D-58-25 and AC-02/07/08 use 51/60 probes.
+- 87-spec-review-v5-1-reviewer #4 (major) — retained — Facts and D-58-27
+  limit A's precondition listing to listed contradictions; name B's live
+  marker, invitation and prior trash-cleanup checks and their residual
+  risk. No new precondition or BR-476 version is introduced.
+- 87-spec-review-v5-1-reviewer #5 (minor) — retained — BR-015 v12 and
+  AC-01 independently pin the canonical parsed base workflow's SHA-256;
+  changing the workflow and TS constant together must still fail.
+- 87-spec-review-v5-1-reviewer #6 (minor) — retained — AC-07 requires the
+  legacy characterization separately on base `5f91049`, actual result in
+  the PR, and v5-only suite assertions; reproduction cannot prove cause.
+- 87-spec-review-v5-1-reviewer #7 (minor) — retained — BR-478/472 add
+  closed probe-only `denialClass` (`none|401|403|404`); AC-07/09/12 record
+  it without inferring phase from aggregated `b-item` metrics.
+- 87-spec-review-v5-1-reviewer #8 (minor) — retained — BR-463's v3 test
+  now says `(v3, pending)`; its timeout example also follows v3's 55 minutes.
