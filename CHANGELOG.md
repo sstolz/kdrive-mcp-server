@@ -9,11 +9,11 @@ User-facing changes follow Keep a Changelog and Semantic Versioning.
 - #87: isolated share visibility and revocation diagnostic with bounded polling,
   sanitized measurements and verified disposable-folder cleanup; no acceptance claim.
 
-- #87 / F-058 v5 (pending acceptance): protected B-to-A user share, visibility,
+- #87 / F-058 v5 (accepted 2026-12-05 on main `d6719b7`; [#87 acceptance](https://github.com/sstolz/kdrive-mcp-server/issues/87#issuecomment-7438185898)): protected B-to-A user share, visibility,
   membership and invitation preconditions, journal-bound revocation and cleanup,
   direct-read visibility, bounded denial with token liveness, independent disposal,
   durable finalizer resumption and schema-v6 diagnostics with owner recovery;
-  no full-acceptance claim.
+  two actual-main dispatches qualified B with clean cleanup.
 
 - #87 / F-057 v1 (superseded by F-057 v2 before acceptance): main-only protected A-only provider
   qualification, bounded direct-call metrics, private intent/ACK cleanup and

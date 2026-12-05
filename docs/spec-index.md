@@ -96,6 +96,7 @@ override the current Docker-only development contract.
 | F-055 | #74       | `features/F-055-content-bounds-hardening.md`            | Done v1, accepted on main 8161e4e (2026-11-28); BR-449–BR-451 v1 and BR-109/424 v2 active                                                                                                                                                                                                                                                                |
 | F-056 | #101      | `features/F-056-github-release.md`                      | Done v1, accepted on main 66a8b26 (2026-11-29); BR-452–BR-459 v1, BR-354 v4, BR-355 v2 and BR-356/357/358 v3 active                                                                                                                                                                                                                                      |
 | F-057 | #87       | `features/F-057-real-acceptance-in-ci.md`               | Done v3 (v2 at 093bcb2, v1 at 8281a01), accepted on main 57b3736 (2026-12-03); BR-464/466/471 v3, BR-472 v2 and BR-474 v1 active; share, timestamp and anchor qualified, B pending setup; other BR-460–BR-473 versions and BR-015 v9 remain active                                                                                                       |
+| F-058 | #87       | `features/F-058-b-setup-qualification.md`               | Done v5, accepted on main d6719b7 (2026-12-05); thirteen BR versions active; two actual-main B qualifications with clean cleanup                                                                                                                                                                                                                         |
 
 Version history: [v1 immutable snapshot](../features/history/F-001-v1.md),
 [v2 immutable snapshot](../features/history/F-001-v2.md),
@@ -380,4 +381,13 @@ done, accepted on main `57b3736` on 2026-12-03
 ([#87 acceptance](https://github.com/sstolz/kdrive-mcp-server/issues/87#issuecomment-7387867115)); all five rule versions
 are active. Share, timestamp and anchor were qualified; B is pending setup, so
 #87 and #75 stay open.
-Next free IDs: **F-058, BR-475, ADR-013** (recheck on main before freeze/PR).
+Next free IDs after F-057 were **F-058, BR-475, ADR-013**.
+
+#87 allocates [F-058 v5](../features/F-058-b-setup-qualification.md) and
+BR-475 v2, BR-476 v3 and BR-477/478 v4 for B-to-A user sharing, direct
+visibility, bounded revocation and confined disposal. It versions BR-015 to
+v12, BR-461/465/467 to v5, BR-463/474 to v3, BR-464 to v4 and BR-471/472 to
+v6. F-058 v5 is done, accepted on main `d6719b7` on 2026-12-05
+([#87 acceptance](https://github.com/sstolz/kdrive-mcp-server/issues/87#issuecomment-7438185898); `87-acceptance-7-orchestrator`); all thirteen rule versions are active.
+Previous accepted versions remain superseded history. No ADR is allocated.
+Next free IDs: **F-059, BR-479, ADR-013** (recheck on main before freeze/PR).

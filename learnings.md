@@ -106,3 +106,6 @@ development archive, not in this repository (PROJECT.md, History).
 
 - 2026-12-02 — zsh `noclobber` refuses `>` on existing output files — Use `>|` for existing output and check the brief and log head before running the author.
 - 2026-12-02 — `| tail` masks the left command's exit code — Use `set -o pipefail` before piping a gate or author command through `tail`.
+- 2026-12-05 — The bounded share diagnostic separated direct readability from membership-dependent received listings before F-058 v5 ([#87 evidence](https://github.com/sstolz/kdrive-mcp-server/issues/87#issuecomment-7435809574)) — Measure external-API behaviour with a small dedicated diagnostic workflow before iterating the spec.
+- 2026-12-05 — A test double without the API's hidden `Private` folder can hide discovery bugs ([kDrive path observation](docs/observations/kdrive-api.md#hidden-personal-space-segment-and-deny-patterns)) — Include the real system-folder structure in discovery rehearsals.
+- 2026-12-05 — Received-share listing visibility depended on drive membership while direct reads still succeeded ([#87 evidence](https://github.com/sstolz/kdrive-mcp-server/issues/87#issuecomment-7435809574)) — Qualify direct access separately from listing presence and track the product consequence in #168.

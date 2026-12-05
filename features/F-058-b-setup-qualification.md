@@ -2,9 +2,19 @@
 id: F-058
 title: Account-B setup and B-to-A share qualification in protected CI
 ticket: "#87"
-status: frozen
+status: done
 version: 5
 ---
+
+This version was accepted on main `d6719b7` on 2026-12-05
+([#87 acceptance](https://github.com/sstolz/kdrive-mcp-server/issues/87#issuecomment-7438185898); `87-acceptance-7-orchestrator`).
+Implemented in PR #170 after the [v5 freeze](https://github.com/sstolz/kdrive-mcp-server/issues/87#issuecomment-7436584230).
+Both actual-main dispatches qualified B with clean cleanup
+([first run](https://github.com/sstolz/kdrive-mcp-server/issues/87#issuecomment-7438098081),
+[second run and AC-12 verdict](https://github.com/sstolz/kdrive-mcp-server/issues/87#issuecomment-7438185898)).
+The local gate on that main SHA completed with `make check` exit 0
+(8333 passed, 9 skipped). Historical standing and required procedures below
+retain their version-specific text; this acceptance supersedes pending markers.
 
 ## Changes from v4
 

@@ -2,8 +2,9 @@
 
 Durable knowledge about the kDrive API, measured while building this server.
 Each entry gives its date, the method, the result and where its evidence is
-kept. Every measurement was made on one account and one drive, inside a
-dedicated test folder; these are observations, not provider guarantees.
+kept. Measurements used dedicated test folders on one account and drive, or on
+two accounts and their drives for share qualification; these are observations,
+not provider guarantees.
 Identifiers, names and raw responses stay out of this file.
 
 Route placeholders: `{d}` is a drive ID, `{f}` a file or folder ID, `{p}` a
@@ -230,6 +231,81 @@ parent folder ID.
   held.
 - Evidence: [issue #87 sanitized summary](https://github.com/sstolz/kdrive-mcp-server/issues/87#issuecomment-7387680233); acceptance in
   [issue #87](https://github.com/sstolz/kdrive-mcp-server/issues/87#issuecomment-7387867115).
+
+## Cross-account sharing and disposal
+
+### Sharing by user ID after drive membership ends
+
+- Date: 2026-12-05.
+- Method: two bounded share-diagnostic workflows, comparing a recipient still
+  listed as an External user with one no longer listed among the drive's users.
+- Result: `POST /2/drive/{d}/files/{f}/access/users` with `user_ids` and
+  `right: write` succeeded in both cases; the access listing showed the
+  recipient with status `active`. The earlier e-mail invitation through
+  `POST /2/drive/{d}/files/{f}/access/invitations` returned 422; its cause
+  was not established.
+- Evidence: [first diagnostic](https://github.com/sstolz/kdrive-mcp-server/issues/87#issuecomment-7435494810),
+  [second diagnostic](https://github.com/sstolz/kdrive-mcp-server/issues/87#issuecomment-7435809574);
+  earlier invitation result in [F-058 fact M5](../../features/F-058-b-setup-qualification.md#facts-and-their-standing)
+  (`87-acceptance-3-orchestrator`, #87).
+
+### External membership after the last share is cancelled
+
+- Date: 2026-12-04 (recorded 2026-12-05).
+- Method: owner observations in the web UI after cancelling shares and after
+  removing access to the drive, followed by another share to the same recipient.
+- Result: cancelling a folder share initially left the recipient listed as
+  External with no active share; a later observation after all shares were
+  cancelled found the recipient absent from the drive's users. Removing access
+  to the drive also removed all shares and the user entry. Re-sharing needed
+  no acceptance, including after the recipient disappeared from the users.
+  The cause and delay of the later disappearance were not established.
+- Evidence: [F-058 facts M7/M8](../../features/F-058-b-setup-qualification.md#facts-and-their-standing),
+  including #87 `87-observation-owner-2`.
+
+### Received-share listings depend on drive membership
+
+- Date: 2026-12-05.
+- Method: the two bounded share diagnostics polled received listings and an
+  exact direct folder read for up to 180 seconds, with and without recipient
+  membership of the owner's drive.
+- Result: unscoped `GET /3/drive/files/shared_with_me` listed the folder at
+  about 1 second while the recipient was still a drive user. When the
+  recipient was no longer a member, it never listed the folder within
+  180 seconds, although `GET /3/drive/{d}/files/{f}` on the owner's drive
+  returned 200 at about 2 seconds. The recipient's own-drive-scoped
+  `/3/drive/{d}/files/shared_with_me` never listed it in either diagnostic.
+  These samples establish no general listing-convergence guarantee.
+- Evidence: [first diagnostic](https://github.com/sstolz/kdrive-mcp-server/issues/87#issuecomment-7435494810),
+  [second diagnostic](https://github.com/sstolz/kdrive-mcp-server/issues/87#issuecomment-7435809574);
+  product consequence [#168](https://github.com/sstolz/kdrive-mcp-server/issues/168).
+
+### Direct-read denial after access deletion
+
+- Date: 2026-12-05.
+- Method: both protected real-acceptance runs on main `d6719b7` deleted the
+  recipient's access, then probed its direct item read and token liveness.
+- Result: both runs recorded 401 as the accepted probe denial class and
+  qualified B with clean cleanup. Denial onset timing was not measured.
+- Evidence: [first real run](https://github.com/sstolz/kdrive-mcp-server/issues/87#issuecomment-7438098081),
+  [second real run and AC-12 verdict](https://github.com/sstolz/kdrive-mcp-server/issues/87#issuecomment-7438185898).
+
+### Exact-item trash proof supports disposal on the second account
+
+- Date: 2026-12-05.
+- Method: the share diagnostics and both actual-main qualification runs used
+  an exact per-item trash read, confined purge and exact-item 404 verification;
+  a characterization reproduced the v4 control-listing validation failure.
+- Result: exact-item disposal worked on the second account in both diagnostics
+  and both real runs. The v4 failure M9 came from the probe's trash
+  control-listing validation, as reproduced by characterization. The real
+  control data was not captured, so the precise real metadata contradiction
+  remains unconfirmed.
+- Evidence: [first diagnostic](https://github.com/sstolz/kdrive-mcp-server/issues/87#issuecomment-7435494810),
+  [second diagnostic](https://github.com/sstolz/kdrive-mcp-server/issues/87#issuecomment-7435809574),
+  [PR #170 characterization](https://github.com/sstolz/kdrive-mcp-server/pull/170#issuecomment-7437305269),
+  [first real run](https://github.com/sstolz/kdrive-mcp-server/issues/87#issuecomment-7438098081)
+  and [second real run](https://github.com/sstolz/kdrive-mcp-server/issues/87#issuecomment-7438185898).
 
 ## Not measured
 
