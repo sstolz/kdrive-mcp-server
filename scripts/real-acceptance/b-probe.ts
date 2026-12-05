@@ -949,7 +949,7 @@ export class BProbe {
   }
   async run(a: { drive: number; actor: string; result: ProbeResult }) {
     this.operator.bPhase();
-    let completed = false;
+    let unavailable = false;
     try {
       if (!this.canStart(a.result)) return;
       if (!(await this.discoverMarker())) return;
@@ -970,13 +970,16 @@ export class BProbe {
       }
       this.q.distinctAccounts = "yes";
       await this.share(userId);
-      completed = true;
+      unavailable =
+        this.q.share !== "granted" ||
+        this.q.aVisibility === "absent" ||
+        this.q.aVisibility === "visible-no-write";
     } catch {
       /* Closed states preserve the partial observation. */
     } finally {
       // Late schedule covers shares not granted/ineligible and stopped probes.
       // The observation's single-start guard prevents a second reservation.
-      await this.info?.run(undefined, completed);
+      await this.info?.run(undefined, unavailable);
       try {
         await this.cleanup();
       } catch (error) {

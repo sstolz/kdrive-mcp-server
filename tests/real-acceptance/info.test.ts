@@ -663,6 +663,45 @@ it.each([503, 429])(
   },
 );
 
+it.each(["503", "timeout"])(
+  "TestBR481_v1_received_role_outcomes interrupted b-item %s stays not-run",
+  async (fault) => {
+    const c = infoComposition(true);
+    const observed = await observeInfo(() => c.a.operator.time.now());
+    let attempts = 0;
+    c.b!.before.push((call) => {
+      if (
+        call.route !== "b-item" ||
+        call.token !== c.a.setup.token ||
+        !c.b!.writes.some((entry) => entry.route === "b-share") ||
+        c.b!.writes.some((entry) => entry.route === "b-access-delete")
+      )
+        return;
+      attempts++;
+      if (fault === "timeout") {
+        void c.a.operator.time.sleep(5000);
+        throw new Error("synthetic-b-item-timeout");
+      }
+      return { status: 503 };
+    });
+    const summary = await c.summary();
+    expect(attempts).toBe(1);
+    expect(summary.bQualification).toMatchObject({
+      share: "granted",
+      aVisibility: "unverified",
+      disposal: "purged",
+    });
+    expect(info(summary)).toEqual({
+      file: "qualified",
+      folder: "qualified",
+      received: "not-run",
+    });
+    expect(observed.inspections.filter((entry) => entry.received)).toHaveLength(
+      0,
+    );
+  },
+);
+
 it.each(["share-not-granted", "ineligible", "429", "stop"])(
   "TestBR481_v1_received_role_outcomes late schedule %s",
   async (fault) => {
