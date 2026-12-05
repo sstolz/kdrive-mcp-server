@@ -70,11 +70,14 @@ needs the corresponding reviews before merge. This draft is not a freeze.
    sanitizer, checkpoint recovery, publisher and finalizer. No Real run is
    requested until rehearsal and the implementation gate/CI have passed.
 6. In the implementation PR, amend F-050 to v2 by review and freeze: replace
-   only Scope 9 and AC-08/AC-09's manual command/procedure with this automated
-   procedure and its rehearsal; preserve all product rules and prior evidence.
+   Scope 9 and AC-08/AC-09's manual command/procedure with this automated
+   procedure and its rehearsal. F-050 v2 AC-09 explicitly counts
+   `role-unattainable` as not available for comparison, with unverified received
+   metadata and authorization residual risk recorded. This changes acceptance
+   meaning as well as procedure; preserve all product rules and prior evidence.
    Update its provisional capability and guidance to remove the obsolete manual
    owner acceptance requirement. This draft does not rewrite a frozen spec.
-7. Prepare pending BR-479 v2, BR-480–BR-481 v1, BR-464 v6, BR-467 v6 and
+7. Prepare pending BR-479 v1, BR-480–BR-481 v1, BR-464 v5, BR-467 v6 and
    BR-472 v7, the relevant indexes, capability entry and Unreleased entry in the implementation PR.
    After successful actual-main acceptance, a subsequent reviewed records PR
    marks F-050 done, promotes BR-063 v2, BR-428 v2, BR-436 v1 and BR-437 v1,
@@ -114,10 +117,18 @@ Local exchanges are not upstream requests and must not inflate provider route
 metrics. The three original provider reads retain their existing charged
 aliases; the single additional post-grant A init uses the existing `init`
 alias, charged once to the B probe row under BR-467 v6. No new mutation,
-retry or route alias is authorized. Reserve its 6,200 ms attempt plus the
-5,000 ms shared local ceiling before starting; never borrow cleanup reserve.
+retry or route alias is authorized. When B is present, run all three
+inspections after the post-grant init and before revocation, charging the shared 5,000 ms local ceiling to the B probe
+row. Reserve the init's 6,200 ms attempt and that local ceiling in this row
+before starting. When B is absent, run file/folder inspection after the A
+probes, charging and reserving the shared 5,000 ms ceiling in the A probe row
+before starting. In either case apply the existing do-not-start rule and
+never borrow cleanup reserve.
 The B worst case rises from 51 to 52 attempts: 52 × 6,200 + 60,000 =
 382,400 ms; including local inspection gives 387,400 ms, within 420,000 ms.
+When B is absent, A's conservative bound is 128 × 6,200 + 60,000 =
+853,600 ms; including local inspection gives 858,600 ms, within 900,000 ms.
+The local ceiling is charged once, never to both rows.
 The existing 60-attempt B cap leaves 8 attempts of margin; whole-operator
 252 attempts/2,080,000 ms and all cleanup and workflow bounds remain unchanged.
 If the reserve cannot fit, do not start this check. On restart do not re-read
@@ -173,20 +184,26 @@ qualification establishes that no eligible active item is available. If B
 work was interrupted or not attempted despite present setup, received stays
 `not-run`, not unavailable.
 
-For an otherwise identity/type-verified eligible received response, a complete
-successful post-grant init that does not list B's drive as `external`, or a
-direct response whose path/parents cannot meet `receivedItem()`'s shared-prefix
-and consistent-chain requirements, yields `role-unattainable`. This closed
-outcome records unverified received metadata and #168's authorization risk;
-it never fabricates a role, path, chain or listing. Identity/type contradictions
-or an observed scalar conversion mismatch remain `mismatch` and take precedence.
+For every otherwise identity/type-verified eligible received response, always
+call `dependencies.received.inspect(ref, "live")`; the harness's raw role/path
+predicate never bypasses the adapter. If the adapter returns complete output,
+classify it normally in the order above, even when that predicate says the
+role/path is unattainable. Allow `role-unattainable` only when the adapter
+refuses (incomplete inspection) and either (a) a complete successful post-grant
+init does not list B's drive as `external`, or (b) the direct response's
+path/parents cannot meet `receivedItem()`'s shared-prefix and consistent-chain
+requirements. The adapter refusal is required in either case. This closed outcome records
+unverified received metadata and #168's authorization risk; it never fabricates
+a role, path, chain or listing. Identity/type contradictions or an observed
+scalar conversion mismatch remain `mismatch` and take precedence.
 Missing/invalid init, bridge failure or inspection failure for another reason
 is `unsupported` and takes precedence over a path-only role refusal;
-interruption is `not-run`. A supported role/path with invalid
-required metadata is `unsupported`, never `role-unattainable`. Record only the
-closed enum publicly, with an explicit sanitized residual-risk statement in
-acceptance evidence, never the raw role/path/chain. Received absence alone does
-not block acceptance (F-050 AC-09).
+interruption is `not-run`. A supported role/path with invalid required metadata
+is `unsupported`, never `role-unattainable`. Record only the closed enum
+publicly, with an explicit sanitized residual-risk statement in acceptance
+evidence, never the raw role/path/chain. Under the planned F-050 v2 AC-09,
+received `unavailable` or `role-unattainable` counts as not available for
+comparison, with that explicit residual risk.
 
 An info outcome does not downgrade or upgrade A/B results or the runtime exit
 status; existing upstream failures, contradictions, 429 and cleanup failures
@@ -202,12 +219,12 @@ satisfy F-050 AC-09, even if received is `unavailable` or `role-unattainable`.
 
 ## Business rules
 
-- **BR-479 v2** — The protected info check selects only the timestamp child read-back before its next mutation, the verified A prefix ancestry read immediately before that child timestamp mutation, and the active B-to-A run-folder direct read made with A's token; it creates no fixture and adds at most one post-grant pre-revocation A init request solely for received-role normalization within BR-467 v6. Verified by: AC-01, AC-04, AC-05.
+- **BR-479 v1** — The protected info check selects only the timestamp child read-back before its next mutation, the verified A prefix ancestry read immediately before that child timestamp mutation, and the active B-to-A run-folder direct read made with A's token; it creates no fixture and adds at most one post-grant pre-revocation A init request solely for received-role normalization within BR-467 v6. Verified by: AC-01, AC-04, AC-05.
 - **BR-480 v1** — Each selected sample is converted in-process by the compiled production adapter live-inspection path using the exact upstream response obtained with A's token, and its resulting size_bytes and modified_at are checked against BR-436 v1 and BR-437 v1 without a replacement converter. Verified by: AC-02, AC-03.
 - **BR-481 v1** — Info outcomes alone do not change provider qualification or cleanup policy; F-050 AC-09 passes only after successful rehearsal and one protected dispatch on actual main with success true, all A-only probes including timestamp and anchor qualified, no token loss or 429, clean cleanup, B qualified when present or pending setup when absent, file and folder qualified, and received qualified or unavailable or role-unattainable with an explicit residual risk for either latter outcome. Verified by: AC-04, AC-06, AC-07.
-- **BR-464 v6** — BR-464 v6 retains v4 and its retained clauses, except that the prohibition on a product/client run permits only BR-480 v1's read-only in-process production adapter snapshot inspection for F-050 AC-09 and one post-grant pre-revocation A init read solely for received-role normalization within BR-467 v6; no live MCP client run or additional mutation is authorized. Verified by: AC-05.
-- **BR-467 v6** — BR-467 v6 retains v5 and its retained clauses except its probe worst-case calculation, adding at most one post-grant pre-revocation A init attempt to the B probe row solely for received-role normalization: the probe worst case is 52 attempts with 8 attempts of margin under the unchanged 60-attempt cap, and 52 × 6,200 + 60,000 = 382,400 ms plus at most 5,000 ms of local inspection fits the unchanged 420,000 ms cap; whole-operator 252 attempts/2,080,000 ms, pacing, timeouts, cleanup reserves and workflow bounds remain unchanged, and the added read is never retried or repeated on resume. Verified by: AC-05.
-- **BR-472 v7** — Summary schema version 7 retains every version-6 field and invariant and adds exactly one mandatory info object with exactly file, folder and received; file and folder accept qualified, mismatch, unsupported or not-run, and received additionally accepts unavailable or role-unattainable; runtime, checkpoints, sanitizer and publisher accept only version 7 and emit no raw metadata or item identifiers. Received role-unattainable denotes a verified eligible item whose complete post-grant A init lacks B's external role or whose direct path/parents cannot meet received normalization requirements; unavailable and role-unattainable require an explicit residual risk in acceptance evidence and do not by themselves block F-050 AC-09. Verified by: AC-06.
+- **BR-464 v5** — BR-464 v5 retains v4 and its retained clauses, except that the prohibition on a product/client run permits only BR-480 v1's read-only in-process production adapter snapshot inspection for F-050 AC-09 and one post-grant pre-revocation A init read solely for received-role normalization within BR-467 v6; no live MCP client run or additional mutation is authorized. Verified by: AC-05.
+- **BR-467 v6** — BR-467 v6 retains v5 and its retained clauses except its probe worst-case calculation, adding at most one post-grant pre-revocation A init attempt to the B probe row solely for received-role normalization: the probe worst case is 52 attempts with 8 attempts of margin under the unchanged 60-attempt cap, and 52 × 6,200 + 60,000 = 382,400 ms plus at most 5,000 ms of local inspection fits the unchanged 420,000 ms cap; all inspection runs after post-grant init before revocation in the B probe row when B is present, or after A probes in the A probe row when B is absent, where 128 × 6,200 + 60,000 + 5,000 = 858,600 ms fits 900,000 ms, with the shared local ceiling reserved once in the applicable row under the do-not-start rule; whole-operator 252 attempts/2,080,000 ms, pacing, timeouts, cleanup reserves and workflow bounds remain unchanged, and the added read is never retried or repeated on resume. Verified by: AC-05.
+- **BR-472 v7** — Summary schema version 7 retains every version-6 field and invariant and adds exactly one mandatory info object with exactly file, folder and received; file and folder accept qualified, mismatch, unsupported or not-run, and received additionally accepts unavailable or role-unattainable; runtime, checkpoints, sanitizer and publisher accept only version 7 and emit no raw metadata or item identifiers. Received role-unattainable denotes a verified eligible item for which the required received adapter inspection refuses (incomplete) and either its complete post-grant A init lacks B's external role or its direct path/parents cannot meet received normalization requirements; complete adapter output is classified normally even if the raw role/path predicate says unattainable; unavailable and role-unattainable require an explicit residual risk in acceptance evidence and do not by themselves block F-050 AC-09. Verified by: AC-06.
 
 ## Acceptance criteria
 
@@ -217,14 +234,14 @@ with characterization tests on the unchanged base. Then observe new tests fail
 before implementation. Run `make check`, PR CI and relevant verbose tests on
 actual main before Real; the orchestrator supplies command results and SHAs.
 
-- **AC-01 (BR-479 v2)** — Given the qualified timestamp child, an exact prefix
+- **AC-01 (BR-479 v1)** — Given the qualified timestamp child, an exact prefix
   proof and a granted B-to-A share, when info samples are taken, then the file
   is sampled before its next upload, expects 23 bytes and seconds 1700000001,
   the folder is the verified A prefix and received is B's exact active folder
   read with A's token, even with an empty received listing. Then the mutation
   trace is unchanged and the request trace adds only the single post-grant
   pre-revocation A init charged to the B probe row. Verified by planned
-  `tests/real-acceptance/info.test.ts`, `TestBR479_v2_sample_identity_and_timing`.
+  `tests/real-acceptance/info.test.ts`, `TestBR479_v1_sample_identity_and_timing`.
 - **AC-02 (BR-480 v1)** — Given those captured responses and A's post-grant
   init, when the compiled production adapter is invoked through the bridge,
   then each output is produced by its real live inspection from the same raw
@@ -249,7 +266,7 @@ actual main before Real; the orchestrator supplies command results and SHAs.
   `tests/real-acceptance/info.test.ts`; explicitly include epoch, negative zero,
   the maximum year, numeric strings, milliseconds outside range, fractional,
   missing, null, NaN and infinity in synthetic in-memory cases.
-- **AC-04 (BR-479 v2, BR-481 v1)** — Given B absent, a completed unavailable
+- **AC-04 (BR-479 v1, BR-481 v1)** — Given B absent, a completed unavailable
   share, an interrupted present-B probe, a missing A proof and an eligible
   received sample with an invalid date, when status is finalized, then outcomes
   respectively distinguish unavailable, unavailable, not-run, not-run and
@@ -257,24 +274,32 @@ actual main before Real; the orchestrator supplies command results and SHAs.
   then the existing revocation/disposal/secret-removal trace still executes
   and only existing provider policy decides runtime success. Verified by
   `TestBR481_v1_outcomes_do_not_control_cleanup` and
-  `TestBR479_v2_missing_samples` in `tests/real-acceptance/info.test.ts`.
+  `TestBR479_v1_missing_samples` in `tests/real-acceptance/info.test.ts`.
   Given a complete post-grant init without B external, or a verified direct
-  item without a shared-prefixed consistent path/parents chain, then received
-  is `role-unattainable`; invalid init and unrelated inspection failure are
+  item without a shared-prefixed consistent path/parents chain, when the
+  required received adapter call refuses with incomplete inspection, then
+  received is `role-unattainable`. Given the same raw unattainable predicate
+  but an adapter returning complete output, then normal classification applies:
+  matching supported output is qualified and incorrect conversion is mismatch.
+  Invalid init and unrelated inspection failure are
   `unsupported`, and identity/scalar mismatch wins. Cover each boundary in
   `TestBR481_v1_received_role_outcomes` in that same file.
-- **AC-05 (BR-464 v6, BR-467 v6, BR-479 v2)** — Given admitted qualification
+- **AC-05 (BR-464 v5, BR-467 v6, BR-479 v1)** — Given admitted qualification
   and the existing provider operator caps, when the new observation runs or its local
   time reserve is exhausted, then no new mutation and at most one post-grant
   pre-revocation A init is sent,
   no provider metric is double-counted, no counter/time reserve is reset and
   cleanup reserves remain intact. Given any attempted live MCP client run or
   bridge forwarding, then it is refused. Verified by
-  `TestBR464_v6_scope_exception` and `TestBR479_v2_single_added_provider_attempt`
+  `TestBR464_v5_scope_exception` and `TestBR479_v1_single_added_provider_attempt`
   in `tests/real-acceptance/info.test.ts`, plus
   `TestBR467_v6_direct_call_pacing_and_budget_bounds` in that same file.
   Assert the 52-attempt/382,400 ms provider worst case, 387,400 ms with local
-  work, 8-attempt margin, refusal at the unchanged cap plus one, and unchanged
+  work, 8-attempt margin, and the B-present schedule after post-grant init and
+  before revocation. With B absent assert inspection after A probes, the
+  853,600 ms A provider bound plus 5,000 ms = 858,600 ms within 900,000 ms,
+  single-row local reservation and do-not-start when that row cannot fit it.
+  Assert refusal at the unchanged cap plus one, and unchanged
   cleanup/whole-operator bounds. The init is neither retried nor repeated on
   resume and never substitutes for the post-denial liveness init.
 - **AC-06 (BR-472 v7, BR-481 v1)** — Given success, mismatch, unsupported,
@@ -349,11 +374,14 @@ actual main before Real; the orchestrator supplies command results and SHAs.
   present-but-interrupted is not unavailable.
 - **D-59-6 — Preserve rule purposes.** Allocate BR-479–BR-481 for sample
   selection, same-response conversion and metadata acceptance policy. Version
-  BR-464 to v6 for its existing no-product-run restriction and BR-472 to v7
-  for the summary contract. Version BR-479 to v2 and BR-467 to v6 for the
-  added role read and recomputed bounds; retain BR-470 v2's launcher rehearsal.
+  BR-464 to v5 for its existing no-product-run restriction and BR-472 to v7
+  for the summary contract. Amend never-merged BR-464 v5, BR-479 v1,
+  BR-472 v7 and BR-481 v1 drafts in place, each with one draft History line
+  noting amendment before freeze. Bump BR-467 once from main v5 to v6 for
+  the added role read and recomputed bounds; retain BR-470 v2's launcher rehearsal.
   Keep F-050's
-  scalar/output BR versions unchanged; only its procedure needs F-050 v2.
+  scalar/output BR versions unchanged; its procedure and explicit received
+  comparison-availability allowance need F-050 v2.
   No ADR: the probe-only bridge introduces no shipped architecture decision.
 
 ## Open questions
@@ -361,11 +389,12 @@ actual main before Real; the orchestrator supplies command results and SHAs.
 ## Stress-test
 
 - **75-spec-review-2-reviewer #1 (major) — retained, both proposals.** Add
-  one post-grant pre-revocation A init for normalization only; BR-479 v2,
-  BR-467 v6 and BR-464 v6 authorize it. Recompute 52 attempts/382,400 ms,
+  one post-grant pre-revocation A init for normalization only; BR-479 v1,
+  BR-467 v6 and BR-464 v5 authorize it. Recompute 52 attempts/382,400 ms,
   387,400 ms with local work, within unchanged caps. BR-472 v7 and BR-481
-  close `role-unattainable` with explicit residual risk, consistent with
-  F-050 AC-09's absence allowance. Both F-058 v5 real runs reported pre-share
+  close `role-unattainable` with explicit residual risk; F-050 v2 AC-09 must
+  explicitly extend comparison availability as recorded in review 3 #2.
+  Both F-058 v5 real runs reported pre-share
   `aListed: not-listed`; post-share external membership remains unmeasured,
   covered by the closed outcome rather than assumed feasible.
 - **75-spec-review-2-reviewer #2 (major) — resolved.** Reviewer-confirmed
@@ -385,7 +414,27 @@ actual main before Real; the orchestrator supplies command results and SHAs.
   not satisfy acceptance. AC-07 rehearses this truth table.
 - **75-spec-review-2-reviewer #5 (minor) — retained.** Select the prefix read
   from ancestry immediately before the child timestamp mutation, not any
-  earlier prefix read; BR-479 v2 and AC-01 pin deterministic timing.
+  earlier prefix read; BR-479 v1 and AC-01 pin deterministic timing.
 - **75-spec-review-2-reviewer #6 (minor) — retained.** Align BR-464 verification
   to AC-05 and BR-472 to AC-06. BR-479/BR-480 list only their named info tests;
   the whole launcher rehearsal is attributed to BR-481 in AC-06.
+
+- **75-spec-review-3-reviewer #1 (minor) — retained.** Always call received
+  adapter inspection for an eligible sample; role-unattainable requires both
+  adapter refusal and the raw role/path condition. Complete output follows
+  normal classification. AC-04 covers a raw unattainable predicate with
+  complete correct output and with incorrect conversion.
+- **75-spec-review-3-reviewer #2 (minor) — retained.** Scope 6 explicitly
+  requires reviewed/frozen F-050 v2 AC-09 to treat role-unattainable as not
+  available for comparison and record residual risk; this changes acceptance
+  meaning, not merely the command/procedure.
+- **75-spec-review-3-reviewer #3 (minor) — retained.** Amend never-merged
+  drafts in place: BR-464 v5, BR-479 v1, BR-472 v7 and BR-481 v1 each retain
+  one amended-before-freeze draft History line. BR-467 bumps once from main
+  v5 to v6. Rule references, ACs and planned test names use those versions.
+- **75-spec-review-3-reviewer #4 (minor) — retained.** With B present all
+  inspection follows post-grant init before revocation in B's row:
+  52 × 6,200 + 60,000 + 5,000 = 387,400 ≤ 420,000 ms. With B absent it
+  follows A probes in A's row: 128 × 6,200 + 60,000 + 5,000 =
+  858,600 ≤ 900,000 ms. Reserve the local ceiling once in the applicable
+  row under the do-not-start rule; whole-operator caps remain unchanged.
