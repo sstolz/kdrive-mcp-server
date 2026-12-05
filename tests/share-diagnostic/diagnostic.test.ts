@@ -79,6 +79,22 @@ it("measures revocation propagation delay", async () => {
   const s = await run(d);
   expect(s.views.V1.firstAbsentSeconds).toBe(10);
 });
+it("finds a marker under the creator-less Private system folder", async () => {
+  const d = new Double();
+  d.privateMarker = true;
+  const s = await run(d);
+  expect(s.preconditions).toBe("met");
+  expect(s.failureReason).toBe("none");
+  expect(s.views.V1.firstSeenSeconds).not.toBe("never");
+  expect(s.cleanup.result).toBe("clean");
+});
+it("reports a constant refusal reason without identifiers", async () => {
+  const d = new Double();
+  d.dirty = true;
+  const s = await run(d);
+  expect(s.preconditions).toBe("refused");
+  expect(s.failureReason).toBe("marker not empty");
+});
 it("never reads a scoped listing 404 as absence", async () => {
   const d = new Double();
   d.scoped404 = true;

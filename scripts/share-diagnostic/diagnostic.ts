@@ -23,6 +23,7 @@ export async function runDiagnostic(
     ...metadata,
     date: clock.date().toISOString(),
     preconditions: "not-run" as "not-run" | "met" | "refused",
+    failureReason: "none",
     stepStatusClasses: session.steps,
     shareResult: "not-run" as string,
     access: {
@@ -106,7 +107,8 @@ export async function runDiagnostic(
           result.revocationPolls++;
         },
       });
-  } catch {
+  } catch (error) {
+    result.failureReason = failureReason(error);
     if (result.preconditions !== "met") result.preconditions = "refused";
     session.record("diagnostic", "incomplete");
   } finally {
@@ -133,4 +135,37 @@ export type Summary = Awaited<ReturnType<typeof runDiagnostic>>;
 /** Output consists only of constructed metadata, numeric measurements and classes. */
 export function renderSummary(summary: Summary) {
   return JSON.stringify(summary, null, 2) + "\n";
+}
+
+/** Constant, identifier-free error messages; anything else is reported as `other`. */
+const REASONS = new Set([
+  "children contradiction",
+  "create identity contradiction",
+  "creation unresolved",
+  "distinct accounts required",
+  "drive refused",
+  "existing received share",
+  "identity contradiction",
+  "identity refused",
+  "init refused",
+  "item contradiction",
+  "listing bound",
+  "listing contradiction",
+  "listing incomplete",
+  "marker ambiguous",
+  "marker not empty",
+  "name collision",
+  "owner contradiction",
+  "Private ambiguous",
+  "request failed",
+  "request refused",
+  "time bound",
+  "transport failed",
+  "two tokens required",
+  "write rate limited",
+]);
+function failureReason(error: unknown) {
+  return error instanceof Error && REASONS.has(error.message)
+    ? error.message
+    : "other";
 }

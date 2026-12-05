@@ -48,6 +48,7 @@ export function exact(
   parent: number,
   name: string,
   status = "ok",
+  owner = true,
 ) {
   const item = object(value);
   if (
@@ -59,7 +60,8 @@ export function exact(
     item.status !== status
   )
     throw new Error("item contradiction");
-  actorId(item.created_by);
+  // System folders such as Private carry no user creator.
+  if (owner) actorId(item.created_by);
   return item;
 }
 export class Session {
@@ -207,6 +209,8 @@ export class Session {
         id,
         1,
         "Private",
+        "ok",
+        false,
       );
       personal = await this.list(account, "children", {
         drive: target.drive,
