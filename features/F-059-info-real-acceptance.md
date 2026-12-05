@@ -325,9 +325,11 @@ actual main before Real; the orchestrator supplies command results and SHAs.
   received is `unsupported`, never `role-unattainable`; an empty drives
   array is valid. Invalid init and unrelated inspection failure are
   `unsupported`, and identity/scalar mismatch wins. Given B present and
-  the probe ending without post-grant init (share not granted or share
-  ineligible), then available file/folder samples are inspected at B-probe
-  end before B cleanup, under the single B-row reservation, while received
+  the probe ending without post-grant init (share not granted, share
+  ineligible, or interrupted by a 429 or another stop), then available
+  file/folder samples are inspected at B-probe end before B cleanup, under
+  the single B-row reservation, or remain `not-run` under the do-not-start
+  rule; received is `not-run` for the 429/stop-interrupted case and otherwise
   follows the completed-unavailable or interrupted/not-run distinction. Cover
   each boundary in
   `TestBR481_v1_received_role_outcomes` in that same file.
@@ -343,10 +345,12 @@ actual main before Real; the orchestrator supplies command results and SHAs.
   `TestBR467_v6_direct_call_pacing_and_budget_bounds` in that same file.
   Assert the 52-attempt/382,400 ms provider worst case, 387,400 ms with local
   work, 8-attempt margin, and the B-present schedule after post-grant init and
-  before revocation. With B present but no post-grant init (share not granted
-  or ineligible), assert file/folder inspection at B-probe end before B
-  cleanup under the same single B-row reservation, with no added init or
-  second local reservation. With B absent assert inspection after A probes, the
+  before revocation. With B present but no post-grant init (share not granted,
+  ineligible, or interrupted by a 429 or another stop), assert file/folder
+  inspection at B-probe end before B cleanup under the same single B-row
+  reservation, or `not-run` under the do-not-start rule, with no added init or
+  second local reservation; received is `not-run` for the 429/stop-interrupted
+  case. With B absent assert inspection after A probes, the
   853,600 ms A provider bound plus 5,000 ms = 858,600 ms within 900,000 ms,
   single-row local reservation and do-not-start when that row cannot fit it.
   Assert refusal at the unchanged cap plus one, and unchanged
@@ -403,7 +407,11 @@ actual main before Real; the orchestrator supplies command results and SHAs.
   converter or using the production converter as its own assertion oracle.
   The file sample evidences field name, numeric shape and write/read symmetry;
   only the A prefix folder wall-clock window independently evidences the
-  seconds unit. The parsed JSON envelope is re-serialized without edits;
+  seconds unit. Accept the liveness risk that unmeasured directory
+  `last_modified_at` provenance (null or a propagated child mtime) can leave
+  every run `unsupported`; the floor/window changes only through a new spec
+  version and review, never in implementation.
+  The parsed JSON envelope is re-serialized without edits;
   transport and header handling are not evidenced by this real run.
   Real adapter conversion plus mandatory synthetic MCP parity is the accepted
   F-050 v2 evidence boundary, not a received authorization claim.
@@ -524,3 +532,13 @@ actual main before Real; the orchestrator supplies command results and SHAs.
   ids and string roles. Invalid init is unsupported, never role-unattainable.
   AC-04 covers malformed entries and duplicate IDs as well as valid empty
   drives. BR-472 uses the same validity definition. Draft amended before freeze.
+- **75-decision-pass-spec-fable-2 #A (minor-A) — retained.** AC-04 and AC-05
+  cover a B probe interrupted by a 429 or another stop before post-grant init:
+  inspect available file/folder samples before B cleanup under the single
+  B-row reservation, or keep them `not-run` under the do-not-start rule;
+  received remains `not-run`.
+- **75-decision-pass-spec-fable-2 #B (minor-B) — retained.** D-59-2 records
+  the accepted liveness risk from unmeasured directory `last_modified_at`
+  provenance: null or a propagated child mtime can leave every run
+  `unsupported`. Changing the floor/window requires a new spec version and
+  review, never an implementation adjustment.
