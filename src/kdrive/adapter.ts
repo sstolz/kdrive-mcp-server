@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import type { ReadContext } from "../read-context.js";
 import type { RootSelector, PreflightResolver } from "../config-schema.js";
 import type { ContentDependencies, ContentRange } from "../content.js";
 import type {
@@ -105,8 +106,8 @@ export function createKdriveAdapter(
   const transport = createTransport(options);
 
   /** A JSON route; policy ports turn envelope failures into `incomplete`. */
-  async function data(route: Route) {
-    const outcome = await transport.json(route);
+  async function data(route: Route, context?: ReadContext) {
+    const outcome = await transport.json(route, context);
     if (outcome.kind === "success") return outcome.value;
     if (outcome.kind === "missing") return "missing" as const;
     return incomplete();
@@ -122,8 +123,10 @@ export function createKdriveAdapter(
     }
   }
   /** BR-203: the role of one drive from a fresh init lookup. */
-  async function roles(): Promise<ReadonlyMap<number, string>> {
-    const value = await data(routes.init());
+  async function roles(
+    context?: ReadContext,
+  ): Promise<ReadonlyMap<number, string>> {
+    const value = await data(routes.init(), context);
     if (value === "missing") incomplete();
     const drives = wire(value.data).drives;
     if (!Array.isArray(drives)) incomplete();
@@ -136,32 +139,42 @@ export function createKdriveAdapter(
     }
     return result;
   }
-  async function roleOf(driveId: number) {
-    return (await roles()).get(driveId) ?? "absent";
+  async function roleOf(driveId: number, context?: ReadContext) {
+    return (await roles(context)).get(driveId) ?? "absent";
   }
 
   /**
    * F-017 BR-264/BR-265: trash metadata, then the live former parent; the
    * original chain is the former parent's live chain followed by it.
    */
-  async function originalTrash(target: Ref): Promise<unknown> {
+  async function originalTrash(
+    target: Ref,
+    context?: ReadContext,
+  ): Promise<unknown> {
     const route = routes.trash(target.driveId, target.id);
     return guarded(async () => {
-      const value = await data(route);
+      const value = await data(route, context);
       if (value === "missing") return missingStatus;
       const trashed = trashMetadata(value.data, target);
-      const parent = await data(routes.item(target.driveId, trashed.parentId));
+      const parent = await data(
+        routes.item(target.driveId, trashed.parentId),
+        context,
+      );
       if (parent === "missing") incomplete();
       const former = treeItem(parent.data, target.driveId);
       if (former.id !== trashed.parentId) incomplete();
       return originalTrashItem(trashed, former);
     });
   }
-  async function inspect(target: Ref, location: Location): Promise<unknown> {
-    if (location === "original-trash") return originalTrash(target);
+  async function inspect(
+    target: Ref,
+    location: Location,
+    context?: ReadContext,
+  ): Promise<unknown> {
+    if (location === "original-trash") return originalTrash(target, context);
     const route = routes.item(target.driveId, target.id);
     return guarded(async () => {
-      const value = await data(route);
+      const value = await data(route, context);
       if (value === "missing") return missingStatus;
       const normalized = treeItem(value.data, target.driveId);
       if (normalized.id !== target.id) incomplete();
@@ -176,9 +189,10 @@ export function createKdriveAdapter(
   async function childPage(
     request: EvidenceRequest,
     normalize: (value: unknown) => { readonly id: number },
+    context?: ReadContext,
   ) {
     const route = routes.children(request.driveId, request.id, request.cursor);
-    const value = await data(route);
+    const value = await data(route, context);
     if (value === "missing") incomplete();
     const p = page(value);
     const entries = p.entries.map((entry) => {
@@ -229,9 +243,10 @@ export function createKdriveAdapter(
       readonly id: number;
       readonly parents: readonly { readonly id: number }[];
     },
+    context?: ReadContext,
   ) {
     const route = collectionRoute(request);
-    const value = await data(route);
+    const value = await data(route, context);
     if (value === "missing") incomplete();
     const p = page(value);
     const scope = request.scope.id;
@@ -267,11 +282,14 @@ export function createKdriveAdapter(
   }
 
   const received: ReceivedDependencies = Object.freeze({
-    async list(request: ReceivedListRequest): Promise<unknown> {
+    async list(
+      request: ReceivedListRequest,
+      context?: ReadContext,
+    ): Promise<unknown> {
       const route = routes.sharedWithMe(request.cursor);
       return guarded(async () => {
-        const known = await roles();
-        const value = await data(route);
+        const known = await roles(context);
+        const value = await data(route, context);
         if (value === "missing") incomplete();
         const p = page(value);
         const entries = p.entries.map((entry) => {
@@ -295,12 +313,16 @@ export function createKdriveAdapter(
         });
       });
     },
-    async inspect(target: Ref, location: Location): Promise<unknown> {
+    async inspect(
+      target: Ref,
+      location: Location,
+      context?: ReadContext,
+    ): Promise<unknown> {
       if (location !== "live") return unavailableStatus;
       const route = routes.item(target.driveId, target.id);
       return guarded(async () => {
-        const role = await roleOf(target.driveId);
-        const value = await data(route);
+        const role = await roleOf(target.driveId, context);
+        const value = await data(route, context);
         if (value === "missing") return missingStatus;
         const normalized = receivedItem(value.data, target.driveId, role);
         if (normalized.id !== target.id) incomplete();
@@ -310,32 +332,46 @@ export function createKdriveAdapter(
         });
       });
     },
-    async children(request: EvidenceRequest): Promise<unknown> {
+    async children(
+      request: EvidenceRequest,
+      context?: ReadContext,
+    ): Promise<unknown> {
       if (request.location !== "live") return unavailableStatus;
       routes.children(request.driveId, request.id, request.cursor);
       return guarded(async () => {
-        const role = await roleOf(request.driveId);
-        return childPage(request, (entry) =>
-          receivedItem(entry, request.driveId, role),
+        const role = await roleOf(request.driveId, context);
+        return childPage(
+          request,
+          (entry) => receivedItem(entry, request.driveId, role),
+          context,
         );
       });
     },
-    async collection(request: CollectionRequest): Promise<unknown> {
+    async collection(
+      request: CollectionRequest,
+      context?: ReadContext,
+    ): Promise<unknown> {
       collectionRoute(request);
       return guarded(async () => {
-        const role = await roleOf(request.scope.driveId);
-        return collectionPage(request, (entry) =>
-          receivedItem(entry, request.scope.driveId, role),
+        const role = await roleOf(request.scope.driveId, context);
+        return collectionPage(
+          request,
+          (entry) => receivedItem(entry, request.scope.driveId, role),
+          context,
         );
       });
     },
   });
 
   /** BR-205: fresh metadata, then one `bytes=0-0` download. */
-  async function describe(target: Ref, signal: AbortSignal): Promise<unknown> {
+  async function describe(
+    target: Ref,
+    signal: AbortSignal,
+    context?: ReadContext,
+  ): Promise<unknown> {
     const route = routes.item(target.driveId, target.id);
     const download = routes.download(target.driveId, target.id);
-    const outcome = await transport.json(route);
+    const outcome = await transport.json(route, context);
     if (outcome.kind !== "success") throw readUnavailable();
     let type: "dir" | "file", size: unknown;
     try {
@@ -359,7 +395,12 @@ export function createKdriveAdapter(
       });
     if (type !== "file" || sizeBytes < 1 || sizeBytes !== size)
       return descriptor(null);
-    const response = await transport.download(download, "bytes=0-0", signal);
+    const response = await transport.download(
+      download,
+      "bytes=0-0",
+      signal,
+      context,
+    );
     response.body.close();
     if (
       response.status !== 206 ||
@@ -374,6 +415,7 @@ export function createKdriveAdapter(
   async function open(
     request: ContentRange,
     signal: AbortSignal,
+    context?: ReadContext,
   ): Promise<unknown> {
     const { target, start, end, size_bytes: size } = request;
     const route = routes.download(target.driveId, target.id);
@@ -389,6 +431,7 @@ export function createKdriveAdapter(
       route,
       `bytes=${String(start)}-${String(end)}`,
       signal,
+      context,
     );
     if (
       response.status !== 206 ||
@@ -420,15 +463,25 @@ export function createKdriveAdapter(
     received,
     content: Object.freeze({ describe, open }),
     inspect,
-    children(request: EvidenceRequest): Promise<unknown> {
+    children(
+      request: EvidenceRequest,
+      context?: ReadContext,
+    ): Promise<unknown> {
       if (request.location !== "live")
         return Promise.resolve(unavailableStatus);
       routes.children(request.driveId, request.id, request.cursor);
       return guarded(() =>
-        childPage(request, (entry) => treeItem(entry, request.driveId)),
+        childPage(
+          request,
+          (entry) => treeItem(entry, request.driveId),
+          context,
+        ),
       );
     },
-    collection(request: CollectionRequest): Promise<unknown> {
+    collection(
+      request: CollectionRequest,
+      context?: ReadContext,
+    ): Promise<unknown> {
       try {
         collectionRoute(request);
       } catch (error) {
@@ -438,8 +491,10 @@ export function createKdriveAdapter(
           );
       }
       return guarded(() =>
-        collectionPage(request, (entry) =>
-          treeItem(entry, request.scope.driveId),
+        collectionPage(
+          request,
+          (entry) => treeItem(entry, request.scope.driveId),
+          context,
         ),
       );
     },

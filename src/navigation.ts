@@ -25,6 +25,8 @@ import {
 import { array, path, record, within } from "./policy/values.js";
 import { createPagination, pagedTools, PaginationError } from "./pagination.js";
 import { brandedRead, retryableRead, retryWait } from "./read-retry.js";
+import { contextualRead, type ReadContext } from "./read-context.js";
+import { deadlineRead } from "./kdrive/transport.js";
 import { runExtraction, readResult } from "./extraction.js";
 import { acquireExtraction, ExtractionBusy } from "./extraction-admission.js";
 import type { ReadArguments } from "./extraction-values.js";
@@ -460,18 +462,20 @@ export function createNavigationController(
       throw new BoundFailure("REQUEST_TIMEOUT");
     }
   }
-  async function call<T>(
-    port: () => Promise<T>,
-    page = false,
-    kind: "operation" | "body" = "operation",
-  ): Promise<T> {
-    const inv = current;
-    if (!inv) throw new BoundFailure("ACCESS_DENIED");
-    alive(inv);
+  function charge(inv: Invocation, page: boolean, kind: "operation" | "body") {
     if (page && inv.paged && inv.lists++ >= 5)
       throw new BoundFailure("LIMIT_EXCEEDED");
     if (kind === "operation" && ++inv.calls > 512)
       throw new BoundFailure("LIMIT_EXCEEDED");
+  }
+  async function call<T>(
+    inv: Invocation,
+    port: () => Promise<T>,
+    page = false,
+    kind: "operation" | "body" = "operation",
+    admit?: () => void,
+  ): Promise<T> {
+    alive(inv);
     let abort: (() => void) | undefined;
     try {
       const aborted = new Promise<never>((_, reject) => {
@@ -483,6 +487,8 @@ export function createNavigationController(
       const value = await Promise.race([
         Promise.resolve().then(() => {
           alive(inv);
+          admit?.();
+          charge(inv, page, kind);
           return port();
         }),
         aborted,
@@ -504,9 +510,30 @@ export function createNavigationController(
   }
   // BoundFailure is tracked out-of-band because policy intentionally collapses port errors.
   let boundCode: "LIMIT_EXCEEDED" | "READ_UNAVAILABLE" | undefined;
-  // eslint-disable-next-line sonarjs/cognitive-complexity -- F-011: pre-existing complex function; splitting it is deferred to keep reviewed control flow unchanged in this ticket (#79)
+  function retryBudget(inv: Invocation, page: boolean) {
+    if (inv.calls >= 512 || (page && inv.paged && inv.lists >= 5)) {
+      boundCode = "LIMIT_EXCEEDED";
+      throw new BoundFailure("LIMIT_EXCEEDED");
+    }
+  }
+  function readFailed(error: unknown): never {
+    if (brandedRead(error)) {
+      boundCode = "READ_UNAVAILABLE";
+      throw new ContentFailure("READ_UNAVAILABLE");
+    }
+    throw new ContentFailure(contentFailure(error) ?? "ACCESS_DENIED");
+  }
+  function propagateBound(error: unknown) {
+    const code =
+      (typeof error === "object" && error !== null) ||
+      typeof error === "function"
+        ? boundFailures.get(error)
+        : undefined;
+    if (code === "LIMIT_EXCEEDED") boundCode = "LIMIT_EXCEEDED";
+    if (code) throw error;
+  }
   async function bounded<T>(
-    port: () => Promise<T>,
+    port: (context: ReadContext) => Promise<T>,
     page = false,
     retry = true,
     before?: () => Promise<void>,
@@ -514,44 +541,74 @@ export function createNavigationController(
   ): Promise<T> {
     const inv = current;
     if (!inv) throw new ContentFailure("ACCESS_DENIED");
-    for (let attempt = 0; ; attempt++) {
+    const context: ReadContext = Object.freeze({
+      deadline: inv.deadline,
+      signal: inv.controller.signal,
+    });
+    let usedDeadline = false,
+      restartDeadline = false,
+      previous: unknown;
+    const prepare = async (attempt: number) => {
       alive(inv);
       if (before) await before();
+      alive(inv);
+      if (attempt > 0) retryBudget(inv, page);
+    };
+    const admitRestart = () => {
+      if (restartDeadline && inv.deadline - performance.now() < 2000)
+        readFailed(previous);
+    };
+    for (let attempt = 0; ; attempt++) {
+      await prepare(attempt);
       try {
-        return await call(port, page, kind);
+        return await call(inv, () => port(context), page, kind, admitRestart);
       } catch (error) {
-        const code =
-          (typeof error === "object" && error !== null) ||
-          typeof error === "function"
-            ? boundFailures.get(error)
-            : undefined;
-        if (code === "LIMIT_EXCEEDED") boundCode = "LIMIT_EXCEEDED";
-        if (code) throw error;
-        if (retry && retryableRead(error) && attempt < 2) {
-          alive(inv);
-          if (inv.calls >= 512 || (page && inv.paged && inv.lists >= 5)) {
-            boundCode = "LIMIT_EXCEEDED";
-            throw new BoundFailure("LIMIT_EXCEEDED");
-          }
-          await retryWait(inv.controller.signal, 100 * (attempt + 1));
-          alive(inv);
-          continue;
-        }
-        if (brandedRead(error)) {
-          boundCode = "READ_UNAVAILABLE";
-          throw new ContentFailure("READ_UNAVAILABLE");
-        }
-        throw new ContentFailure(contentFailure(error) ?? "ACCESS_DENIED");
+        propagateBound(error);
+        alive(inv);
+        const deadline = deadlineRead(error) && !usedDeadline;
+        if (!retry || attempt >= 2 || !(deadline || retryableRead(error)))
+          readFailed(error);
+        retryBudget(inv, page);
+        restartDeadline = deadline;
+        previous = error;
+        if (deadline) usedDeadline = true;
+        else await retryWait(inv.controller.signal, 100 * (attempt + 1));
       }
     }
   }
   const received = dependencies.received;
   const policy = createPolicy(config, {
     inspect: (ref, location) =>
-      bounded(() => dependencies.inspect(ref, location)),
-    children: (request) => bounded(() => dependencies.children(request), true),
+      bounded((context) =>
+        contextualRead(
+          dependencies.inspect.bind(dependencies),
+          [ref, location],
+          context,
+          dependencies,
+        ),
+      ),
+    children: (request) =>
+      bounded(
+        (context) =>
+          contextualRead(
+            dependencies.children.bind(dependencies),
+            [request],
+            context,
+            dependencies,
+          ),
+        true,
+      ),
     collection: (request) =>
-      bounded(() => dependencies.collection(request), true),
+      bounded(
+        (context) =>
+          contextualRead(
+            dependencies.collection.bind(dependencies),
+            [request],
+            context,
+            dependencies,
+          ),
+        true,
+      ),
     execute: (operation) => {
       const inv = current;
       if (!inv?.mutation)
@@ -568,13 +625,48 @@ export function createNavigationController(
     ...(received
       ? {
           received: {
-            list: (request) => bounded(() => received.list(request), true),
+            list: (request) =>
+              bounded(
+                (context) =>
+                  contextualRead(
+                    received.list.bind(received),
+                    [request],
+                    context,
+                    received,
+                  ),
+                true,
+              ),
             inspect: (ref, location) =>
-              bounded(() => received.inspect(ref, location)),
+              bounded((context) =>
+                contextualRead(
+                  received.inspect.bind(received),
+                  [ref, location],
+                  context,
+                  received,
+                ),
+              ),
             children: (request) =>
-              bounded(() => received.children(request), true),
+              bounded(
+                (context) =>
+                  contextualRead(
+                    received.children.bind(received),
+                    [request],
+                    context,
+                    received,
+                  ),
+                true,
+              ),
             collection: (request) =>
-              bounded(() => received.collection(request), true),
+              bounded(
+                (context) =>
+                  contextualRead(
+                    received.collection.bind(received),
+                    [request],
+                    context,
+                    received,
+                  ),
+                true,
+              ),
             // eslint-disable-next-line @typescript-eslint/no-non-null-assertion -- F-011: pre-existing assertion on a value checked earlier in the same flow; removing it is deferred to keep reviewed control flow unchanged (#79)
             ...(received.now ? { now: () => received.now!() } : {}),
           },

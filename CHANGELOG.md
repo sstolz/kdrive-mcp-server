@@ -44,6 +44,12 @@ User-facing changes follow Keep a Changelog and Semantic Versioning.
 
 ### Changed
 
+- #77 / F-060 v1 (pending acceptance): retry one eligible read deadline within
+  the existing three-start cap, after authorization and with at least 2,000 ms
+  left in the original invocation budget. JSON requests and download opens
+  retain their fixed 5,000 ms deadlines and follow invocation cancellation;
+  streamed bodies, preflight, recording and mutations remain single-attempt.
+
 - #87 / F-057 v3 (accepted 2026-12-03 on main `57b3736`; [#87 acceptance](https://github.com/sstolz/kdrive-mcp-server/issues/87#issuecomment-7387867115)): public-share qualification and cleanup, confined timestamp
   version uploads, schema-v3 status evidence and D14 reservations.
 

@@ -1,4 +1,5 @@
 import { setImmediate } from "node:timers/promises";
+import { contextualRead, type ReadContext } from "./read-context.js";
 import type { ResolvedConfiguration } from "./config.js";
 import { navigatePolicy, type Ref } from "./policy/index.js";
 import { record, reference } from "./policy/values.js";
@@ -64,7 +65,7 @@ interface Runtime {
   alive(): void;
   read(body: Body, max: number): Promise<unknown>;
   call<T>(
-    port: () => Promise<T>,
+    port: (context: ReadContext) => Promise<T>,
     retry: boolean,
     before?: () => Promise<void>,
   ): Promise<T>;
@@ -165,7 +166,13 @@ export function createContentReader(
     await authorize(target);
     if (!content) return fail("CONTENT_UNAVAILABLE");
     const raw = await runtime.call(
-      () => content.describe(target, signal),
+      (context) =>
+        contextualRead(
+          content.describe.bind(content),
+          [target, signal],
+          context,
+          content,
+        ),
       true,
       () => authorize(target),
     );
@@ -262,8 +269,13 @@ export function createContentReader(
         etag,
       });
       const response = await runtime.call(
-        async () => {
-          const result = await content.open(request, signal);
+        async (context) => {
+          const result = await contextualRead(
+            content.open.bind(content),
+            [request, signal],
+            context,
+            content,
+          );
           let closed = false;
           const close = () => {
             if (!closed) {
