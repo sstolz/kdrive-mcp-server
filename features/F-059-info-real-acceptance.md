@@ -2,7 +2,7 @@
 id: F-059
 title: Automated info metadata observation in protected real acceptance
 ticket: "#75"
-status: frozen
+status: done
 version: 1
 ---
 

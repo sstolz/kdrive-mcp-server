@@ -2,7 +2,7 @@
 id: F-050
 title: Info size and modification time
 ticket: "#75"
-status: frozen
+status: done
 version: 2
 ---
 
