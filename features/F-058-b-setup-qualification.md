@@ -213,10 +213,13 @@ Measured (in this repository's records):
   `GET /3/drive/{B}/files/{f}` returned it at 2 s. With A no longer a
   drive user, unscoped listing never found it within 180 s, while the
   direct read returned it at 2 s. Scoped
-  `/3/drive/{A}/files/shared_with_me` never listed it. After revocation,
+  `/3/drive/{A}/files/shared_with_me` never listed it. Over the whole run,
   A direct-read status classes included 401, with phase not recorded;
   no 403/404 was seen within 180 s. This does not measure denial onset
-  or prove a 60-second convergence bound. Product consequence: #168.
+  or prove a 60-second convergence bound. In both runs the diagnostic
+  trashed B's folder, purged it and verified exact-item 404, using exact
+  per-item proof and no control listing (`scripts/share-diagnostic/cleanup.ts:66-99`;
+  #87 comments 7435494810 and 7435809574). Product consequence: #168.
 
 Documented, not measured (official Infomaniak API reference, read
 2026-12-03 by the orchestrator; D2 and D5–D8 reread 2026-12-04):
@@ -313,8 +316,10 @@ classified run-like trash residue (BR-478 v4). They do not form a complete
 current inventory of all old B shares or trash: no new preflight trash
 scan is added. Owner setup/recovery bounds state outside the marker.
 Historical assumptions above
-remain provenance; denial timing, exact real trash metadata and v5 cleanup
-success remain unmeasured. D-58-23/24 bound these risks and fail closed.
+remain provenance; denial timing, real control-listing metadata and v5 cleanup
+success remain unmeasured. M10 measured exact-proof disposal on B twice,
+without control listings; it does not qualify the v5 cleanup procedure.
+D-58-23/24 bound these risks and fail closed.
 
 ## Scope
 
@@ -381,7 +386,10 @@ rate-ceiling discovery, and broad trash or drive clean-up.
   its sole diagnostic runtime step. No partial match, extra key, altered
   action pin, event, guard, step, permission or secret placement passes.
   It remains a measurement tool, confers no qualification, and does not
-  extend BR-463 to the diagnostic. Outside these two exact contexts,
+  extend BR-463 to the diagnostic. Changes under `scripts/share-diagnostic/`
+  are security-sensitive and require a strongest-tier decision pass on the
+  spec before freeze and on the code before merge, each after strong-tier
+  approval. Outside these two exact contexts,
   either token in another job, workflow or event (including
   `pull_request`), and any other B or identity secret reference
   (`ACCEPTANCE_A_EMAIL` included), is rejected. Verified by: AC-01;
@@ -486,6 +494,9 @@ rate-ceiling discovery, and broad trash or drive clean-up.
   1; access listing 1; A denial reads 12; post-denial A init 1 — 51 attempts. There is no
   revocation listing read by A. The 60-attempt probe reserve covers these
   attempts with 9 attempts of margin; it cannot borrow cleanup attempts.
+  The same 12 denial-read slots and 60,000 ms window cover retries after
+  timeout, transport error or 5xx as well as exact-folder 2xx; they grant
+  no extra reads or time. A 429 or contradiction is never retried.
   The 60,000 ms denial window includes all its waits and reads; conservatively
   51 × 6,200 + 60,000 = 376,200 ms fits the 420,000 ms B probe cap.
   Cleanup worst case: access listing 1, access delete 1, access listing 1,
@@ -571,11 +582,11 @@ rate-ceiling discovery, and broad trash or drive clean-up.
   `denialClass` `none | 401 | 403 | 404` (strings, BR-478 v4);
   `disposal` `not-run | purged | uncertain | not-sent:b-token |
   not-sent:journal | not-sent:folder-proof | not-sent:trash-identity |
-  not-sent:trash-duplicate | not-sent:trash-proof | not-sent:purge-send |
+  not-sent:trash-proof | not-sent:purge-send |
   not-sent:budget` (BR-478 v4);
   `cleanup` `not-run | clean | unresolved`;
   `cleanupBlocker` `none | b-token | journal | folder-proof | access-check |
-  trash-identity | trash-duplicate | trash-proof | trash-control | purge-send |
+  trash-identity | trash-proof | trash-control | purge-send |
   purge-proof | invitation-check | a-denial | budget` (BR-478 v4);
   `preconditions` `not-run | met | marker-check-failed | user-check-failed |
   invitation-check-failed | share-check-failed` (BR-476 v3);
@@ -869,10 +880,12 @@ control override supersedes BR-466's per-entry prerequisite at that step.
   most 12 denial reads: first as soon as the access listing settles,
   subsequent dispatches at least
   5,000 ms apart, each timeout min(5,000 ms, remaining window), no dispatch
-  at or after the deadline. Stop on the first denial; retry only a 2xx
-  exact folder read. A mismatching identity is a contradiction; malformed
-  data, other HTTP status, transport, timeout, 429 or exhausted window
-  gives `not-proven`, B `failed`; global stop rules still apply. The
+  at or after the deadline. Stop on the first denial; retry an exact-folder
+  2xx, timeout, transport error or 5xx within these same 12 reads and
+  60,000 ms, without resetting either bound. A mismatching identity is a
+  contradiction and is never retried; malformed data, other HTTP status,
+  429 or exhaustion of either bound gives `not-proven`, B `failed`;
+  global stop rules still apply and 429 is never retried. The
   access listing's failure is retained, never retried into success. No
   shared-with-me presence/absence or init snapshot proves revocation.
   Cleanup runs after every dispatched B intent, using one shared operator/
@@ -901,19 +914,20 @@ control override supersedes BR-466's per-entry prerequisite at that step.
   Trash proof requires the exact item's integer ID, B drive ID, marker
   parent ID, exact journaled run name, type `dir`, status `trashed`, and
   bound B creator to agree. Missing fields are unverified, conflicting
-  well-formed fields are `trash-identity` contradiction. Until exact
-  trash proof, no purge is allowed. The positive-control reads retain
+  well-formed fields from an exact read are `trash-identity` contradiction.
+  Until exact trash proof, no purge is allowed. The positive-control reads retain
   BR-466 v3's bounds and never authorize another target. For this single
   already-proven B folder, unrelated trash entries, an unsupported filter,
   incomplete control pages or unavailable control metadata are classified
   diagnostics, not prerequisites for purge. This explicitly overrides
   v3's whole-list per-entry gate for B only; A's BR-466 contract is unchanged.
-  Named control contradictions are duplicate entries for the run's folder
-  (`trash-duplicate`) and well-formed fields on that folder disagreeing
-  with its proven identity (`trash-identity`). Other run-like residues
-  cannot be adopted or purged and prevent `clean` as `trash-control`.
+  Control-derived contradictions, including duplicate entries for the run's
+  folder or well-formed fields disagreeing with its proven identity, block
+  `clean` only as `trash-control`; they never veto purge of the exact-proven
+  item. Other run-like residues cannot be adopted or purged and also
+  prevent `clean` as `trash-control`.
   After exact trash proof and the step-5 exact re-read, send `b-trash-purge`
-  unless `trash-identity` or `trash-duplicate` is established, B credentials
+  unless an exact read establishes `trash-identity`, B credentials
   are lost, persistence cannot record intent, or cleanup attempts/time are
   exhausted. Failed access or invitation/listing diagnostics alone never
   suppress it. Persist proof before dispatch; an uncertain purge is never
@@ -934,7 +948,7 @@ control override supersedes BR-466's per-entry prerequisite at that step.
   Mandatory `cleanupBlocker` is `none` iff cleanup is `clean` or `not-run`;
   otherwise it names the earliest unsatisfied proof in this fixed order:
   `b-token`, `journal`, `folder-proof`, `access-check`, `trash-identity`,
-  `trash-duplicate`, `trash-proof`, `trash-control`, `purge-send`,
+  `trash-proof`, `trash-control`, `purge-send`,
   `purge-proof`, `invitation-check`, `a-denial`, `budget`. A budget refusal
   is `budget` when no earlier proof failed; an unsent mutation caused by
   persistence is `journal`. Mandatory `disposal` reports independently of
@@ -942,17 +956,18 @@ control override supersedes BR-466's per-entry prerequisite at that step.
   `not-run` iff no B write intent dispatched; `purged` iff exact post-purge
   404 proves removal; `uncertain` iff purge dispatched but removal is not
   proven; otherwise `not-sent:<cause>`, where cause is exactly one of
-  `b-token | journal | folder-proof | trash-identity | trash-duplicate |
+  `b-token | journal | folder-proof | trash-identity |
   trash-proof | purge-send | budget`. For multiple blockers choose the first
   in that order among actual causes that prevented purge dispatch; missing
   proof due solely to a budget refusal is `budget`, not `trash-proof`.
-  Access, invitation and control diagnostics cannot mask this field. Cleanup
-  `clean` requires `disposal: purged`; `not-run` requires `disposal: not-run`.
+  `not-sent:trash-identity` names only a contradiction from an exact read,
+  never control-listing data. Access, invitation and control diagnostics
+  cannot mask this field. Cleanup `clean` requires `disposal: purged`; `not-run` requires `disposal: not-run`.
   Every step catches unexpected exceptions and records its closed failure:
   steps 1–3 `access-check`; folder recovery `folder-proof`; trash send/exact
-  trash validation `trash-proof`; control parsing `trash-control` (a proven
-  target contradiction still uses `trash-identity` or `trash-duplicate`);
-  purge before dispatch `purge-send`; purge after dispatch or its verification
+  trash validation `trash-proof` (an exact-read identity contradiction uses
+  `trash-identity`); control parsing and control-derived contradictions
+  `trash-control`; purge before dispatch `purge-send`; purge after dispatch or its verification
   `purge-proof`; step 6 `invitation-check`; step 7 `a-denial`. Credential,
   journal and reservation failures retain `b-token`, `journal` and `budget`.
   A throw never skips later independent steps, including the unfiltered
@@ -1144,8 +1159,11 @@ in normal PR CI; no test calls the real provider.
   if none was accepted; visibility and step-7 responses cannot change it.
   At most 12 denial reads dispatch in the single
   60,000 ms window, at least 5,000 ms apart, with clipped timeouts and none
-  at/after deadline. Test denial on the final allowed read and its absence,
-  and an unqualified access listing despite successful A denial; no
+  at/after deadline. Test timeout, transport error and 5xx followed by denial
+  within the same bounds, repeated transient failures exhausting each bound,
+  and no retry after 429 or contradiction. Test denial on the final allowed
+  read and its absence, and an unqualified access listing despite successful
+  A denial; no
   shared-with-me read or init membership snapshot proves revocation; one
   post-denial A init 2xx is required solely for token liveness.
   Given cleanup with missing journal user ID, no share intent, multiple or
@@ -1157,7 +1175,8 @@ in normal PR CI; no test calls the real provider.
   invitations, A denial failure, A/B token loss, persistence failure,
   operator loss and budget exhaustion, When cleanup/finalizer runs, Then
   each outcome and constant blocker matches BR-478 v4, independent disposal
-  proceeds after access errors, and only the named contradictions or
+  proceeds after access errors; control-derived contradictions block only
+  `clean` as `trash-control`. Only exact-read identity contradictions or
   explicit credential/journal/budget guards prevent an otherwise proven
   purge. No wrong target or drive-user write is dispatched, no intent is
   replayed, and the finalizer shares the remaining reserve and saved proof.
@@ -1179,6 +1198,12 @@ in normal PR CI; no test calls the real provider.
   Given a throw while parsing control data after exact trash proof, Then
   `trash-control` remains recorded, step-5 exact validation and purge still
   dispatch, exact 404 gives `disposal: purged`, and cleanup is unresolved.
+  Given duplicate run-folder entries or conflicting identity fields in a
+  control listing, with exact reads proving the target, Then one purge and
+  exact 404 occur, `cleanupBlocker: trash-control`, `disposal: purged`,
+  cleanup unresolved; no other item is purged. Given conflicting identity
+  in the exact read itself, Then no purge is sent,
+  `cleanupBlocker: trash-identity`, `disposal: not-sent:trash-identity`.
   Inject throws in every other cleanup step as well: assert its BR-478 v4
   constant, independent later steps, no raw exception output, and no
   proof-dependent mutation without proof.
@@ -1188,7 +1213,8 @@ in normal PR CI; no test calls the real provider.
   `TestBR478_v4_m9_cleanup_regression`.
 
 - **AC-08** (BR-467 v5, BR-463 v3) — Given virtual time, worst-case B
-  enumeration and 12 denial reads, 429 before cleanup, redirects and partial
+  enumeration and 12 denial reads (including timeout/transport/5xx retries
+  within the same 60 s), 429 before cleanup, redirects and partial
   cleanup followed by operator loss, When reservations run, Then worst
   cases are 51 probe and 12 single-pass cleanup attempts (14 with
   uncertain-create recovery). Across operator plus one finalizer they are
@@ -1247,7 +1273,7 @@ in normal PR CI; no test calls the real provider.
   launcher, admission, sanitizer and publisher. It includes M10
   not-listed/direct-write success, stale listing after revocation, delayed
   denial, the M9 regression with purge despite access 4xx, operator loss
-  and both new fields in checkpoints and schema-v6 publication. Verified by:
+  and all four new fields in checkpoints and schema-v6 publication. Verified by:
   `TestBR470_v2_whole_qualification_procedure_rehearsal`.
 - **AC-11** (BR-471 v6) — Given the docs and results for each B result
   value, When records and status checks run, Then the owner setup and B
@@ -1527,6 +1553,12 @@ keeps A a user of B's drive (M8, D-58-20).
   and its false return does not guard `dispose`, so access 4xx is unlikely
   to explain zero purge. Save/operator failures or another trace remain
   possible; this is a code-based hypothesis, not a measured root cause.
+  M10 independently measured B's folder trashed, purged and exact-404
+  verified twice with exact per-item proof and no control listing. That
+  supports the exact-proof disposal path, not the hypothesized M9 cause
+  or v5 cleanup acceptance. Control-derived contradictions now block
+  `clean` only as `trash-control`; exact-read identity contradictions
+  retain the distinct `not-sent:trash-identity` disposal cause.
   Keep exact target/creator/parent/trash proof and final 404; make unrelated
   control metadata nonfatal to purge. Rejected: suppressing disposal after
   access 4xx, blindly purging after a trash 2xx, weakening A's trash rules,
@@ -1537,10 +1569,14 @@ keeps A a user of B's drive (M8, D-58-20).
   init 2xx after the accepted denial, otherwise `not-proven`; init 401
   sets A `tokenLost`. Budget 51/60 probes (376,200 ms) with that check.
   Use a 60-second window, at most 12 reads spaced at least
-  5 seconds, clipped to deadline, retrying exact 2xx visibility only.
+  5 seconds, clipped to deadline, retrying exact 2xx visibility, timeout,
+  transport error or 5xx within the same bounds; never retry 429 or a
+  contradiction. No extra reads or time are allocated.
   Enlarge the probe reservation and workflow timeouts explicitly (BR-467
   v5, BR-463 v3). Failure to converge fails qualification and invokes
-  recovery; this is a chosen bound, not a provider guarantee. Cleanup's
+  recovery; this is a chosen bound, not a provider guarantee. The window
+  remains unmeasured and fails closed; the run reveals a miss through the
+  count of `b-item` 2xx and lack of an accepted probe denial. Cleanup's
   final read is once, independently after purge. Rejected: immediate-only
   denial, unbounded polling, counting arbitrary 4xx as denial or hiding
   extra calls in the old reserve.
@@ -1552,6 +1588,8 @@ keeps A a user of B's drive (M8, D-58-20).
   main `5f91049`, pinned independently by BR-015 v12's canonical-JSON
   digest, discharging the dated deviation without editing the tool.
   Any future change to that form requires a versioned policy change.
+  Changes under `scripts/share-diagnostic/` are security-sensitive and
+  require strongest-tier spec/code decision passes after strong approval.
   Rejected: changing published schema v5 in place, broad permission for
   diagnostic workflows, or removing a useful measured tool. #168 remains
   outside F-058's qualification contract.
@@ -1863,7 +1901,8 @@ Author devil's-advocate findings and dispositions (not independent approval):
   intent state, stop at the monotonic deadline; AC-07/08 test boundaries.
 - F3 (major) — retained: trash 2xx alone cannot authorize purge. Exact
   journaled identity/trash proof plus fresh re-read remains mandatory;
-  named target contradictions suppress purge. Unrelated control metadata
+  exact-read target contradictions suppress purge; control-derived ones
+  block only `clean` as `trash-control`. Unrelated control metadata
   cannot authorize any other mutation; AC-07 covers wrong target/duplicates.
 - F4 (major) — retained: access 4xx must neither prevent purge nor turn
   unresolved access proof into clean. Keep `access-check` after successful
@@ -1880,8 +1919,9 @@ Author devil's-advocate findings and dispositions (not independent approval):
   mutate its boundaries in AC-01; remove only the expired deviation line.
 - F8 (minor) — retained as risk: six 2xx reads are not payload evidence.
   Label the trash-control diagnosis as hypothesis and test one reproducing
-  trace without asserting its payload was observed. Real trash metadata and
-  denial convergence still need the rehearsal then AC-12 on actual main.
+  trace without asserting its payload was observed. M10 measured exact
+  trash proof and disposal twice, without control listings; real control
+  metadata and denial convergence still need rehearsal then AC-12.
 
 - 87-spec-review-v5-1-reviewer #1 (major) — retained — independent closed
   `disposal` exposes purge outcome/cause even when `access-check` is first;
@@ -1915,3 +1955,25 @@ Author devil's-advocate findings and dispositions (not independent approval):
   and enough reserve left for the purge path.
 - 87-spec-review-v5-2-reviewer #2 (minor) — retained — the draft History
   lines of BR-015 v12, BR-467 v5 and BR-478 v4 list this round's additions.
+
+- 87-decision-pass-v5-spec-fable #1 (minor) — rejected as a change — keep
+  the unmeasured 60 s denial window. It fails closed; the run reveals a
+  miss via `b-item` 2xx counts and lack of an accepted probe denial.
+- 87-decision-pass-v5-spec-fable #2 (minor) — retained — control-derived
+  contradictions block `clean` only as `trash-control`, never exact-proven
+  purge. Exact-read identity contradictions retain the distinct disposal
+  cause `not-sent:trash-identity`; BR-478/472 and AC-07 match.
+- 87-decision-pass-v5-spec-fable #3 (minor) — retained — M10 and D-58-24
+  record two B-folder trash/purge/exact-404 successes with exact per-item
+  proof and no control listing. The 401 aggregate is over the whole run,
+  with phase unrecorded; denial onset remains unmeasured.
+- 87-decision-pass-v5-spec-fable #4 (minor) — retained — AC-10 says
+  "all four new fields" for schema-v6 checkpoints and publication.
+- 87-decision-pass-v5-spec-fable #5 (minor) — retained — denial-read
+  timeout, transport error and 5xx retry within the same 12 reads/60 s;
+  never retry 429 or contradiction. BR-478/467 and AC-07/08 preserve
+  51 probe attempts, 376,200 ms; whole operator 252 attempts/2,080,000 ms;
+  cleanup 12/14 single-pass, 14/16 two-pass, 146,800/159,200 ms.
+- 87-decision-pass-v5-spec-fable #6 (minor) — retained — BR-015 v12
+  makes changes under `scripts/share-diagnostic/` security-sensitive,
+  requiring strongest-tier spec/code decision passes after strong approval.
