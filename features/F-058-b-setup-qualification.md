@@ -500,7 +500,11 @@ rate-ceiling discovery, and broad trash or drive clean-up.
   an unsent purge, the finalizer makes one fresh exact trash identity read,
   even if the operator saved its step-5 re-read; it supersedes that read.
   Resume missing purge-path work first (folder recovery, trash proof, fresh
-  exact validation, unsent purge or uncertain-purge verification, exact 404).
+  exact validation, unsent purge or uncertain-purge verification, exact 404). The finalizer keeps the step (1)–(7) order: "first" reserves
+  capacity for purge-path work, it never reorders steps. A missing step-2
+  access delete is sent once, before the trash, only when the journal user
+  ID is known and the reserve left after it still covers the remaining
+  purge path; otherwise it stays unsent and prevents `clean`.
   Reserve all remaining mandatory purge-path attempts/time before spending
   anything on missing diagnostic reads; read each remaining diagnostic at
   most once only if that reserve remains. An interrupted diagnostic may
@@ -1905,3 +1909,9 @@ Author devil's-advocate findings and dispositions (not independent approval):
   it without inferring phase from aggregated `b-item` metrics.
 - 87-spec-review-v5-1-reviewer #8 (minor) — retained — BR-463's v3 test
   now says `(v3, pending)`; its timeout example also follows v3's 55 minutes.
+- 87-spec-review-v5-2-reviewer #1 (minor) — retained — BR-467 v5 states
+  that the finalizer keeps the step (1)–(7) order and sends a missing step-2
+  access delete once, before the trash, only with a known journal user ID
+  and enough reserve left for the purge path.
+- 87-spec-review-v5-2-reviewer #2 (minor) — retained — the draft History
+  lines of BR-015 v12, BR-467 v5 and BR-478 v4 list this round's additions.
