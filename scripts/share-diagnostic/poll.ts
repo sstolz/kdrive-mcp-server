@@ -122,7 +122,9 @@ async function sample(
       : await sampleListing(s, a, b, key, view, observe);
   } catch (error) {
     if (error instanceof RateLimitBound) throw error;
-    if (lastStatus === "403" || lastStatus === "404") return false;
+    // A listing-route error never proves absence; only the direct read does.
+    if (key === "V3" && (lastStatus === "403" || lastStatus === "404"))
+      return false;
     return undefined;
   }
 }

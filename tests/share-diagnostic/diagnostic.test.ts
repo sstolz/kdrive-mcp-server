@@ -79,6 +79,15 @@ it("measures revocation propagation delay", async () => {
   const s = await run(d);
   expect(s.views.V1.firstAbsentSeconds).toBe(10);
 });
+it("never reads a scoped listing 404 as absence", async () => {
+  const d = new Double();
+  d.scoped404 = true;
+  const s = await run(d);
+  expect(s.views.V2.statusClasses).toContain("404");
+  expect(s.views.V2.firstSeenSeconds).toBe("never");
+  expect(s.views.V2.firstAbsentSeconds).toBe("never");
+  expect(s.views.V1.firstAbsentSeconds).toBe(0);
+});
 it("honors Retry-After and counts 429 replies", async () => {
   const d = new Double();
   d.rateLimits = 1;

@@ -4,7 +4,7 @@ import { parse } from "yaml";
 import { validatePolicy } from "../../scripts/real-acceptance/policy.ts";
 import { DIAGNOSTIC_WORKFLOW } from "../../scripts/share-diagnostic/workflow.ts";
 import { diagnosticRoute } from "../../scripts/share-diagnostic/routes.ts";
-it("admits only the exact protected diagnostic workflow", () => {
+it("BR-015 deviation (#87 diagnostic): admits only the exact protected diagnostic workflow", () => {
   const workflow: unknown = parse(
     readFileSync(".github/workflows/share-diagnostic.yml", "utf8"),
   );

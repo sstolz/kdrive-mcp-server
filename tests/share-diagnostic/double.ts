@@ -21,6 +21,7 @@ export class Double implements Client {
   dirty = false;
   purgeFails = false;
   rateLimits = 0;
+  scoped404 = false;
   private item(account: "A" | "B", id: number, parent: number, name: string) {
     return {
       id,
@@ -96,6 +97,7 @@ export class Double implements Client {
     );
   }
   private visibility(op: Operation): Reply {
+    if (op === "scoped" && this.scoped404) return { status: 404 };
     if (this.shared && op === "unscoped") {
       if (this.revoked) this.revokeTicks++;
       else this.ticks++;

@@ -3,7 +3,8 @@
 This measures B-to-A user sharing, propagation across three API views, and
 revocation. It does not qualify or accept F-058 or change the acceptance flow.
 Both protected account tokens are required. No invitation acceptance is attempted.
-The diagnostic grants `read`; the current qualification probe grants `write`.
+The diagnostic grants `write`, exactly as the qualification probe does, so that it
+reproduces the share that run 47445093815 made.
 
 Dispatch **Share visibility diagnostic** in Actions, on `main`, in the canonical
 repository. The `real-acceptance` environment protects the two tokens. Its
@@ -54,7 +55,9 @@ blindly retried. Requests have five-second deadlines, ordinary work stops at
 650 seconds and cleanup at 800 seconds. A launcher watchdog stops the runtime
 before 15 minutes. A forced stop can interrupt cleanup; an initial conservative
 `interrupted` summary remains for recovery. A process killed before completing
-cannot echo its final summary.
+cannot echo its final summary. If the launcher refuses before the runtime starts
+(missing token, override file), no `summary.json` exists and the upload step
+fails with "no files found"; the launcher's stderr line gives the cause.
 
 If cleanup is `unresolved`, or the artifact is missing after cancellation, use
 the test accounts' web UIs: find only `diag-<runid>-<attempt>` under B's marker
