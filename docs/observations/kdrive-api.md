@@ -237,8 +237,11 @@ parent folder ID.
 ### Sharing by user ID after drive membership ends
 
 - Date: 2026-12-05.
-- Method: two bounded share-diagnostic workflows, comparing a recipient still
-  listed as an External user with one no longer listed among the drive's users.
+- Method: two bounded share-diagnostic workflows. In the first, the
+  recipient's drive membership at share time was not measured (it had just
+  been re-added through an owner web-UI share); before the second, the owner
+  observed in the web UI that the recipient was no longer among the drive's
+  users. Both real runs on main `d6719b7` measured `aListed: not-listed`.
 - Result: `POST /2/drive/{d}/files/{f}/access/users` with `user_ids` and
   `right: write` succeeded in both cases; the access listing showed the
   recipient with status `active`. The earlier e-mail invitation through
@@ -263,19 +266,23 @@ parent folder ID.
 - Evidence: [F-058 facts M7/M8](../../features/F-058-b-setup-qualification.md#facts-and-their-standing),
   including #87 `87-observation-owner-2`.
 
-### Received-share listings depend on drive membership
+### Received-share listing and drive membership
 
 - Date: 2026-12-05.
 - Method: the two bounded share diagnostics polled received listings and an
-  exact direct folder read for up to 180 seconds, with and without recipient
-  membership of the owner's drive.
+  exact direct folder read for up to 180 seconds. Membership in the first was
+  not measured (recipient just re-added by an owner UI share); in the second
+  the owner observed it absent in the web UI. Both real runs on main
+  `d6719b7` measured `aListed: not-listed` and `aListing: not-listed`.
 - Result: unscoped `GET /3/drive/files/shared_with_me` listed the folder at
-  about 1 second while the recipient was still a drive user. When the
-  recipient was no longer a member, it never listed the folder within
-  180 seconds, although `GET /3/drive/{d}/files/{f}` on the owner's drive
-  returned 200 at about 2 seconds. The recipient's own-drive-scoped
+  about 1 second in the first diagnostic. In the second it never listed the
+  folder within 180 seconds, although `GET /3/drive/{d}/files/{f}` on the
+  owner's drive returned 200 at about 2 seconds. In both real runs the
+  probe's listing read did not contain the folder (`aListing: not-listed`)
+  while the direct read proved `visible-write`. The recipient's own-drive-scoped
   `/3/drive/{d}/files/shared_with_me` never listed it in either diagnostic.
-  These samples establish no general listing-convergence guarantee.
+  The case of a recipient measured as listed (`aListed: listed`) remains
+  unmeasured. These samples establish no general listing-convergence guarantee.
 - Evidence: [first diagnostic](https://github.com/sstolz/kdrive-mcp-server/issues/87#issuecomment-7435494810),
   [second diagnostic](https://github.com/sstolz/kdrive-mcp-server/issues/87#issuecomment-7435809574);
   product consequence [#168](https://github.com/sstolz/kdrive-mcp-server/issues/168).
@@ -297,10 +304,10 @@ parent folder ID.
   an exact per-item trash read, confined purge and exact-item 404 verification;
   a characterization reproduced the v4 control-listing validation failure.
 - Result: exact-item disposal worked on the second account in both diagnostics
-  and both real runs. The v4 failure M9 came from the probe's trash
-  control-listing validation, as reproduced by characterization. The real
-  control data was not captured, so the precise real metadata contradiction
-  remains unconfirmed.
+  and both real runs. The characterization reproduces every M9 counter
+  through the v4 trash control-listing validation, a sufficient explanation;
+  the real root cause is not confirmed because the real control data was not
+  captured.
 - Evidence: [first diagnostic](https://github.com/sstolz/kdrive-mcp-server/issues/87#issuecomment-7435494810),
   [second diagnostic](https://github.com/sstolz/kdrive-mcp-server/issues/87#issuecomment-7435809574),
   [PR #170 characterization](https://github.com/sstolz/kdrive-mcp-server/pull/170#issuecomment-7437305269),
