@@ -16,6 +16,66 @@ import { wireComposition } from "./wire.ts";
 import { v2Composition, recordedInit } from "./v2-double.ts";
 import { githubDouble, policy } from "./support.ts";
 
+function installBScenario(
+  b: ReturnType<typeof bComposition>,
+  mode: string | undefined,
+) {
+  if (scenario === "b-m10")
+    b.before.push((call) =>
+      call.route === "shared-with-me" && b.folder()
+        ? { status: 200, data: [], has_more: false }
+        : undefined,
+    );
+  if (scenario === "b-stale")
+    b.before.push((call) =>
+      call.route === "shared-with-me" && b.folder()
+        ? {
+            status: 200,
+            data: [{ id: b.folder(), drive_id: 202, type: "dir" }],
+            has_more: false,
+          }
+        : undefined,
+    );
+  if (scenario === "b-m9") {
+    b.before.push((call) =>
+      call.route === "b-access" &&
+      b.writes.some((x) => x.route === "b-access-delete")
+        ? { status: 403 }
+        : undefined,
+    );
+    b.faults.push((call) => {
+      if (call.route === "b-trash-read" && call.params.id === undefined)
+        throw new Error("private-control-canary");
+      return undefined;
+    });
+  }
+  if (scenario === "b-delay") {
+    let reads = 0;
+    b.before.push((call) => {
+      if (call.route !== "b-item" || call.token !== b.setup.token) return;
+      if (
+        !b.writes.some((x) => x.route === "b-access-delete") ||
+        b.writes.some((x) => x.route === "b-trash")
+      )
+        return;
+      if (reads++ < 2)
+        return {
+          status: 200,
+          data: { id: b.folder(), drive_id: 202, type: "dir" },
+        };
+    });
+  }
+  if (scenario === "b-loss" && mode === "run")
+    b.faults.push((call) => {
+      if (call.route !== "b-trash-purge") return;
+      writeFileSync(
+        join(directory, "b-provider-state"),
+        JSON.stringify(b.snapshot()),
+        { mode: 0o600 },
+      );
+      process.kill(process.pid, "SIGKILL");
+    });
+}
 const directory = process.env.REHEARSAL_DIR!;
 const scenario = process.env.REHEARSAL_SCENARIO;
 const argumentsList = process.argv.slice(2);
@@ -128,6 +188,7 @@ if (argumentsList.includes("rm")) {
     );
   if (scenario === "b-not-run" && b)
     b.a.init.data = { drives: [{ id: 101, role: "admin" }], user: { id: 99 } };
+  if (b) installBScenario(b, mode);
   const bStore = join(directory, "b-provider-state");
   if (b && mode === "finalize" && existsSync(bStore))
     b.restore(
@@ -149,7 +210,7 @@ if (argumentsList.includes("rm")) {
     success:
       scenario === "success" ||
       scenario === "unsupported" ||
-      scenario === "b-qualified" ||
+      ["b-qualified", "b-m10", "b-stale", "b-delay"].includes(scenario ?? "") ||
       scenario === "b-absent",
   });
   const request = components.provider.request.bind(components.provider);

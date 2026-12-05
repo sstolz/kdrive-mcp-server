@@ -887,13 +887,19 @@ Rules: [BR-452 v1](business-rules/BR-452.md),
 
 ## B-to-A share qualification (provisional, pending acceptance)
 
-[F-058 v4](features/F-058-b-setup-qualification.md) (#87): dedicated B setup,
+[F-058 v5](features/F-058-b-setup-qualification.md) (#87): dedicated B setup,
 bounded user sharing and A visibility, measured revocation and confined cleanup.
 No Real result or full acceptance is claimed. Rules:
 [BR-475 v2](business-rules/BR-475.md), [BR-476 v3](business-rules/BR-476.md),
-[BR-477 v3](business-rules/BR-477.md), [BR-478 v3](business-rules/BR-478.md),
-[BR-015 v11](business-rules/BR-015.md), [BR-461 v4](business-rules/BR-461.md),
-[BR-463 v2](business-rules/BR-463.md), [BR-464 v4](business-rules/BR-464.md),
-[BR-465 v5](business-rules/BR-465.md), [BR-467 v4](business-rules/BR-467.md),
-[BR-471 v6](business-rules/BR-471.md), [BR-472 v5](business-rules/BR-472.md),
+[BR-477 v4](business-rules/BR-477.md), [BR-478 v4](business-rules/BR-478.md),
+[BR-015 v12](business-rules/BR-015.md), [BR-461 v5](business-rules/BR-461.md),
+[BR-463 v3](business-rules/BR-463.md), [BR-464 v4](business-rules/BR-464.md),
+[BR-465 v5](business-rules/BR-465.md), [BR-467 v5](business-rules/BR-467.md),
+[BR-471 v6](business-rules/BR-471.md), [BR-472 v6](business-rules/BR-472.md),
 [BR-474 v3](business-rules/BR-474.md).
+
+Pending v5 implementation adds direct A item visibility with informational
+`aListing`, bounded denial plus A token liveness, independent `disposal` and
+`cleanupBlocker`, durable one-pass finalizer resumption and schema-v6 evidence.
+The 60-second denial convergence and real control metadata remain unmeasured;
+two qualifying actual-main dispatches are still required.

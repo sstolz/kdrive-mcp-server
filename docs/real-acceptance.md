@@ -314,29 +314,53 @@ that both drive IDs and actors differ. It sends exactly one user share with
 right `write`, whether or not A is listed among B's drive users. Its private
 intent/ACK journal records the recipient before dispatch. Only a boolean `true`
 share result and the qualified access listing with exactly one matching A user
-can grant the share. A pending share is `not qualified`. A must see the exact
-directory and its `can_write: true` capability.
+can grant the share. A pending share is `not qualified`. A's direct exact directory read with
+`capabilities.can_write === true` proves visible write access. The unscoped
+received listing is informational: `aListing` records `listed`, `not-listed`,
+`unverified`, or a real `contradiction`. An empty or unavailable listing does
+not veto a successful direct read. A duplicate or another B directory does.
+The precondition listing guards only against listed contradictions: absence
+cannot exclude older unlisted shares. The dedicated empty setup, live marker
+and invitation checks, prior exact cleanup proof and owner recovery bound that
+residual risk; no B-wide access or trash scan is performed.
 
-Revocation requires the own-access-only listing, no B drive in A's received
-shares and an A item denial (401/403/404). It never reads A's init for proof.
-Every A item read of B's drive is exempt from A token loss. A shared-with-me 401
-still loses A's token; after B's first dispatch it makes B `failed`, skips all
-A cleanup calls and leaves B cleanup `unresolved`. B token loss stops every
-B call, finalizer included. A and B loss together is `tokenLostAccount: both`.
-A 429 stops both probe phases; cleanup retains its quiet-period allocation.
+Revocation requires the own-access-only listing and A's direct exact item denial
+(401/403/404), followed by one A init 2xx proving token liveness. `denialClass`
+records only that accepted probe denial, even if liveness fails. The init's
+membership snapshot does not prove revocation. A single monotonic 60-second
+window permits at most 12 denial reads, dispatched at least 5 seconds apart,
+with timeouts clipped to the remaining window. Exact visible responses,
+timeouts, transport errors and 5xx retry within those same bounds; contradictions,
+malformed responses and other statuses stop. No 429 retries. The window is a
+chosen bound with unmeasured provider convergence, not a timing guarantee.
+Every A item read of B's drive is exempt from A token loss. The informational
+post-share listing also exempts 401; the precondition listing and liveness init
+retain token-loss detection. After A token loss, B disposal continues but the
+final A denial is skipped and cleanup remains unresolved. B token loss stops
+every B call, finalizer included. A and B loss is `tokenLostAccount: both`.
 
-The B probe worst case is 43 of 48 calls; cleanup is 15 of 16. The operator and
-finalizer share 16 cleanup attempts; interruption grants no extra allocation.
-Cleanup reads accesses, deletes at most the single A user whose ID matches the
-share intent in B's journal, reads accesses again, trashes the verified directory,
-performs exact-trash and filtered/unfiltered positive controls, purges it and
-proves 404. It then reads B's drive invitations and A's received shares.
-Cleanup never reads B's drive users and never changes drive membership.
-An invitation on the run's folder, whatever its status, or without integer
-`file_id`, prevents `clean`; other-file invitations are tolerated. Invitation
-and team access entries cannot be removed by the run and require owner recovery.
-Each intent is dispatched at most once; cleanup deletion after revocation is a
-new intent. A share intent without its recipient skips deletion and is unresolved.
+The B probe worst case is 51 of 60 attempts, conservatively 376,200 ms within
+420,000 ms. Cleanup has 12 single-pass attempts, 14 with uncertain-create recovery.
+Operator plus one finalizer share 16 attempts and 160,000 ms, including one
+60-second quiet period after 429. At most one interrupted read and one fresh
+exact validation add two attempts: two-pass bounds are 14/16 attempts and
+146,800/159,200 ms. The whole operator has 252 attempts and 2,080,000 ms;
+job/run/finalizer timeouts are 55/35/5 minutes. A allocations stay unchanged.
+
+Cleanup keeps this order: access listing; delete the sole matching journaled A
+user if present; access listing; trash once and exact proof, filtered then
+unfiltered controls; exact re-read, purge once, exact 404; invitations; one A
+direct item denial. Completed results, failures, proof and reservations survive
+operator loss and are skipped on resumption. Before an unsent purge the finalizer
+makes one fresh exact validation. It reserves remaining purge work before any
+missing diagnostic, preserving the step order. No mutation is replayed; an
+uncertain purge is checked only by exact read. No second finalizer pass is allowed.
+Access and control failures cannot suppress exact-proven disposal. Unrelated
+control metadata never authorizes another target; control contradictions and
+other run-like residues prevent clean but do not veto this folder's purge.
+An exact-read identity conflict prevents purge. A's trash controls stay unchanged.
+An invitation on the run folder, or without integer `file_id`, prevents `clean`;
+other-file invitations are tolerated. No drive-user mutation is performed.
 
 ### B recovery
 
@@ -364,12 +388,54 @@ remains, cancel it with "Cancel the sharing" while signed in as B.
 Recovery is complete only when the next run passes BR-476 v3's preconditions.
 Record only "recovery done" and the date in the ticket.
 
-B `qualified` is exactly the schema-v5 conjunction of qualified boundary,
+B `qualified` is exactly the schema-v6 conjunction of qualified boundary,
 distinct accounts, met preconditions, granted share, matching actor,
 visible write access, proven revocation, clean B cleanup, no token loss and
-no 429. Runtime succeeds only with B absent and `pending setup`, or B present
+no 429; `aListing` must be `listed`, `not-listed` or `unverified`,
+`cleanupBlocker` `none`, `disposal` `purged` and `denialClass` non-`none`.
+Runtime succeeds only with B absent and `pending setup`, or B present
 and `qualified`, alongside the existing A success conditions. Valid partial
 evidence stays publishable. B qualification never claims full acceptance.
 AC-12 remains two later Real dispatches: F-058 and its BR versions stay pending
 until both have B qualified and clean, no token loss and unchanged accepted A
 results. Each run records `aListed`; either membership case may stay unmeasured.
+
+### B cleanup diagnostics and owner action
+
+`cleanupBlocker` names the first unsatisfied proof in the fixed order below;
+`disposal` independently records removal, even when access diagnostics failed.
+Follow the B recovery procedure above for every unresolved result. Never retry
+an uncertain mutation manually through the script, and never broaden its target.
+
+| `cleanupBlocker`   | Recovery focus                                                                                            |
+| ------------------ | --------------------------------------------------------------------------------------------------------- |
+| `none`             | No cleanup blocker; `not-run` means no B write dispatched. Check other recovery triggers above.           |
+| `b-token`          | Restore B's drive-scoped token through protected provisioning, then recover as B.                         |
+| `journal`          | Do not reconstruct IDs or replay intents; recover accesses and disposable folders as B.                   |
+| `folder-proof`     | Identify disposable children under the marker in B's UI; remove them while keeping the marker.            |
+| `access-check`     | Cancel every non-owner access and invitation on the marker and disposable folders.                        |
+| `trash-identity`   | Inspect the live/trash disposable folders in B's UI; no script purge was authorized by that exact read.   |
+| `trash-proof`      | Check live and trashed disposable folders, then permanently delete them as B.                             |
+| `trash-control`    | Inspect run-like trash residue as B, even when this run's disposal is `purged`.                           |
+| `purge-send`       | Check and permanently delete the disposable folder as B.                                                  |
+| `purge-proof`      | Check whether the attempted purge removed the folder; permanently delete any remaining disposable folder. |
+| `invitation-check` | Cancel invitations; also apply the `entry-field`/`subtree` recovery above when recorded.                  |
+| `a-denial`         | Check A's received view and cancel any remaining B share while signed in as B.                            |
+| `budget`           | Complete recovery in B's UI; a new run does not resume or enlarge the old reserve.                        |
+
+| `disposal`                | Owner action                                                                            |
+| ------------------------- | --------------------------------------------------------------------------------------- |
+| `not-run`                 | No B write dispatched; apply any precondition recovery trigger above.                   |
+| `purged`                  | Exact 404 proves this folder removed; resolve any independent cleanup blocker.          |
+| `uncertain`               | Purge dispatched without exact 404 proof; inspect B's trash before any manual deletion. |
+| `not-sent:b-token`        | Restore protected B provisioning and remove remaining disposable folders as B.          |
+| `not-sent:journal`        | Recover manually as B without reconstructing or replaying journal intents.              |
+| `not-sent:folder-proof`   | Locate only disposable folders under the marker in B's UI and remove them.              |
+| `not-sent:trash-identity` | Inspect identity in B's UI and remove the disposable residue manually.                  |
+| `not-sent:trash-proof`    | Check both live and trashed folders and permanently delete the disposable residue.      |
+| `not-sent:purge-send`     | Permanently delete the disposable folder as B.                                          |
+| `not-sent:budget`         | Complete manual recovery; do not extend or reset this run's counters.                   |
+
+AC-12 records each run's `aListing`, `cleanupBlocker`, `disposal` and probe-only
+`denialClass`. Aggregated `b-item` metrics do not identify the phase of a denial.
+Two qualifying actual-main dispatches remain required; no acceptance is claimed here.

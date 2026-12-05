@@ -1463,7 +1463,7 @@ it("TestBR464_v4_closed_mutation_tables", async () => {
   });
 });
 
-it("TestBR477_v3_b_share_and_a_visibility", async () => {
+it("TestBR477_v4_b_share_and_a_visibility", async () => {
   for (const invitation of [
     "accepted",
     "pending",
@@ -1560,7 +1560,7 @@ function listingFault(variant: string, reply: Reply) {
   return { status: 200, raw, data: raw.data };
 }
 it.each(Object.keys(listingDiagnoses))(
-  "TestBR477_v3_b_share_and_a_visibility listing diagnostics %s",
+  "TestBR477_v4_b_share_and_a_visibility listing diagnostics %s",
   async (variant) => {
     const c = bComposition();
     let listings = 0;
@@ -1587,7 +1587,7 @@ it.each(Object.keys(listingDiagnoses))(
   },
 );
 
-it("TestBR477_v3_b_share_and_a_visibility invitation failures and contradictions", async () => {
+it("TestBR477_v4_b_share_and_a_visibility invitation failures and contradictions", async () => {
   for (const variant of [
     "already",
     "error",
@@ -1643,7 +1643,7 @@ it("TestBR477_v3_b_share_and_a_visibility invitation failures and contradictions
     expect(JSON.stringify(summary)).not.toContain("synthetic-provider-message");
   }
 });
-it("TestBR477_v3_b_share_and_a_visibility unverified A answers", async () => {
+it("TestBR477_v4_b_share_and_a_visibility unverified A answers", async () => {
   for (const route of ["shared-with-me", "b-item"] as const)
     for (const fault of [
       "timeout",
@@ -1688,7 +1688,11 @@ it("TestBR477_v3_b_share_and_a_visibility unverified A answers", async () => {
       expect(injections).toBe(
         fault === "incomplete" && route === "shared-with-me" ? 4 : 1,
       );
-      expect(summary.bQualification.aVisibility).toBe("unverified");
+      expect(summary.bQualification.aVisibility).toBe(
+        route === "shared-with-me" && fault !== "429"
+          ? "visible-write"
+          : "unverified",
+      );
       expect(c.writes.some((x) => x.route === "b-trash")).toBe(true);
       if (fault === "timeout")
         expect(
@@ -1833,7 +1837,7 @@ it.each([
   "no-write",
   "no-capability",
 ])(
-  "TestBR477_v3_b_share_and_a_visibility private actor and visibility predicates %s",
+  "TestBR477_v4_b_share_and_a_visibility private actor and visibility predicates %s",
   async (variant) => {
     const c = bComposition();
     const listing = { count: 0 };
@@ -1842,7 +1846,7 @@ it.each([
     );
     const summary = await c.summary();
     expect(summary.results.B).toBe(
-      ["case", "other-email"].includes(variant)
+      ["case", "other-email", "none"].includes(variant)
         ? "qualified"
         : ["actor", "team", "read", "two"].includes(variant)
           ? "failed"

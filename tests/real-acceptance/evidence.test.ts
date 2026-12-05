@@ -115,7 +115,7 @@ const presenceFields = [
 ] as const;
 export function v3Summary() {
   return {
-    version: 5,
+    version: 6,
     bSetup: "absent",
     tokenLostAccount: "none",
     bQualification: emptyB(),
@@ -481,7 +481,7 @@ it.each([
 it("TestBR472_v2_field_presence_schema_and_canaries v2 refusal and closed enums", async () => {
   const c = v2Composition();
   const summary = await c.summary();
-  expect(summary.version).toBe(5);
+  expect(summary.version).toBe(6);
   expect(summary.fieldPresence).toMatchObject({
     shareUrl: true,
     shareFileId: true,
@@ -720,11 +720,29 @@ it.each([
 
 import { bComposition } from "./b-double.ts";
 import { B_ENUMS } from "../../scripts/real-acceptance/b-protocol.ts";
-it("TestBR472_v5_b_schema_and_canaries", async () => {
+function compatibleBEnum(
+  q: import("../../scripts/real-acceptance/b-protocol.ts").BQualification,
+  key: string,
+  value: string,
+) {
+  const b = { ...q, [key]: value };
+  if (key === "cleanup") {
+    b.cleanupBlocker = value === "unresolved" ? "access-check" : "none";
+    b.disposal = value === "not-run" ? "not-run" : "purged";
+  }
+  if (key === "cleanupBlocker" && value !== "none") b.cleanup = "unresolved";
+  if (key === "disposal" && value !== "purged") {
+    b.cleanup = value === "not-run" ? "not-run" : "unresolved";
+    b.cleanupBlocker = value === "not-run" ? "none" : "purge-proof";
+  }
+  if (key === "denialClass" && value === "none") b.revocation = "not-proven";
+  return b;
+}
+it("TestBR472_v6_b_schema_and_canaries", async () => {
   const c = bComposition();
   const summary = await c.summary();
   expect(validateSummary(summary)).toEqual(summary);
-  expect(summary.version).toBe(5);
+  expect(summary.version).toBe(6);
   expect(() => validateSummary({ ...summary, version: 3 })).toThrow();
   for (const [key, values] of Object.entries(B_ENUMS)) {
     for (const value of values)
@@ -733,7 +751,7 @@ it("TestBR472_v5_b_schema_and_canaries", async () => {
           ...summary,
           success: false,
           results: { ...summary.results, B: "not qualified" },
-          bQualification: { ...summary.bQualification, [key]: value },
+          bQualification: compatibleBEnum(summary.bQualification, key, value),
         }),
       ).not.toThrow();
     for (const value of ["unknown", undefined])
@@ -779,7 +797,7 @@ it("TestBR474_v3_b_mutation_failure_status_class", async () => {
   for (const key of ["b-trash", "b-trash-purge", "b-access-delete"])
     expect(clean.mutationFailureStatus).not.toHaveProperty(key);
 });
-it("TestBR472_v5_b_schema_and_canaries qualification conjunction at every boundary", async () => {
+it("TestBR472_v6_b_schema_and_canaries qualification conjunction at every boundary", async () => {
   const summary = await bComposition().summary();
   const publisher = githubDouble(summary);
   for (const change of [
@@ -832,7 +850,7 @@ it("TestBR472_v5_b_schema_and_canaries qualification conjunction at every bounda
     }),
   ).toThrow();
 });
-it("TestBR472_v5_b_schema_and_canaries provider identifiers remain private", async () => {
+it("TestBR472_v6_b_schema_and_canaries provider identifiers remain private", async () => {
   for (const field of ["actor", "drive", "folder", "invitation", "email"]) {
     const c = bComposition();
     const canary = 997000001;
@@ -877,9 +895,9 @@ it("TestBR472_v5_b_schema_and_canaries provider identifiers remain private", asy
       expect(publicText).not.toContain(value);
   }
 });
-it("TestBR472_v5_b_schema_and_canaries rejects prior contracts", async () => {
+it("TestBR472_v6_b_schema_and_canaries rejects prior contracts", async () => {
   const summary = await bComposition().summary();
-  for (const version of [3, 4])
+  for (const version of [3, 4, 5])
     expect(() => validateSummary({ ...summary, version })).toThrow();
   for (const bSetup of ["partial", "invalid"])
     expect(() => validateSummary({ ...summary, bSetup })).toThrow();
@@ -904,7 +922,7 @@ it("TestBR472_v5_b_schema_and_canaries rejects prior contracts", async () => {
       }),
     ).toThrow();
 });
-it("TestBR472_v5_b_schema_and_canaries drive listing private fields", async () => {
+it("TestBR472_v6_b_schema_and_canaries drive listing private fields", async () => {
   const c = bComposition();
   const email = "  " + c.email.toUpperCase() + "  ";
   const privateFields = {

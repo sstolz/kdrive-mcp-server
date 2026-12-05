@@ -481,7 +481,7 @@ it.each(["versions", "share"] as const)(
 );
 
 import { bComposition, qualifiedAProtocol } from "./b-double.ts";
-it("TestBR461_v4_two_secret_admission_and_b_setup", async () => {
+it("TestBR461_v5_two_secret_admission_and_b_setup", async () => {
   for (const [bToken, state] of [
     [undefined, "absent"],
     ["synthetic", "present"],
@@ -498,7 +498,7 @@ it("TestBR461_v4_two_secret_admission_and_b_setup", async () => {
   }
 });
 it.each(["init", "marker", "after-write"])(
-  "TestBR461_v4_two_secret_admission_and_b_setup B 401 at %s",
+  "TestBR461_v5_two_secret_admission_and_b_setup B 401 at %s",
   async (stage) => {
     const c = bComposition();
     const route = stage === "init" ? "b-init" : "b-item";
@@ -532,7 +532,7 @@ it.each(["init", "marker", "after-write"])(
     }
   },
 );
-it("TestBR461_v4_two_secret_admission_and_b_setup account isolation", async () => {
+it("TestBR461_v5_two_secret_admission_and_b_setup account isolation", async () => {
   for (const bLost of [false, true]) {
     const c = bComposition();
     if (bLost)
@@ -551,24 +551,13 @@ it("TestBR461_v4_two_secret_admission_and_b_setup account isolation", async () =
   );
   const summary = await c.summary();
   expect(summary).toMatchObject({
-    tokenLostAccount: "A",
-    results: { B: "failed" },
-    bQualification: { cleanup: "unresolved" },
+    tokenLostAccount: "none",
+    results: { B: "qualified" },
+    bQualification: { aListing: "unverified", cleanup: "clean" },
   });
-  const loss = c.calls.findIndex(
-    (x) =>
-      x.route === "shared-with-me" &&
-      x.params.drive === 202 &&
-      c.calls.indexOf(x) >
-        c.calls.findIndex((entry) => entry.route === "b-directory"),
-  );
-  expect(loss).toBeGreaterThan(0);
-  expect(
-    c.calls.slice(loss + 1).filter((x) => x.token === c.a.setup.token),
-  ).toEqual([]);
   expect(c.writes.some((x) => x.route === "b-trash-purge")).toBe(true);
 });
-it("TestBR461_v4_two_secret_admission_and_b_setup private file boundary", () => {
+it("TestBR461_v5_two_secret_admission_and_b_setup private file boundary", () => {
   for (const present of [false, true]) {
     const directory = mkdtempSync(join(tmpdir(), "qualification-b-boundary-"));
     writeFileSync(join(directory, "a-token"), "private-canary", {
@@ -587,7 +576,7 @@ it("TestBR461_v4_two_secret_admission_and_b_setup private file boundary", () => 
   }
 });
 
-it("TestBR461_v4_two_secret_admission_and_b_setup B init failures", async () => {
+it("TestBR461_v5_two_secret_admission_and_b_setup B init failures", async () => {
   for (const fault of ["timeout", "503", "429", "two-drives"]) {
     const c = bComposition();
     const request = c.provider.request.bind(c.provider);

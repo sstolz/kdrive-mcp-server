@@ -370,7 +370,7 @@ it.each(
   },
 );
 
-it("TestBR467_v4_direct_call_pacing_and_budget_bounds", async () => {
+it("TestBR467_v5_direct_call_pacing_and_budget_bounds", async () => {
   let time = 0;
   const op = new Operator({
     now: () => time,
@@ -384,7 +384,7 @@ it("TestBR467_v4_direct_call_pacing_and_budget_bounds", async () => {
   }).toThrow();
   op.enableB();
   op.bPhase();
-  for (let i = 0; i < 48; i++)
+  for (let i = 0; i < 60; i++)
     await op.call("b-init", "GET", () => Promise.resolve({ status: 200 }));
   await expect(
     op.call("b-init", "GET", () => Promise.resolve({ status: 200 })),
@@ -396,9 +396,9 @@ it("TestBR467_v4_direct_call_pacing_and_budget_bounds", async () => {
     op.call("b-access", "GET", () => Promise.resolve({ status: 200 })),
   ).rejects.toThrow();
   expect(op.maximumWindow).toBeLessThanOrEqual(50);
-  expect(time).toBeLessThanOrEqual(1_960_000);
+  expect(time).toBeLessThanOrEqual(2_080_000);
 });
-it("TestBR467_v4_direct_call_pacing_and_budget_bounds shared finalizer", async () => {
+it("TestBR467_v5_direct_call_pacing_and_budget_bounds shared finalizer", async () => {
   let time = 0;
   const clock = {
     now: () => time,
@@ -436,7 +436,7 @@ it("TestBR467_v4_direct_call_pacing_and_budget_bounds shared finalizer", async (
 });
 
 import { bComposition } from "./b-double.ts";
-it("TestBR467_v4_direct_call_pacing_and_budget_bounds bounded B scripts", async () => {
+it("TestBR467_v5_direct_call_pacing_and_budget_bounds bounded B scripts", async () => {
   const c = bComposition();
   c.items.set(2, { ...c.items.get(3), id: 2, parent_id: 1, name: "Private" });
   c.items.get(3)!.parent_id = 2;
@@ -465,11 +465,31 @@ it("TestBR467_v4_direct_call_pacing_and_budget_bounds bounded B scripts", async 
     }
     return undefined;
   });
+  let denialReads = 0;
+  c.before.push((x) => {
+    if (
+      x.route === "b-item" &&
+      x.token === c.setup.token &&
+      c.writes.some((w) => w.route === "b-access-delete") &&
+      !c.writes.some((w) => w.route === "b-trash") &&
+      ++denialReads < 12
+    )
+      return {
+        status: 200,
+        data: { id: c.folder(), drive_id: 202, type: "dir" },
+      };
+    return undefined;
+  });
   const summary = await c.summary();
   expect(summary.results.B).toBe("qualified");
+  expect(denialReads).toBe(12);
+  expect(c.operator.snapshot().elapsed).toBeLessThanOrEqual(2_080_000);
+  expect(
+    (c.operator.snapshot().bProbeCount + 1) * 6200 + 60_000,
+  ).toBeLessThanOrEqual(376_200);
   // The conservative table also allocates the single lost-create reconciliation.
-  expect(c.operator.snapshot().bProbeCount + 1).toBe(43);
-  expect(c.operator.snapshot().bCleanupCount).toBe(14);
+  expect(c.operator.snapshot().bProbeCount + 1).toBe(51);
+  expect(c.operator.snapshot().bCleanupCount).toBe(11);
   const cleanup = bComposition();
   let listings = 0,
     cleanupShares = 0;
@@ -507,8 +527,8 @@ it("TestBR467_v4_direct_call_pacing_and_budget_bounds bounded B scripts", async 
   });
   const result = await cleanup.summary();
   expect(result.bQualification.cleanup).toBe("clean");
-  expect(cleanup.operator.snapshot().bCleanupCount).toBe(15);
-  expect(cleanup.operator.snapshot().elapsed).toBeLessThanOrEqual(1_960_000);
+  expect(cleanup.operator.snapshot().bCleanupCount).toBe(11);
+  expect(cleanup.operator.snapshot().elapsed).toBeLessThanOrEqual(2_080_000);
 });
 
 it.each([200, 401])(
@@ -534,3 +554,39 @@ it.each([200, 401])(
     ).toMatchObject({ mean: 11, min: 11, max: 11 });
   },
 );
+
+it("TestBR467_v5_direct_call_pacing_and_budget_bounds full-timeout two-pass reserve", async () => {
+  let time = 0;
+  const clock = {
+    now: () => time,
+    sleep: (ms: number) => {
+      time += ms;
+      return Promise.resolve();
+    },
+  };
+  const op = new Operator(clock);
+  op.enableB();
+  op.bPhase();
+  await op.call("b-init", "GET", () => Promise.resolve({ status: 429 }));
+  await op.cleanup();
+  const begin = time - 60_000;
+  for (let count = 0; count < 10; count++)
+    await op.call("b-access", "GET", () => {
+      time += 5000;
+      return Promise.resolve({ status: 200 });
+    });
+  const resumed = new Operator(clock);
+  resumed.restore(op.snapshot());
+  await resumed.cleanup();
+  for (let count = 0; count < 6; count++)
+    await resumed.call("b-access", "GET", () => {
+      time += 5000;
+      return Promise.resolve({ status: 200 });
+    });
+  expect(time - begin).toBeLessThanOrEqual(159_200);
+  const remaining = 160_000 - resumed.snapshot().bCleanupElapsed;
+  expect(remaining).toBeGreaterThanOrEqual(800);
+  await expect(
+    resumed.call("b-access", "GET", () => Promise.resolve({ status: 200 })),
+  ).rejects.toThrow();
+});

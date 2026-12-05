@@ -235,34 +235,22 @@ it.each(["absent", "invalid", "different", "timeout", "status", "wrong-right"])(
 );
 
 it("TestBR471_v3_records_and_result_status accepted version histories", () => {
-  for (const [id, version] of [
-    [464, 3],
-    [466, 3],
-    [471, 3],
-    [472, 2],
-    [474, 1],
-  ]) {
+  // [BR id, accepted version, current version, current status, current source]
+  const records: [number, number, number, string, string][] = [
+    [464, 3, 4, "status: pending acceptance", "source: F-058 v1"],
+    [466, 3, 3, "status: active", "source: F-057 v3"],
+    [471, 3, 6, "status: pending acceptance", "source: F-058 v3"],
+    [472, 2, 6, "status: pending acceptance", "source: F-058 v5"],
+    [474, 1, 3, "status: pending acceptance", "source: F-058 v2"],
+  ];
+  for (const [id, accepted, current, status, source] of records) {
     const record = readFileSync(`business-rules/BR-${id}.md`, "utf8");
+    expect(record).toContain(`version: ${current}`);
+    expect(record).toContain(status);
+    expect(record).toContain(source);
+    expect(record).toContain(`v${accepted} — 2026-12-03 — F-057 v3 —`);
     expect(record).toContain(
-      `version: ${new Map([
-        [464, 4],
-        [466, 3],
-        [471, 6],
-        [472, 5],
-        [474, 3],
-      ]).get(Number(id))}`,
-    );
-    expect(record).toContain(
-      id === 466 ? "status: active" : "status: pending acceptance",
-    );
-    expect(record).toContain(
-      id === 466
-        ? "source: F-057 v3"
-        : `source: F-058 v${id === 464 ? 1 : id === 474 ? 2 : 3}`,
-    );
-    expect(record).toContain(`v${version} — 2026-12-03 — F-057 v3 —`);
-    expect(record).toContain(
-      `v${version} accepted — 2026-12-03 — [#87 acceptance]`,
+      `v${accepted} accepted — 2026-12-03 — [#87 acceptance]`,
     );
   }
 });

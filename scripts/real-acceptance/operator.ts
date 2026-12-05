@@ -97,6 +97,7 @@ export function distribution(values: number[]) {
     lowSample: ranks.map((rank) => rank === sorted.length),
   };
 }
+export class OperatorBound extends Error {}
 /** BR-467: one process owns every token/hop and the complete ledger. */
 export class Operator {
   private start: number;
@@ -120,6 +121,7 @@ export class Operator {
   private bProbeStart = 0;
   private bCleanupStart = 0;
   private bFinalizing = false;
+  private bQuietUntil = 0;
   onChange?: () => void;
   get tokenLostAccount(): "none" | "A" | "B" | "both" {
     if (this.tokenLost) return this.bTokenLost ? "both" : "A";
@@ -155,6 +157,7 @@ export class Operator {
         ? this.time.now() - this.bCleanupStart
         : 0,
       bFinalizing: this.bFinalizing,
+      bQuietUntil: this.bQuietUntil ? this.bQuietUntil - this.start : 0,
       tokenLost: this.tokenLost,
       bTokenLost: this.bTokenLost,
       stopped: this.stopped,
@@ -179,6 +182,7 @@ export class Operator {
     this.bCleanupCount = state.bCleanupCount;
     this.bCleanupStart = this.time.now() - state.bCleanupElapsed - gap;
     this.bFinalizing = state.bFinalizing;
+    this.bQuietUntil = state.bQuietUntil ? this.start + state.bQuietUntil : 0;
     this.tokenLost = state.tokenLost;
     this.bTokenLost = state.bTokenLost;
     this.stopped = state.stopped;
@@ -240,9 +244,9 @@ export class Operator {
       elapsed +
         (attempts + cleanupReserve) * 6200 +
         (this.rateLimited ? 60_000 : 0) >
-        (this.bEnabled ? 1_960_000 : 1_500_000)
+        (this.bEnabled ? 2_080_000 : 1_500_000)
     )
-      throw new Error("operator bound");
+      throw new OperatorBound("operator bound");
   }
   private reserveB(attempts: number, cleanup: number, elapsed: number) {
     const finalizing = this.bFinalizing;
@@ -258,12 +262,12 @@ export class Operator {
       (finalizing
         ? this.bCleanupCount + attempts > 16 ||
           this.time.now() - this.bCleanupStart + attempts * 6200 > 160_000
-        : this.bProbeCount + attempts > 48 ||
-          this.time.now() - this.bProbeStart + attempts * 6200 > 300_000) ||
+        : this.bProbeCount + attempts > 60 ||
+          this.time.now() - this.bProbeStart + attempts * 6200 > 420_000) ||
       this.bCleanupCount + (finalizing ? 0 : cleanup) > 16 ||
-      elapsed + (attempts + (finalizing ? 0 : cleanup)) * 6200 > 1_960_000
+      elapsed + (attempts + (finalizing ? 0 : cleanup)) * 6200 > 2_080_000
     )
-      throw new Error("operator bound");
+      throw new OperatorBound("operator bound");
   }
   private cleanupReserve() {
     if (this.bActive) return this.bFinalizing ? 0 : 16;
@@ -271,10 +275,13 @@ export class Operator {
   }
   async cleanup() {
     if (this.bActive) {
-      if (this.bFinalizing) return;
-      this.bFinalizing = true;
-      this.bCleanupStart = this.time.now();
-      if (this.rateLimited) await this.wait(60_000);
+      if (!this.bFinalizing) {
+        this.bFinalizing = true;
+        this.bCleanupStart = this.time.now();
+        this.bQuietUntil = this.rateLimited ? this.time.now() + 60_000 : 0;
+        this.onChange?.();
+      }
+      await this.wait(Math.max(0, this.bQuietUntil - this.time.now()));
       this.onChange?.();
       return;
     }
@@ -290,8 +297,10 @@ export class Operator {
     }
   }
   private countCall(account: "A" | "B") {
-    if (account === "B" && this.bTokenLost) throw new Error("operator bound");
-    if (account === "A" && this.tokenLost) throw new Error("operator bound");
+    if (account === "B" && this.bTokenLost)
+      throw new OperatorBound("operator bound");
+    if (account === "A" && this.tokenLost)
+      throw new OperatorBound("operator bound");
     if (this.bActive) {
       if (this.bFinalizing) this.bCleanupCount++;
       else this.bProbeCount++;
@@ -331,6 +340,7 @@ export class Operator {
     send: (signal: AbortSignal) => Promise<T>,
     expectedAccess = !exploratory(route, method),
     account: "A" | "B" = route.startsWith("b-") ? "B" : "A",
+    deadline = Infinity,
   ): Promise<T> {
     this.reserve(1, this.cleanupReserve());
     const now = this.time.now();
@@ -339,8 +349,15 @@ export class Operator {
       recent.length >= 50
         ? (recent[recent.length - 50] ?? now) + 60_000 - now
         : 0;
-    await this.wait(Math.max(0, this.end + 1200 - now, windowWait));
+    await this.wait(
+      Math.min(
+        Math.max(0, this.end + 1200 - now, windowWait),
+        Math.max(0, deadline - now),
+      ),
+    );
     this.reserve(1, this.cleanupReserve());
+    const remaining = deadline - this.time.now();
+    if (remaining <= 0) throw new OperatorBound("operator deadline");
     this.countCall(account);
     this.inFlight = { route, method, start: this.time.now() };
     try {
@@ -358,11 +375,12 @@ export class Operator {
     this.inFlight = { route, method, start };
     let terminal: Terminal = "error";
     try {
-      const result = await withinDeadline(5000, send);
+      const result = await withinDeadline(Math.min(5000, remaining), send);
       terminal = this.terminalStatus(result.status, expectedAccess, account);
       return result;
     } catch (error) {
-      if (this.time.now() - start >= 5000) terminal = "timeout";
+      if (this.time.now() - start >= Math.min(5000, remaining))
+        terminal = "timeout";
       throw error;
     } finally {
       this.end = this.time.now();

@@ -1,0 +1,516 @@
+import { expect, it } from "vitest";
+import { bComposition } from "./b-double.ts";
+import { BProbe, type BState } from "../../scripts/real-acceptance/b-probe.ts";
+import { Operator } from "../../scripts/real-acceptance/operator.ts";
+import { Journal } from "../../scripts/real-acceptance/probe.ts";
+import { B_ENUMS } from "../../scripts/real-acceptance/b-protocol.ts";
+import { validateSummary } from "../../scripts/real-acceptance/evidence-schema.ts";
+import { publish } from "../../scripts/real-acceptance/evidence.ts";
+import { githubDouble } from "./support.ts";
+
+it.each([200, 401, 403, 503, 302])(
+  "TestBR477_v4_b_share_and_a_visibility informational listing %s",
+  async (status) => {
+    const c = bComposition();
+    c.before.push((x) =>
+      x.route === "shared-with-me" && c.folder()
+        ? { status, data: [], has_more: false }
+        : undefined,
+    );
+    const summary = await c.summary();
+    expect(summary.results.B).toBe("qualified");
+    expect(summary.bQualification).toMatchObject({
+      aListing: status === 200 ? "not-listed" : "unverified",
+      aVisibility: "visible-write",
+      denialClass: "401",
+      disposal: "purged",
+      cleanupBlocker: "none",
+    });
+    expect(summary.tokenLostAccount).toBe("none");
+  },
+);
+it.each(["throw", "duplicate", "conflict", "unrelated"])(
+  "TestBR478_v4_m9_cleanup_regression control %s",
+  async (fault) => {
+    const c = bComposition();
+    c.faults.push((x, reply) => {
+      if (x.route !== "b-trash-read" || x.params.id !== undefined) return;
+      if (fault === "throw") throw new Error("private-control-canary");
+      const target = { ...c.items.get(c.folder()) };
+      const data =
+        fault === "duplicate"
+          ? [target, target]
+          : fault === "conflict"
+            ? [{ ...target, drive_id: 303 }]
+            : [target, { id: 89 }];
+      return { ...reply, data };
+    });
+    const summary = await c.summary();
+    expect(c.writes.filter((x) => x.route === "b-trash-purge")).toHaveLength(1);
+    expect(c.items.has(c.folder())).toBe(false);
+    expect(summary.bQualification).toMatchObject({
+      disposal: "purged",
+      cleanup: fault === "unrelated" ? "clean" : "unresolved",
+      cleanupBlocker: fault === "unrelated" ? "none" : "trash-control",
+    });
+    expect(JSON.stringify(summary)).not.toContain("private-control-canary");
+    expect(
+      c.calls.filter(
+        (x) => x.route === "b-trash-read" && x.params.id === undefined,
+      ),
+    ).toHaveLength(2);
+  },
+);
+it("TestBR478_v4_m9_cleanup_regression access failure cannot mask exact contradiction", async () => {
+  const c = bComposition();
+  let access = 0;
+  c.before.push((x) =>
+    x.route === "b-access" && ++access > 2 ? { status: 403 } : undefined,
+  );
+  c.faults.push((x, reply) =>
+    x.route === "b-trash-read" &&
+    x.params.id === c.folder() &&
+    reply.status === 200
+      ? { ...reply, data: { ...(reply.data as object), drive_id: 303 } }
+      : undefined,
+  );
+  const summary = await c.summary();
+  expect(summary.bQualification).toMatchObject({
+    cleanupBlocker: "access-check",
+    disposal: "not-sent:trash-identity",
+  });
+  expect(c.writes.some((x) => x.route === "b-trash-purge")).toBe(false);
+});
+it.each([401, 403, 404])(
+  "TestBR478_v4_b_revocation_and_cleanup_proof denial %s",
+  async (status) => {
+    const c = bComposition();
+    c.faults.push((x, reply) =>
+      x.route === "b-item" && x.token === c.setup.token && reply.status === 401
+        ? { status }
+        : undefined,
+    );
+    const summary = await c.summary();
+    expect(summary.bQualification).toMatchObject({
+      revocation: "proven",
+      denialClass: String(status),
+    });
+    expect(c.a.calls.filter((x) => x.route === "init")).toHaveLength(2);
+  },
+);
+it("TestBR461_v5_two_secret_admission_and_b_setup denial needs live A token", async () => {
+  const c = bComposition();
+  c.a.before.push((x) =>
+    x.route === "init" && c.folder() ? { status: 401 } : undefined,
+  );
+  const summary = await c.summary();
+  expect(summary.tokenLostAccount).toBe("A");
+  expect(
+    c.calls.filter((x) => x.route === "b-item" && x.token === c.setup.token),
+  ).toHaveLength(2);
+  expect(summary.bQualification).toMatchObject({
+    revocation: "not-proven",
+    denialClass: "401",
+    disposal: "purged",
+    cleanupBlocker: "a-denial",
+  });
+});
+it.each(["transport", "timeout", "503", "visible", "exhaustion"])(
+  "TestBR478_v4_b_revocation_and_cleanup_proof bounded retry %s",
+  async (fault) => {
+    const c = bComposition();
+    let denialReads = 0;
+    const times: number[] = [];
+    c.before.push((x) => {
+      if (
+        x.route !== "b-item" ||
+        x.token !== c.setup.token ||
+        !c.writes.some((w) => w.route === "b-access-delete") ||
+        c.writes.some((w) => w.route === "b-trash")
+      )
+        return;
+      denialReads++;
+      times.push(c.operator.time.now());
+      if (denialReads > (fault === "exhaustion" ? 12 : 2)) return;
+      if (fault === "transport") throw new Error("private-transport");
+      if (fault === "timeout") {
+        void c.operator.time.sleep(5000);
+        throw new Error("private-timeout");
+      }
+      if (fault === "503") return { status: 503 };
+      return {
+        status: 200,
+        data: { id: c.folder(), drive_id: 202, type: "dir" },
+      };
+    });
+    const summary = await c.summary();
+    expect(denialReads).toBe(fault === "exhaustion" ? 12 : 3);
+    expect(summary.bQualification.revocation).toBe(
+      fault === "exhaustion" ? "not-proven" : "proven",
+    );
+    expect(times.at(-1)! - times[0]!).toBeLessThan(60_000);
+    expect(times.slice(1).every((time, i) => time - times[i]! >= 5000)).toBe(
+      true,
+    );
+  },
+);
+it("TestBR472_v6_b_schema_and_canaries independent invariants at publication", async () => {
+  const summary = await bComposition().summary();
+  expect(summary.version).toBe(6);
+  const publisher = githubDouble(summary);
+  for (const change of [
+    { cleanupBlocker: "access-check" },
+    { disposal: "uncertain" },
+    { denialClass: "none" },
+    { aListing: "contradiction" },
+  ]) {
+    const invalid = {
+      ...summary,
+      bQualification: { ...summary.bQualification, ...change },
+    };
+    expect(() => validateSummary(invalid)).toThrow();
+    await expect(publish(invalid, publisher)).rejects.toThrow();
+  }
+  for (const key of ["aListing", "cleanupBlocker", "disposal", "denialClass"]) {
+    const q: Record<string, unknown> = { ...summary.bQualification };
+    delete q[key];
+    expect(() => validateSummary({ ...summary, bQualification: q })).toThrow();
+  }
+  for (const version of [3, 4, 5])
+    expect(() => validateSummary({ ...summary, version })).toThrow();
+});
+it.each([false, true])(
+  "TestBR467_v5_direct_call_pacing_and_budget_bounds resume before purge recovery=%s",
+  async (uncertain) => {
+    const c = bComposition();
+    if (uncertain)
+      c.faults.push((x) =>
+        x.route === "b-directory" ? { status: 503 } : undefined,
+      );
+    let saved:
+      | {
+          b: BState;
+          allocation: ReturnType<Operator["snapshot"]>;
+          store: ReturnType<typeof c.snapshot>;
+        }
+      | undefined;
+    c.deps.persistB = (b, allocation) => {
+      if (!saved && b.trashProven && !b.attempted.includes("b-trash-purge"))
+        saved = structuredClone({ b, allocation, store: c.snapshot() });
+    };
+    await c.summary();
+    expect(saved).toBeDefined();
+    const value = saved!;
+    c.restore(value.store);
+    c.calls.splice(0);
+    c.writes.splice(0);
+    const op = new Operator(c.operator.time);
+    op.restore(value.allocation);
+    const b = new BProbe(c.setup, c.provider, op, new Journal(), value.b);
+    await b.cleanup();
+    expect(c.calls.map((x) => x.route)).toEqual([
+      "b-trash-read",
+      "b-trash-purge",
+      "b-trash-read",
+      "b-invitations",
+      "b-item",
+    ]);
+    expect(b.state.qualification.disposal).toBe("purged");
+    expect(op.snapshot().bCleanupCount).toBeLessThanOrEqual(
+      uncertain ? 16 : 14,
+    );
+    expect(op.snapshot().bProbeCount * 6200 + 60_000).toBeLessThanOrEqual(
+      376_200,
+    );
+    expect(op.snapshot().bCleanupCount * 6200 + 60_000).toBeLessThanOrEqual(
+      159_200,
+    );
+  },
+);
+
+it.each([
+  "accessFirst",
+  "accessFourth",
+  "trashProof",
+  "filteredControl",
+  "unfilteredControl",
+  "validation",
+  "purgeProof",
+  "invitations",
+  "aDenial",
+])(
+  "TestBR467_v5_direct_call_pacing_and_budget_bounds persisted step %s",
+  async (step) => {
+    const c = bComposition({ invitation: "pending" });
+    let saved:
+      | {
+          b: BState;
+          allocation: ReturnType<Operator["snapshot"]>;
+          store: ReturnType<typeof c.snapshot>;
+        }
+      | undefined;
+    c.deps.persistB = (b, allocation) => {
+      if (!saved && b.cleanupSteps[step] !== undefined)
+        saved = structuredClone({ b, allocation, store: c.snapshot() });
+    };
+    await c.summary();
+    expect(saved).toBeDefined();
+    const value = saved!;
+    c.restore(value.store);
+    c.calls.splice(0);
+    c.writes.splice(0);
+    const op = new Operator(c.operator.time);
+    op.restore(value.allocation);
+    const completed = { ...value.b.cleanupSteps };
+    const b = new BProbe(c.setup, c.provider, op, new Journal(), value.b);
+    await b.cleanup();
+    expect(b.state.qualification).toMatchObject({
+      cleanup: "clean",
+      disposal: "purged",
+    });
+    expect(op.snapshot().bCleanupCount).toBeLessThanOrEqual(14);
+    if (completed.accessFourth)
+      expect(c.calls.some((x) => x.route === "b-access")).toBe(false);
+    if (completed.invitations)
+      expect(c.calls.some((x) => x.route === "b-invitations")).toBe(false);
+    if (completed.aDenial)
+      expect(c.calls.some((x) => x.route === "b-item")).toBe(false);
+    const count = c.calls.length;
+    await new BProbe(c.setup, c.provider, op, new Journal(), b.state).cleanup();
+    expect(c.calls).toHaveLength(count);
+  },
+);
+it.each(["b-access", "b-trash-read", "b-invitations", "b-item"] as const)(
+  "TestBR467_v5_direct_call_pacing_and_budget_bounds interrupted read %s",
+  async (route) => {
+    const c = bComposition({ invitation: "pending" });
+    let saved:
+      | {
+          b: BState;
+          allocation: ReturnType<Operator["snapshot"]>;
+          store: ReturnType<typeof c.snapshot>;
+        }
+      | undefined;
+    c.deps.persistB = (b, allocation) => {
+      if (
+        !saved &&
+        allocation.bFinalizing &&
+        allocation.inFlight?.route === route
+      )
+        saved = structuredClone({ b, allocation, store: c.snapshot() });
+    };
+    await c.summary();
+    expect(saved).toBeDefined();
+    const value = saved!;
+    c.restore(value.store);
+    c.calls.splice(0);
+    c.writes.splice(0);
+    const op = new Operator(c.operator.time);
+    op.restore(value.allocation);
+    const b = new BProbe(c.setup, c.provider, op, new Journal(), value.b);
+    await b.cleanup();
+    expect(b.state.qualification).toMatchObject({
+      cleanup: "clean",
+      disposal: "purged",
+    });
+    expect(op.snapshot().bCleanupCount).toBeLessThanOrEqual(14);
+  },
+);
+it.each(["filteredControl", "unfilteredControl"])(
+  "TestBR478_v4_m9_cleanup_regression saved failure %s",
+  async (step) => {
+    const c = bComposition();
+    c.before.push((x) =>
+      x.route === "b-trash-read" && x.params.id === undefined
+        ? { status: 503 }
+        : undefined,
+    );
+    let saved:
+      | {
+          b: BState;
+          allocation: ReturnType<Operator["snapshot"]>;
+          store: ReturnType<typeof c.snapshot>;
+        }
+      | undefined;
+    c.deps.persistB = (b, allocation) => {
+      if (!saved && b.cleanupSteps[step] === false)
+        saved = structuredClone({ b, allocation, store: c.snapshot() });
+    };
+    await c.summary();
+    expect(saved).toBeDefined();
+    const value = saved!;
+    c.restore(value.store);
+    c.calls.splice(0);
+    c.before.splice(0);
+    const op = new Operator(c.operator.time);
+    op.restore(value.allocation);
+    const b = new BProbe(c.setup, c.provider, op, new Journal(), value.b);
+    await b.cleanup();
+    expect(b.state.qualification).toMatchObject({
+      cleanupBlocker: "trash-control",
+      disposal: "purged",
+      cleanup: "unresolved",
+    });
+    expect(
+      c.calls.filter(
+        (x) => x.route === "b-trash-read" && x.params.id === undefined,
+      ),
+    ).toHaveLength(step === "filteredControl" ? 1 : 0);
+  },
+);
+
+it.each([
+  { route: "b-access", blocker: "access-check", disposal: "purged" },
+  { route: "b-access-delete", blocker: "access-check", disposal: "purged" },
+  { route: "b-invitations", blocker: "invitation-check", disposal: "purged" },
+  { route: "b-item", blocker: "a-denial", disposal: "purged" },
+  { route: "b-trash-purge", blocker: "purge-proof", disposal: "uncertain" },
+] as const)(
+  "TestBR478_v4_b_revocation_and_cleanup_proof step throw $route",
+  async ({ route, blocker, disposal }) => {
+    const c = bComposition({ invitation: "pending" });
+    let injected = false;
+    c.before.push((x) => {
+      if (!injected && c.operator.snapshot().bFinalizing && x.route === route) {
+        injected = true;
+        throw new Error("private-step-canary");
+      }
+    });
+    const summary = await c.summary();
+    expect(injected).toBe(true);
+    expect(summary.bQualification).toMatchObject({
+      cleanup: "unresolved",
+      cleanupBlocker: blocker,
+      disposal,
+    });
+    expect(
+      c.calls.some(
+        (x) =>
+          x.route === "b-invitations" &&
+          c.calls.indexOf(x) >
+            c.calls.findIndex((call) => call.route === "b-trash-purge"),
+      ),
+    ).toBe(true);
+    expect(JSON.stringify(summary)).not.toContain("private-step-canary");
+  },
+);
+it("TestBR478_v4_b_revocation_and_cleanup_proof exact identity alone forbids purge", async () => {
+  const c = bComposition();
+  c.faults.push((x, reply) =>
+    x.route === "b-trash-read" &&
+    x.params.id === c.folder() &&
+    reply.status === 200
+      ? { ...reply, data: { ...(reply.data as object), parent_id: 89 } }
+      : undefined,
+  );
+  const summary = await c.summary();
+  expect(summary.bQualification).toMatchObject({
+    cleanupBlocker: "trash-identity",
+    disposal: "not-sent:trash-identity",
+  });
+  expect(c.writes.some((x) => x.route === "b-trash-purge")).toBe(false);
+});
+it.each(["trashProof", "validation"])(
+  "TestBR478_v4_b_revocation_and_cleanup_proof exact throw %s",
+  async (step) => {
+    const c = bComposition();
+    let exact = 0;
+    c.before.push((x) => {
+      if (
+        x.route === "b-trash-read" &&
+        x.params.id === c.folder() &&
+        ++exact === (step === "trashProof" ? 1 : 2)
+      )
+        throw new Error("private-exact-canary");
+    });
+    const summary = await c.summary();
+    expect(summary.bQualification).toMatchObject({
+      cleanupBlocker: "trash-proof",
+      disposal: "not-sent:trash-proof",
+    });
+    expect(c.writes.some((x) => x.route === "b-trash-purge")).toBe(false);
+    expect(c.calls.some((x) => x.route === "b-invitations")).toBe(true);
+  },
+);
+
+it("TestBR478_v4_m9_cleanup_regression missing access journal cannot mask disposal identity", async () => {
+  const c = bComposition({ invitation: "pending" });
+  c.deps.persistB = (b) => {
+    if (b.cleanupStarted)
+      for (const intent of b.intents)
+        if (intent.route === "b-share") intent.expected = {};
+  };
+  c.faults.push((x, reply) =>
+    x.route === "b-trash-read" &&
+    x.params.id === c.folder() &&
+    reply.status === 200
+      ? { ...reply, data: { ...(reply.data as object), drive_id: 303 } }
+      : undefined,
+  );
+  const summary = await c.summary();
+  expect(summary.bQualification).toMatchObject({
+    cleanupBlocker: "journal",
+    disposal: "not-sent:trash-identity",
+  });
+});
+
+it("TestBR467_v5_direct_call_pacing_and_budget_bounds clipped pacing deadline", async () => {
+  const c = bComposition();
+  c.operator.enableB();
+  c.operator.bPhase();
+  const deadline = c.operator.time.now() + 100;
+  let sent = false;
+  await expect(
+    c.operator.call(
+      "b-item",
+      "GET",
+      () => {
+        sent = true;
+        return Promise.resolve({ status: 200 });
+      },
+      false,
+      "A",
+      deadline,
+    ),
+  ).rejects.toThrow();
+  expect(sent).toBe(false);
+  expect(c.operator.time.now()).toBe(deadline);
+});
+
+it("TestBR472_v6_b_schema_and_canaries frozen enum sets", () => {
+  expect(B_ENUMS.aListing).toEqual([
+    "not-run",
+    "listed",
+    "not-listed",
+    "contradiction",
+    "unverified",
+  ]);
+  expect(B_ENUMS.denialClass).toEqual(["none", "401", "403", "404"]);
+  expect(B_ENUMS.cleanupBlocker).toEqual([
+    "none",
+    "b-token",
+    "journal",
+    "folder-proof",
+    "access-check",
+    "trash-identity",
+    "trash-proof",
+    "trash-control",
+    "purge-send",
+    "purge-proof",
+    "invitation-check",
+    "a-denial",
+    "budget",
+  ]);
+  expect(B_ENUMS.disposal).toEqual([
+    "not-run",
+    "purged",
+    "uncertain",
+    "not-sent:b-token",
+    "not-sent:journal",
+    "not-sent:folder-proof",
+    "not-sent:trash-identity",
+    "not-sent:trash-proof",
+    "not-sent:purge-send",
+    "not-sent:budget",
+  ]);
+});

@@ -28,6 +28,35 @@ export const B_ENUMS = {
     "unverified",
     "contradiction",
   ],
+  aListing: ["not-run", "listed", "not-listed", "contradiction", "unverified"],
+  denialClass: ["none", "401", "403", "404"],
+  cleanupBlocker: [
+    "none",
+    "b-token",
+    "journal",
+    "folder-proof",
+    "access-check",
+    "trash-identity",
+    "trash-proof",
+    "trash-control",
+    "purge-send",
+    "purge-proof",
+    "invitation-check",
+    "a-denial",
+    "budget",
+  ],
+  disposal: [
+    "not-run",
+    "purged",
+    "uncertain",
+    "not-sent:b-token",
+    "not-sent:journal",
+    "not-sent:folder-proof",
+    "not-sent:trash-identity",
+    "not-sent:trash-proof",
+    "not-sent:purge-send",
+    "not-sent:budget",
+  ],
   revocation: ["not-run", "proven", "not-proven"],
   cleanup: ["not-run", "clean", "unresolved"],
   preconditions: [
@@ -93,6 +122,10 @@ export function emptyB(): BQualification {
     share: "not-run",
     actorMatch: "not-run",
     aVisibility: "not-run",
+    aListing: "not-run",
+    denialClass: "none",
+    cleanupBlocker: "none",
+    disposal: "not-run",
     revocation: "not-run",
     cleanup: "not-run",
     preconditions: "not-run",
@@ -118,6 +151,10 @@ export function bQualified(
     q.aVisibility === "visible-write" &&
     q.revocation === "proven" &&
     q.cleanup === "clean" &&
+    q.cleanupBlocker === "none" &&
+    q.disposal === "purged" &&
+    q.denialClass !== "none" &&
+    ["listed", "not-listed", "unverified"].includes(q.aListing) &&
     lost === "none" &&
     !rateLimited
   );

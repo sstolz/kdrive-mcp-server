@@ -352,7 +352,7 @@ it.each(outcomes)(
       failure: outcome.failure,
       localState: outcome.localState,
     });
-    expect(summary.version).toBe(5);
+    expect(summary.version).toBe(6);
     expect(summary).toHaveProperty("shareAbsence");
     expect(summary).toHaveProperty("shareCleanupAbsence");
     expect(summary).toHaveProperty("mutationFailureStatus");
@@ -473,6 +473,11 @@ await main({
 
 it.each([
   { scenario: "b-qualified", result: "qualified", exit: 0 },
+  { scenario: "b-m10", result: "qualified", exit: 0 },
+  { scenario: "b-stale", result: "qualified", exit: 0 },
+  { scenario: "b-delay", result: "qualified", exit: 0 },
+  { scenario: "b-m9", result: "failed", exit: 2 },
+  { scenario: "b-loss", result: "failed", exit: 2 },
   { scenario: "b-pending", result: "not qualified", exit: 2 },
   { scenario: "b-failed", result: "failed", exit: 2 },
   { scenario: "b-not-run", result: "not run", exit: 2 },
@@ -506,6 +511,16 @@ it.each([
       JSON.parse(readFileSync(evidence, "utf8")) as unknown,
     );
     expect(summary.results.B).toBe(result);
+    expect(summary.version).toBe(6);
+    for (const key of ["aListing", "cleanupBlocker", "disposal", "denialClass"])
+      expect(summary.bQualification).toHaveProperty(key);
+    if (scenario === "b-m10")
+      expect(summary.bQualification.aListing).toBe("not-listed");
+    if (scenario === "b-m9")
+      expect(summary.bQualification).toMatchObject({
+        disposal: "purged",
+        cleanupBlocker: "access-check",
+      });
     expect(summary.bSetup).toBe(scenario === "b-absent" ? "absent" : "present");
     const publicEnvironment = Object.fromEntries(
       Object.entries(environment).filter(
@@ -519,10 +534,22 @@ it.each([
       runTarget("real-acceptance-evidence", docker, publicEnvironment).status,
     ).toBe(0);
     const rendered = readFileSync(join(directory, "step-summary"), "utf8");
-    expect(rendered).toContain(`B: ${result}`);
+    expect(rendered).toContain(
+      `B: ${scenario === "b-loss" ? "qualified" : result}`,
+    );
+    if (scenario === "b-loss") {
+      const final = validateSummary(
+        JSON.parse(readFileSync(evidence, "utf8")) as unknown,
+      );
+      expect(final.bQualification).toMatchObject({
+        cleanup: "clean",
+        disposal: "purged",
+      });
+    }
     for (const canary of ["private-B-canary", "private-canary"].filter(Boolean))
       expect(rendered).not.toContain(canary);
     expect(existsSync(join(directory, "real-acceptance-private"))).toBe(false);
     expect(existsSync(join(directory, "real-acceptance-state"))).toBe(false);
   },
+  30_000,
 );
