@@ -2,15 +2,16 @@
 id: F-050
 title: Info size and modification time
 ticket: "#75"
-status: draft
+status: frozen
 version: 2
 ---
 
 ## Changes from v1
 
 V1 remains frozen with its implementation and prior evidence preserved. V2 is
-an unreviewed procedure amendment under frozen [F-059 v1](F-059-info-real-acceptance.md).
-The orchestrator reviews and freezes this version before acceptance.
+a procedure amendment under frozen [F-059 v1](F-059-info-real-acceptance.md),
+reviewed in PR #172 (75-code-review-2-reviewer approve; 75-decision-pass-code-fable
+approve) and frozen there before merge.
 
 - Replace the manual owner command in Scope 9 and AC-08/AC-09 with protected
   automated qualification and secret-free launcher rehearsal.
@@ -397,3 +398,16 @@ before implementation; it runs `make check` and CI after implementation.
   conversion (Scope 5) emits only valid instants, so the policy check is
   defense in depth against a faulty dependency; v1 keeps the pattern check
   only, as a documented residual risk.
+
+### v2
+
+- 75-code-review-2-reviewer (PR #172) — F-050 v2 approve: Scope 9 and
+  AC-08/AC-09 replace the manual procedure with F-059's automated one; the
+  only meaning changes are `role-unattainable` as not available (residual
+  risk, #168) and the A prefix folder date window; product BRs and the
+  BR-436/BR-437 mappings are preserved. Note retained: wording and Stress-test
+  updated at freeze.
+- 75-decision-pass-code-fable (PR #172) — F-050 v2 approve, fit to freeze;
+  finding 5 retained: "unreviewed" wording removed and this v2 section added;
+  BR-436/BR-437 "before the owner run" wording is synchronized in the records
+  PR.

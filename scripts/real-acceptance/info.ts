@@ -180,6 +180,7 @@ export class InfoObservation {
         else
           this.outcomes[kind] =
             outcome === "role-unattainable" ? "unsupported" : outcome;
+        if (interrupted()) break;
         await this.checkpoint?.();
       }
     }).catch(() => undefined);

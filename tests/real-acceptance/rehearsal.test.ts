@@ -611,6 +611,13 @@ it.each([
     received: "qualified",
     exit: 2,
   },
+  {
+    scenario: "info-checkpoint-kill",
+    file: "qualified",
+    folder: "not-run",
+    received: "not-run",
+    exit: 2,
+  },
 ])(
   "TestBR481_v1_whole_info_procedure_rehearsal $scenario",
   ({ scenario, file, folder, received, exit }) => {
@@ -651,6 +658,13 @@ it.each([
       info: { file, folder, received },
     });
     expect(() => validateSummary(snapshot)).not.toThrow();
+    if (scenario === "info-checkpoint-kill")
+      expect(snapshot).toMatchObject({
+        success: false,
+        results: { B: "failed" },
+        cleanup: "unresolved",
+        bQualification: { cleanup: "unresolved" },
+      });
     const witnessPath = join(directory, "info-adapter-witness");
     const witness = existsSync(witnessPath)
       ? readFileSync(witnessPath, "utf8")
@@ -664,9 +678,11 @@ it.each([
     expect(calls).toHaveLength(
       scenario === "info-interruption"
         ? 0
-        : scenario === "info-unavailable"
-          ? 2
-          : 3,
+        : scenario === "info-checkpoint-kill"
+          ? 1
+          : scenario === "info-unavailable"
+            ? 2
+            : 3,
     );
     for (const call of calls)
       expect(call).toMatchObject({
@@ -678,6 +694,12 @@ it.each([
     ).toBe(0);
     const finalText = readFileSync(summaryPath, "utf8");
     const final = validateSummary(JSON.parse(finalText) as unknown);
+    if (scenario === "info-checkpoint-kill")
+      expect(final).toMatchObject({
+        success: false,
+        cleanup: "unresolved",
+        bQualification: { cleanup: "unresolved" },
+      });
     expect(final).toMatchObject({
       version: 7,
       info: { file, folder, received },

@@ -5,11 +5,24 @@ import { infoComposition, INFO_NOW } from "./info-fixture.ts";
 import { jsonReply } from "./v2-double.ts";
 
 /** A loader witness wraps, then delegates to, compiled production inspection. */
-export function installInfoWitness(directory: string) {
+export function installInfoWitness(directory: string, killAfterInfo = false) {
   const file = JSON.stringify(join(directory, "info-adapter-witness"));
   return registerHooks({
     load(url, context, next) {
       const result = next(url, context);
+      if (killAfterInfo && url.endsWith("/scripts/real-acceptance/entry.ts")) {
+        const source =
+          typeof result.source === "string"
+            ? result.source
+            : new TextDecoder().decode(result.source);
+        result.source = source.replace(
+          "writeSummary(file, partial);",
+          `writeSummary(file, partial);
+      if (partial.info.file === 'qualified' && partial.results.B === 'failed')
+        process.kill(process.pid, 'SIGKILL');`,
+        );
+        return result;
+      }
       if (!url.endsWith("/dist/kdrive/adapter.js")) return result;
       const source =
         typeof result.source === "string"
@@ -74,6 +87,15 @@ export function infoRehearsal(
     });
   });
   c.b?.before.push((call) => {
+    if (scenario === "info-checkpoint-kill") {
+      if (call.route === "b-trash-purge") return { status: 405 };
+      if (mode === "run" && call.route === "b-item")
+        writeFileSync(
+          join(directory, "b-provider-state"),
+          JSON.stringify(c.b!.snapshot()),
+          { mode: 0o600 },
+        );
+    }
     if (scenario === "info-cleanup" && call.route === "b-trash-purge")
       return { status: 405 };
     const interrupted =

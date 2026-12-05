@@ -106,7 +106,10 @@ export async function runQualification(
       summarize({
         success: false,
         ...(b?.state.dispatched
-          ? { results: { ...result.results, B: "failed" } }
+          ? {
+              results: { ...result.results, B: "failed" },
+              cleanup: "unresolved",
+            }
           : {}),
       }),
     );

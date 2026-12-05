@@ -152,7 +152,8 @@ if (argumentsList.includes("rm")) {
   const infoScenario = scenario?.startsWith("info-")
     ? infoRehearsal(scenario, directory, argumentsList[entryIndex + 1])
     : undefined;
-  if (infoScenario) installInfoWitness(directory);
+  if (infoScenario)
+    installInfoWitness(directory, scenario === "info-checkpoint-kill");
   const components =
     infoScenario?.a ??
     v2Composition({
@@ -222,9 +223,12 @@ if (argumentsList.includes("rm")) {
       scenario === "success" ||
       scenario === "unsupported" ||
       (scenario?.startsWith("info-") === true &&
-        !["info-cleanup", "info-interruption", "info-resume"].includes(
-          scenario,
-        )) ||
+        ![
+          "info-cleanup",
+          "info-interruption",
+          "info-resume",
+          "info-checkpoint-kill",
+        ].includes(scenario)) ||
       ["b-qualified", "b-m10", "b-stale", "b-delay"].includes(scenario ?? "") ||
       scenario === "b-absent",
   });

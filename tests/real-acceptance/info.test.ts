@@ -282,6 +282,54 @@ it("TestBR480_v1_adapter_same_response_and_tool_parity shared local deadline", a
   expect(summary.bQualification.cleanup).toBe("clean");
 });
 
+it("TestBR481_v1_expired_orphan_cannot_overwrite_successful_final_summary", async () => {
+  const c = infoComposition();
+  let release!: () => void;
+  let entered!: () => void;
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const inspecting = new Promise<void>((resolve) => {
+    entered = resolve;
+  });
+  await observeInfo(
+    () => c.a.operator.time.now(),
+    async (output) => {
+      entered();
+      await held;
+      return output;
+    },
+  );
+  let durable: Summary | undefined;
+  let checkpoints = 0;
+  c.a.deps.checkpoint = (summary) => {
+    durable = structuredClone(summary);
+    checkpoints++;
+  };
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  const running = c.summary();
+  try {
+    await inspecting;
+    await vi.advanceTimersByTimeAsync(5000);
+    const summary = await running;
+    expect(summary).toMatchObject({ success: true, cleanup: "clean" });
+    expect(info(summary)).toEqual({
+      file: "not-run",
+      folder: "not-run",
+      received: "unavailable",
+    });
+    // Same sink as entry.ts: the final summary follows runtime checkpoints.
+    durable = structuredClone(summary);
+    const before = checkpoints;
+    release();
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    expect(durable.success).toBe(true);
+    expect(checkpoints).toBe(before);
+  } finally {
+    release();
+  }
+});
+
 it.each([
   "duplicate",
   "other-target",
