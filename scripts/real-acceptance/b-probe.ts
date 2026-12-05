@@ -17,6 +17,7 @@ import {
   type Alias,
   type Method,
   exploratory,
+  OperatorBound,
 } from "./operator.ts";
 import { Presence } from "./presence.ts";
 import {
@@ -37,9 +38,19 @@ import {
   type Access,
 } from "./b-protocol.ts";
 class VisibilityContradiction extends Error {}
+class TrashIdentity extends Error {}
+type Blocker = BQualification["cleanupBlocker"];
+type AccessListing = ReturnType<typeof accessListing>;
 const MARKER = "kdrive-mcp-acceptance-marker";
 export interface BState {
   qualification: BQualification;
+  cleanupStarted: boolean;
+  finalizerStarted: boolean;
+  cleanupSteps: Record<string, boolean>;
+  cleanupFailures: Blocker[];
+  disposalFailures: Blocker[];
+  cleanupFirst?: AccessListing;
+  recoveryId?: number;
   drive: number;
   marker: number;
   actor: string;
@@ -49,6 +60,7 @@ export interface BState {
   dispatched: boolean;
   accessClean: boolean;
   trashProven: boolean;
+  purgeUnsent: boolean;
   attempted: string[];
   failures: MutationFailures;
   intents: Intent[];
@@ -58,6 +70,11 @@ export interface BState {
 export function newBState(): BState {
   return {
     qualification: emptyB(),
+    cleanupStarted: false,
+    finalizerStarted: false,
+    cleanupSteps: {},
+    cleanupFailures: [],
+    disposalFailures: [],
     drive: 0,
     marker: 0,
     actor: "",
@@ -67,6 +84,7 @@ export function newBState(): BState {
     dispatched: false,
     accessClean: false,
     trashProven: false,
+    purgeUnsent: false,
     attempted: [],
     intents: [],
     privateFolder: 0,
@@ -79,6 +97,30 @@ export interface BBoundary {
   marker: number;
   folder: number;
   name: string;
+  trashProven: boolean;
+  intents: Intent[];
+}
+function journalUserId(intents: Intent[]) {
+  const intent = intents.find((entry) => entry.route === "b-share");
+  if (
+    !intent?.expected ||
+    typeof intent.expected !== "object" ||
+    Array.isArray(intent.expected)
+  )
+    return;
+  const ids = object(intent.expected).user_ids;
+  return Array.isArray(ids) && ids.length === 1
+    ? integerActor(ids[0])
+    : undefined;
+}
+function validateBDisposal(route: Alias, params: Params, target: BBoundary) {
+  if (route === "b-trash-purge" && !target.trashProven)
+    throw new Error("B trash proof refused");
+  if (
+    route === "b-access-delete" &&
+    numeric(params.access) !== journalUserId(target.intents)
+  )
+    throw new Error("B access user refused");
 }
 /** BR-464 v4: the only B mutation coordinates; no A mutation uses this table. */
 export function validateBMutation(
@@ -107,7 +149,7 @@ export function validateBMutation(
     !["b-share", "b-access-delete", "b-trash", "b-trash-purge"].includes(route)
   )
     throw new Error("B target refused");
-  if (route === "b-access-delete") numeric(params.access);
+  validateBDisposal(route, params, target);
   if (route === "b-share") {
     const value = object(body);
     if (
@@ -129,21 +171,31 @@ export class BProbe {
   private readonly provider: Provider;
   private readonly operator: Operator;
   private readonly journal: Journal;
+  private readonly resuming: boolean;
+  private finished = false;
   private readonly save: () => void | Promise<void>;
   constructor(
     setup: Setup,
     provider: Provider,
     operator: Operator,
     journal: Journal,
-    state = newBState(),
+    state?: BState,
     save: () => void | Promise<void> = () => undefined,
   ) {
     this.setup = setup;
     this.provider = provider;
     this.operator = operator;
     this.journal = journal;
-    this.state = state;
-    this.save = save;
+    this.state = state ?? newBState();
+    this.resuming = state !== undefined;
+    this.save = async () => {
+      try {
+        await save();
+      } catch {
+        this.operator.bPersistenceFailed = true;
+        throw new Error("B journal refused");
+      }
+    };
   }
   private get q() {
     return this.state.qualification;
@@ -154,6 +206,7 @@ export class BProbe {
     account: "A" | "B" = "B",
     expected?: boolean,
     onDispatch?: () => void,
+    deadline = Infinity,
   ): Promise<Reply> {
     const coordinates = {
       drive: route === "init" ? 0 : this.state.drive,
@@ -178,6 +231,7 @@ export class BProbe {
           ? params.id !== undefined
           : !exploratory(route, "GET")),
       account,
+      deadline,
     );
     this.presence.observe(route, reply.raw ?? reply, params);
     const flags = this.presence.snapshot();
@@ -226,6 +280,10 @@ export class BProbe {
         this.state.dispatched = true;
         this.state.attempted.push(key);
         this.q.cleanup = "unresolved";
+        this.q.cleanupBlocker =
+          route === "b-trash-purge" ? "purge-proof" : "purge-send";
+        this.q.disposal =
+          route === "b-trash-purge" ? "uncertain" : "not-sent:purge-send";
         intent.state = "dispatched";
         this.recordIntent(intent);
         await this.save();
@@ -244,7 +302,10 @@ export class BProbe {
       for (const key of Object.keys(flags) as (keyof typeof flags)[])
         this.state.presence[key] ||= flags[key];
       return reply;
-    } catch {
+    } catch (error) {
+      if (route === "b-trash-purge" && !dispatch.sent)
+        this.state.purgeUnsent = true;
+      if (this.state.cleanupStarted && !dispatch.sent) throw error;
       return undefined;
     } finally {
       if (dispatch.sent) {
@@ -260,24 +321,16 @@ export class BProbe {
     }
   }
   private recordIntent(intent: Intent) {
-    this.journal.record(intent);
-    this.state.intents.push(structuredClone(intent));
+    try {
+      this.journal.record(intent);
+      this.state.intents.push(structuredClone(intent));
+    } catch {
+      this.operator.bPersistenceFailed = true;
+      throw new Error("B journal refused");
+    }
   }
   private cleanupUserId() {
-    const intent = this.state.intents.find(
-      (entry) => entry.route === "b-share",
-    );
-    if (
-      !intent ||
-      !intent.expected ||
-      typeof intent.expected !== "object" ||
-      Array.isArray(intent.expected)
-    )
-      return;
-    const ids = object(intent.expected).user_ids;
-    return Array.isArray(ids) && ids.length === 1
-      ? integerActor(ids[0])
-      : undefined;
+    return journalUserId(this.state.intents);
   }
   async init() {
     this.operator.enableB();
@@ -332,8 +385,33 @@ export class BProbe {
       item.status !== (trashed ? "trashed" : "ok") ||
       (owner && actor(item.created_by) !== this.state.actor)
     )
-      throw new Error("B item contradiction");
+      throw trashed && this.trashConflict(item)
+        ? new TrashIdentity("B trash identity")
+        : new Error("B item contradiction");
     return item;
+  }
+  private validActor(value: unknown) {
+    return (
+      (typeof value === "string" && value.length > 0) ||
+      (Number.isSafeInteger(value) && Number(value) > 0)
+    );
+  }
+  private trashConflict(item: Record<string, unknown>) {
+    const s = this.state;
+    return (
+      [
+        [item.id, s.folder],
+        [item.drive_id, s.drive],
+        [item.parent_id, s.marker],
+      ].some(
+        ([value, expected]) =>
+          Number.isSafeInteger(value) && value !== expected,
+      ) ||
+      (typeof item.name === "string" && item.name !== s.name) ||
+      (typeof item.type === "string" && item.type !== "dir") ||
+      (typeof item.status === "string" && item.status !== "trashed") ||
+      (this.validActor(item.created_by) && String(item.created_by) !== s.actor)
+    );
   }
   private async children(id: number, maximum = 8) {
     this.operator.reserve(maximum, 16);
@@ -421,6 +499,47 @@ export class BProbe {
       throw new Error("shared listing incomplete");
     return reply.cursor;
   }
+  private sharedContradictions(values: unknown[], ids: Set<number>) {
+    const seen = new Set(ids);
+    for (const value of values) {
+      if (!value || typeof value !== "object" || Array.isArray(value)) continue;
+      const item = object(value);
+      if (
+        item.drive_id !== this.state.drive ||
+        !Number.isSafeInteger(item.id) ||
+        typeof item.type !== "string"
+      )
+        continue;
+      if (
+        item.id !== this.state.folder ||
+        item.type !== "dir" ||
+        seen.has(item.id)
+      )
+        throw new VisibilityContradiction();
+      seen.add(item.id);
+    }
+  }
+  private sharedEntries(
+    values: unknown[],
+    items: Record<string, unknown>[],
+    ids: Set<number>,
+    visibility: boolean,
+  ) {
+    if (visibility) this.sharedContradictions(values, ids);
+    for (const value of values) {
+      const item = object(value),
+        id = numeric(item.id);
+      numeric(item.drive_id);
+      if (
+        ids.has(id) ||
+        !["dir", "file"].includes(String(item.type)) ||
+        items.length >= 400
+      )
+        throw new Error("shared listing contradiction");
+      ids.add(id);
+      items.push(item);
+    }
+  }
   private async shared(visibility = false): Promise<Record<string, unknown>[]> {
     const items: Record<string, unknown>[] = [],
       ids = new Set<number>(),
@@ -428,23 +547,14 @@ export class BProbe {
     let cursor: string | undefined;
     for (let page = 0; page < 4; page++) {
       const reply = good(
-        await this.read("shared-with-me", cursor ? { cursor } : {}, "A"),
+        await this.read(
+          "shared-with-me",
+          cursor ? { cursor } : {},
+          "A",
+          !visibility,
+        ),
       );
-      for (const value of array(reply.data)) {
-        const item = object(value),
-          id = numeric(item.id);
-        numeric(item.drive_id);
-        if (ids.has(id) && visibility && item.drive_id === this.state.drive)
-          throw new VisibilityContradiction();
-        if (
-          ids.has(id) ||
-          !["dir", "file"].includes(String(item.type)) ||
-          items.length >= 400
-        )
-          throw new Error("shared listing contradiction");
-        ids.add(id);
-        items.push(item);
-      }
+      this.sharedEntries(array(reply.data), items, ids, visibility);
       if (reply.has_more === false) return items;
       cursor = this.sharedCursor(reply, cursors);
       cursors.add(cursor);
@@ -567,64 +677,99 @@ export class BProbe {
     }
     this.projectedShare(entries, diagnostic, userId);
   }
+  private directVisibility(reply: Reply): BQualification["aVisibility"] {
+    if ([401, 403, 404].includes(reply.status)) return "absent";
+    good(reply);
+    const item = object(reply.data);
+    if (
+      !Number.isSafeInteger(item.id) ||
+      !Number.isSafeInteger(item.drive_id) ||
+      typeof item.type !== "string"
+    )
+      return "unverified";
+    if (
+      item.id !== this.state.folder ||
+      item.drive_id !== this.state.drive ||
+      item.type !== "dir"
+    )
+      return "contradiction";
+    const caps = item.capabilities;
+    return caps &&
+      typeof caps === "object" &&
+      !Array.isArray(caps) &&
+      object(caps).can_write === true
+      ? "visible-write"
+      : "visible-no-write";
+  }
   private async visibility() {
+    this.q.aListing = this.operator.stopped ? "not-run" : "unverified";
     try {
       const entries = (await this.shared(true)).filter(
         (item) => item.drive_id === this.state.drive,
       );
-      if (!entries.length) {
-        this.q.aVisibility = "absent";
-        return;
-      }
-      if (
-        entries.length !== 1 ||
-        entries[0]?.id !== this.state.folder ||
-        entries[0].type !== "dir"
-      ) {
-        this.q.aVisibility = "contradiction";
-        return;
-      }
-      const reply = await this.read(
+      this.q.aListing = entries.length ? "listed" : "not-listed";
+    } catch (error) {
+      if (error instanceof VisibilityContradiction)
+        this.q.aListing = "contradiction";
+    }
+    this.q.aVisibility = "unverified";
+    try {
+      this.q.aVisibility = this.directVisibility(
+        await this.read("b-item", { id: this.state.folder }, "A", false),
+      );
+    } catch {
+      /* Direct proof stays unverified. */
+    }
+    if (this.q.aListing === "contradiction")
+      this.q.aVisibility = "contradiction";
+    await this.save();
+  }
+  private async denial(deadline: number, dispatched: () => void) {
+    let reply: Reply;
+    try {
+      reply = await this.read(
         "b-item",
         { id: this.state.folder },
         "A",
         false,
+        dispatched,
+        deadline,
       );
-      if ([401, 403, 404].includes(reply.status)) {
-        this.q.aVisibility = "absent";
-        return;
-      }
-      good(reply);
-      const item = object(reply.data);
-      if (
-        !Number.isSafeInteger(item.id) ||
-        !Number.isSafeInteger(item.drive_id) ||
-        typeof item.type !== "string"
-      ) {
-        this.q.aVisibility = "unverified";
-        return;
-      }
-      if (
-        item.id !== this.state.folder ||
-        item.drive_id !== this.state.drive ||
-        item.type !== "dir"
-      ) {
-        this.q.aVisibility = "contradiction";
-        return;
-      }
-      const caps = item.capabilities;
-      const canWrite =
-        caps !== null &&
-        typeof caps === "object" &&
-        !Array.isArray(caps) &&
-        object(caps).can_write === true;
-      this.q.aVisibility = canWrite ? "visible-write" : "visible-no-write";
     } catch (error) {
-      this.q.aVisibility =
-        error instanceof VisibilityContradiction
-          ? "contradiction"
-          : "unverified";
+      return error instanceof OperatorBound || this.operator.stopped
+        ? "stop"
+        : "retry";
     }
+    if ([401, 403, 404].includes(reply.status))
+      return String(reply.status) as "401" | "403" | "404";
+    if (reply.status >= 500 && reply.status < 600) return "retry";
+    try {
+      const visibility = this.directVisibility(reply);
+      return visibility === "visible-write" || visibility === "visible-no-write"
+        ? "retry"
+        : "stop";
+    } catch {
+      return "stop";
+    }
+  }
+  private async pollDenial(deadline: number) {
+    for (let count = 0; count < 12 && !this.operator.stopped; count++) {
+      if (this.operator.time.now() >= deadline) break;
+      let start = this.operator.time.now();
+      const denial = await this.denial(deadline, () => {
+        start = this.operator.time.now();
+      });
+      if (denial === "stop") break;
+      if (denial !== "retry") return denial;
+      if (count < 11)
+        await this.operator.time.sleep(
+          Math.max(
+            0,
+            Math.min(start + 5000, deadline) - this.operator.time.now(),
+          ),
+        );
+    }
+    return "none" as const;
   }
   private async revoke(entry: Access) {
     this.q.revocation = "not-proven";
@@ -634,25 +779,29 @@ export class BProbe {
       undefined,
       "revoke",
     );
+    const deadline = this.operator.time.now() + 60_000;
+    let listing: AccessListing | undefined;
     try {
-      const listing = await this.listing();
-      const shares = await this.shared();
-      const denial = await this.read(
-        "b-item",
-        { id: this.state.folder },
-        "A",
-        false,
-      );
+      listing = await this.listing();
+    } catch {
+      /* Retain failed proof. */
+    }
+    this.q.denialClass = await this.pollDenial(deadline);
+    await this.save();
+    if (this.q.denialClass === "none") return;
+    try {
+      const live = await this.read("init", {}, "A", true);
       if (
-        listing.diagnosis === "qualified" &&
-        listing.others.length === 0 &&
-        !shares.some((item) => item.drive_id === this.state.drive) &&
-        [401, 403, 404].includes(denial.status)
+        live.status >= 200 &&
+        live.status < 300 &&
+        listing?.diagnosis === "qualified" &&
+        listing.others.length === 0
       )
         this.q.revocation = "proven";
     } catch {
-      /* The unproven class is retained. */
+      /* Liveness is not proven. */
     }
+    await this.save();
   }
   private canStart(a: ProbeResult) {
     return (
@@ -812,156 +961,75 @@ export class BProbe {
     } finally {
       try {
         await this.cleanup();
-      } catch {
-        if (this.state.dispatched) this.q.cleanup = "unresolved";
+      } catch (error) {
+        if (this.state.dispatched) {
+          this.stepFailure("purgeSend", this.failureClass(error, "journal"));
+          this.cleanupOutcome();
+        }
       }
       await this.save();
     }
   }
-  private async confirmTrash(
-    item: Record<string, unknown>,
-    id: number,
-    confirmed: Set<number>,
-  ) {
-    if (
-      item.type !== "dir" ||
-      item.status !== "trashed" ||
-      typeof item.name !== "string" ||
-      !/^qualification-[a-f0-9]{32}$/u.test(item.name) ||
-      actor(item.created_by) !== this.state.actor
-    )
-      throw new Error("B trash residual");
-    if (!confirmed.has(id)) {
-      await this.exact(id, this.state.marker, item.name, true, true);
-      confirmed.add(id);
-    }
-    if (
-      confirmed.size > 8 ||
-      (id === this.state.folder && item.name !== this.state.name)
-    )
-      throw new Error("B trash capacity");
+  private failure(blocker: Blocker) {
+    if (!this.state.cleanupFailures.includes(blocker))
+      this.state.cleanupFailures.push(blocker);
   }
-  private async validateTrash(
-    reply: Reply,
-    scoped: boolean,
-    confirmed: Set<number>,
-  ) {
-    good(reply);
+  private stepFailure(key: string, blocker: Blocker) {
+    this.failure(blocker);
     if (
-      reply.has_more !== false ||
-      (reply.cursor !== undefined &&
-        reply.cursor !== null &&
-        reply.cursor !== "")
+      [
+        "recoveryChild",
+        "recoveryExact",
+        "trashSend",
+        "trashProof",
+        "validation",
+        "resumeValidation",
+        "purgeSend",
+      ].includes(key)
     )
-      throw new Error("B trash incomplete");
-    const values = array(reply.data),
-      ids = new Set<number>();
-    if (values.length > 400) throw new Error("B trash bound");
-    for (const value of values) {
-      const item = object(value),
-        id = numeric(item.id);
-      if (
-        ids.has(id) ||
-        item.drive_id !== this.state.drive ||
-        !Number.isSafeInteger(item.parent_id) ||
-        typeof item.name !== "string" ||
-        typeof item.status !== "string" ||
-        !["dir", "file"].includes(String(item.type))
-      )
-        throw new Error("B trash malformed");
-      ids.add(id);
-      if (item.parent_id === this.state.marker)
-        await this.confirmTrash(item, id, confirmed);
-      if (scoped && item.parent_id !== this.state.marker)
-        throw new Error("B filter contradiction");
-    }
-    return values.some(
-      (value) =>
-        object(value).id === this.state.folder &&
-        object(value).parent_id === this.state.marker,
+      this.state.disposalFailures.push(blocker);
+  }
+  private failureClass(error: unknown, fallback: Blocker): Blocker {
+    if (this.operator.bTokenLost) return "b-token";
+    if (this.operator.bPersistenceFailed) return "journal";
+    if (error instanceof OperatorBound) return "budget";
+    if (error instanceof TrashIdentity) return "trash-identity";
+    return fallback;
+  }
+  /** Capacity for mandatory disposal is reserved before any missing diagnostic. */
+  private purgeReserve() {
+    const s = this.state;
+    if (s.cleanupSteps.purgeProof) return 0;
+    if (s.attempted.includes("b-trash-purge")) return 1;
+    return (
+      (s.folder ? 0 : 2) +
+      (s.attempted.includes("b-trash") ? 0 : 1) +
+      (s.cleanupSteps.trashProof ? 0 : 1) +
+      3
     );
   }
-  private async trashControl() {
-    const filtered = await this.read("b-trash-read", {
-      parent: this.state.marker,
-    });
-    const fallback =
-      filtered.status >= 400 &&
-      filtered.status < 500 &&
-      filtered.status !== 401 &&
-      filtered.status !== 429;
-    const unfiltered = await this.read("b-trash-read");
-    const confirmed = new Set([this.state.folder]);
-    const validate = (reply: Reply, scoped: boolean) =>
-      this.validateTrash(reply, scoped, confirmed);
-    const all = await validate(unfiltered, false);
-    const selected = fallback ? all : await validate(filtered, true);
-    if (!all || !selected) throw new Error("B trash positive control failed");
-  }
-  private async dispose() {
-    const s = this.state;
-    if (s.attempted.includes("b-trash-purge") && s.trashProven) {
-      if ((await this.read("b-trash-read", { id: s.folder })).status !== 404)
-        throw new Error("B purge unproven");
-      return;
+  private async cleanupStep(
+    key: string,
+    blocker: Blocker,
+    action: () => Promise<boolean>,
+    diagnostic = false,
+  ) {
+    const previous = this.state.cleanupSteps[key];
+    if (previous !== undefined) return previous;
+    let passed = false;
+    try {
+      if (diagnostic && this.resuming)
+        this.operator.reserve(this.purgeReserve() + 1, 0);
+      passed = await action();
+      if (!passed) this.stepFailure(key, blocker);
+    } catch (error) {
+      this.stepFailure(key, this.failureClass(error, blocker));
     }
-    if (!s.attempted.includes("b-trash"))
-      await this.write("b-trash", { id: s.folder });
-    await this.exact(s.folder, s.marker, s.name, true, true);
-    await this.trashControl();
-    await this.exact(s.folder, s.marker, s.name, true, true);
-    s.trashProven = true;
+    this.state.cleanupSteps[key] = passed;
     await this.save();
-    if (!s.attempted.includes("b-trash-purge"))
-      await this.write("b-trash-purge", { id: s.folder });
-    if ((await this.read("b-trash-read", { id: s.folder })).status !== 404)
-      throw new Error("B purge unproven");
+    return passed;
   }
-  private async recoverFolder() {
-    if (this.state.folder || !this.state.name || this.operator.bTokenLost)
-      return;
-    try {
-      const matches = (await this.children(this.state.marker, 1)).filter(
-        (item) =>
-          item.name === this.state.name &&
-          item.type === "dir" &&
-          actor(item.created_by) === this.state.actor,
-      );
-      if (matches.length !== 1) return;
-      const id = numeric(matches[0]?.id);
-      await this.exact(id, this.state.marker, this.state.name, true);
-      this.state.folder = id;
-      await this.save();
-    } catch {
-      /* No unproven reference is adopted. */
-    }
-  }
-  private async removeAccess(others: Access[]) {
-    const entries = others.filter((entry) => entry.access === "user");
-    const entry = entries[0],
-      userId = this.cleanupUserId();
-    if (
-      entries.length !== 1 ||
-      !entry ||
-      entry.id !== userId ||
-      this.state.attempted.includes("cleanup-user")
-    )
-      return;
-    try {
-      await this.write(
-        "b-access-delete",
-        { id: this.state.folder, access: entry.id },
-        undefined,
-        "cleanup-user",
-      );
-    } catch {
-      /* Cleanup retains the unresolved class. */
-    }
-  }
-  private tokensAvailable() {
-    return !this.operator.tokenLost && !this.operator.bTokenLost;
-  }
-  private cleanupListingUsable(listing: ReturnType<typeof accessListing>) {
+  private cleanupListingUsable(listing: AccessListing) {
     if (listing.diagnosis !== "qualified") return false;
     if (listing.others.length === 0) return true;
     const entry = listing.others[0];
@@ -972,63 +1040,273 @@ export class BProbe {
     );
   }
   private async cleanupAccess() {
+    const s = this.state;
+    await this.cleanupStep(
+      "accessFirst",
+      "access-check",
+      async () => {
+        s.cleanupFirst = await this.listing();
+        // Private durable projection keeps only coordinates needed for step 2.
+        s.cleanupFirst.others = s.cleanupFirst.others.map(
+          ({ id, access, right, status }) => ({ id, access, right, status }),
+        );
+        return this.cleanupListingUsable(s.cleanupFirst);
+      },
+      true,
+    );
+    const entry = s.cleanupFirst?.others[0];
     if (
-      this.state.attempted.includes("b-trash-purge") &&
-      this.state.trashProven
-    )
-      return this.state.accessClean;
-    const first = await this.listing();
-    if (first.diagnosis === "qualified") {
-      await this.removeAccess(first.others);
+      s.cleanupSteps.accessFirst &&
+      entry &&
+      !s.attempted.includes("cleanup-user")
+    ) {
+      await this.cleanupStep("accessDelete", "access-check", async () => {
+        if (this.resuming) this.operator.reserve(this.purgeReserve() + 1, 0);
+        const reply = await this.write(
+          "b-access-delete",
+          { id: s.folder, access: entry.id },
+          undefined,
+          "cleanup-user",
+        );
+        if (this.operator.bPersistenceFailed) throw new Error("B journal");
+        return reply !== undefined && reply.status >= 200 && reply.status < 300;
+      });
     }
-    const fourth = await this.listing();
-    this.state.accessClean =
-      this.cleanupListingUsable(first) &&
-      fourth.diagnosis === "qualified" &&
-      fourth.others.length === 0 &&
-      (!this.state.intents.some((entry) => entry.route === "b-share") ||
-        this.cleanupUserId() !== undefined);
-    await this.save();
-    return this.state.accessClean;
+    await this.cleanupStep(
+      "accessFourth",
+      "access-check",
+      async () => {
+        const fourth = await this.listing();
+        return fourth.diagnosis === "qualified" && fourth.others.length === 0;
+      },
+      true,
+    );
+    if (
+      s.intents.some((entry) => entry.route === "b-share") &&
+      this.cleanupUserId() === undefined
+    )
+      this.failure("journal");
+    s.accessClean =
+      s.cleanupSteps.accessFirst === true &&
+      s.cleanupSteps.accessFourth === true;
+  }
+  private controlEntry(item: Record<string, unknown>) {
+    if (item.id === this.state.folder) return !this.trashConflict(item);
+    return !(
+      item.parent_id === this.state.marker &&
+      typeof item.name === "string" &&
+      item.name.startsWith("qualification-")
+    );
+  }
+  private validateTrash(reply: Reply) {
+    good(reply);
+    const values = array(reply.data);
+    if (values.length > 400) return false;
+    let found = 0;
+    for (const value of values) {
+      const item = object(value);
+      if (!this.controlEntry(item)) return false;
+      if (item.id === this.state.folder) found++;
+    }
+    // Exact reads supply proof; missing control metadata/pages are diagnostics.
+    return found <= 1;
+  }
+  private async trashControl() {
+    await this.cleanupStep(
+      "filteredControl",
+      "trash-control",
+      async () => {
+        const reply = await this.read("b-trash-read", {
+          parent: this.state.marker,
+        });
+        const fallback =
+          reply.status >= 400 &&
+          reply.status < 500 &&
+          reply.status !== 401 &&
+          reply.status !== 429;
+        return fallback || this.validateTrash(reply);
+      },
+      true,
+    );
+    await this.cleanupStep(
+      "unfilteredControl",
+      "trash-control",
+      async () => this.validateTrash(await this.read("b-trash-read")),
+      true,
+    );
+  }
+  private async dispose() {
+    const s = this.state;
+    if (!s.attempted.includes("b-trash-purge")) {
+      if (!s.attempted.includes("b-trash")) {
+        await this.cleanupStep("trashSend", "trash-proof", async () => {
+          await this.write("b-trash", { id: s.folder });
+          return s.attempted.includes("b-trash");
+        });
+      }
+      const proof = await this.cleanupStep(
+        "trashProof",
+        "trash-proof",
+        async () => {
+          await this.exact(s.folder, s.marker, s.name, true, true);
+          return true;
+        },
+      );
+      // Controls are diagnostics; neither parsing nor transport may veto exact proof.
+      await this.trashControl();
+      if (proof) {
+        const validation = this.resuming ? "resumeValidation" : "validation";
+        const valid = await this.cleanupStep(
+          validation,
+          "trash-proof",
+          async () => {
+            await this.exact(s.folder, s.marker, s.name, true, true);
+            s.trashProven = true;
+            return true;
+          },
+        );
+        if (valid && !s.cleanupFailures.includes("trash-identity")) {
+          await this.cleanupStep("purgeSend", "purge-send", async () => {
+            await this.write("b-trash-purge", { id: s.folder });
+            return s.attempted.includes("b-trash-purge");
+          });
+        }
+      }
+    }
+    if (s.attempted.includes("b-trash-purge") && s.trashProven) {
+      await this.cleanupStep(
+        "purgeProof",
+        "purge-proof",
+        async () =>
+          (await this.read("b-trash-read", { id: s.folder })).status === 404,
+      );
+    }
+  }
+  private async recoverFolder() {
+    if (this.state.folder) return true;
+    const s = this.state;
+    const child = await this.cleanupStep(
+      "recoveryChild",
+      "folder-proof",
+      async () => {
+        const matches = (await this.children(s.marker, 1)).filter(
+          (item) =>
+            item.name === s.name &&
+            item.type === "dir" &&
+            actor(item.created_by) === s.actor,
+        );
+        if (matches.length !== 1) return false;
+        s.recoveryId = numeric(matches[0]?.id);
+        return true;
+      },
+    );
+    const id = s.recoveryId;
+    if (!child || id === undefined) return false;
+    return this.cleanupStep("recoveryExact", "folder-proof", async () => {
+      await this.exact(id, s.marker, s.name, true);
+      s.folder = id;
+      return true;
+    });
+  }
+  private cleanupOutcome() {
+    const s = this.state;
+    if (this.operator.bTokenLost) this.stepFailure("purgeSend", "b-token");
+    if (this.operator.bPersistenceFailed)
+      this.stepFailure("purgeSend", "journal");
+    const order: Blocker[] = [
+      "b-token",
+      "journal",
+      "folder-proof",
+      "access-check",
+      "trash-identity",
+      "trash-proof",
+      "trash-control",
+      "purge-send",
+      "purge-proof",
+      "invitation-check",
+      "a-denial",
+      "budget",
+    ];
+    this.q.cleanupBlocker =
+      order.find((value) => s.cleanupFailures.includes(value)) ?? "none";
+    if (s.cleanupSteps.purgeProof) this.q.disposal = "purged";
+    else if (s.attempted.includes("b-trash-purge") && !s.purgeUnsent)
+      this.q.disposal = "uncertain";
+    else {
+      const causes = [
+        "b-token",
+        "journal",
+        "folder-proof",
+        "trash-identity",
+        "trash-proof",
+        "purge-send",
+        "budget",
+      ] as const;
+      const cause =
+        causes.find((value) => s.disposalFailures.includes(value)) ??
+        "purge-send";
+      this.q.disposal = `not-sent:${cause}`;
+    }
+    this.q.cleanup =
+      this.q.cleanupBlocker === "none" && this.q.disposal === "purged"
+        ? "clean"
+        : "unresolved";
+    if (this.q.cleanup === "unresolved" && this.q.cleanupBlocker === "none")
+      this.q.cleanupBlocker = "purge-proof";
+  }
+  private cleanupCapacity() {
+    if (!this.resuming || this.purgeReserve() === 0) return true;
+    try {
+      this.operator.reserve(this.purgeReserve(), 0);
+      return true;
+    } catch (error) {
+      this.stepFailure("purgeSend", this.failureClass(error, "budget"));
+      return false;
+    }
   }
   async cleanup() {
-    if (!this.state.dispatched || this.q.cleanup === "clean") return;
-    this.q.cleanup = "unresolved";
-    if (this.operator.bTokenLost) return;
-    await this.operator.cleanup();
-    await this.recoverFolder();
-    let accessClean = false,
-      disposed = false,
-      invisible = false,
-      invitationsClean = false;
-    if (this.state.folder) {
-      accessClean = await this.cleanupAccess();
-      try {
-        await this.dispose();
-        disposed = true;
-      } catch {
-        /* The folder remains unresolved. */
-      }
-    }
-    invitationsClean = await this.invitationCheck(true);
-    if (this.tokensAvailable()) {
-      try {
-        invisible = !(await this.shared()).some(
-          (item) => item.drive_id === this.state.drive,
-        );
-      } catch {
-        /* Absence remains unproven. */
-      }
-    }
+    const s = this.state;
     if (
-      accessClean &&
-      disposed &&
-      invitationsClean &&
-      invisible &&
-      this.tokensAvailable()
+      !s.dispatched ||
+      this.q.cleanup === "clean" ||
+      this.finished ||
+      (this.resuming && s.finalizerStarted)
     )
-      this.q.cleanup = "clean";
+      return;
+    this.finished = true;
+    s.cleanupStarted = true;
+    if (this.resuming) s.finalizerStarted = true;
+    this.q.cleanup = "unresolved";
     await this.save();
+    try {
+      if (!this.operator.bTokenLost) {
+        await this.operator.cleanup();
+        if (this.cleanupCapacity() && (await this.recoverFolder())) {
+          await this.cleanupAccess();
+          await this.dispose();
+        }
+        await this.cleanupStep(
+          "invitations",
+          "invitation-check",
+          () => this.invitationCheck(true),
+          true,
+        );
+        await this.cleanupStep(
+          "aDenial",
+          "a-denial",
+          async () => {
+            if (this.operator.tokenLost || !s.folder) return false;
+            return [401, 403, 404].includes(
+              (await this.read("b-item", { id: s.folder }, "A", false)).status,
+            );
+          },
+          true,
+        );
+      }
+    } finally {
+      this.cleanupOutcome();
+      await this.save();
+    }
   }
   result(a: ProbeResult): import("./probe-protocol.ts").Status {
     if (

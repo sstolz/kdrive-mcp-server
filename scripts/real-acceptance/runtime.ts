@@ -24,7 +24,7 @@ export interface Provenance {
   date: string;
 }
 export interface Summary extends ProbeResult, Provenance {
-  version: 5;
+  version: 6;
   bSetup: BSetup;
   tokenLostAccount: Operator["tokenLostAccount"];
   bQualification: BQualification;
@@ -100,7 +100,7 @@ export async function runQualification(
         persist();
         if (!b?.state.dispatched || dispatchCheckpoint) return;
         await dependencies.checkpoint?.({
-          version: 5,
+          version: 6,
           bSetup: bState,
           tokenLostAccount: dependencies.operator.tokenLostAccount,
           bQualification: { ...b.state.qualification, cleanup: "unresolved" },
@@ -140,7 +140,7 @@ export async function runQualification(
       failure: "probe failed",
     };
     await dependencies.checkpoint?.({
-      version: 5,
+      version: 6,
       bSetup: bState,
       tokenLostAccount: dependencies.operator.tokenLostAccount,
       bQualification: b?.state.qualification ?? emptyB(),
@@ -178,7 +178,7 @@ export async function runQualification(
     );
     if (b) {
       await dependencies.checkpoint?.({
-        version: 5,
+        version: 6,
         bSetup: bState,
         tokenLostAccount: dependencies.operator.tokenLostAccount,
         bQualification: b.state.qualification,
@@ -213,7 +213,7 @@ export async function runQualification(
     }
   }
   return {
-    version: 5,
+    version: 6,
     bSetup: bState,
     tokenLostAccount: dependencies.operator.tokenLostAccount,
     bQualification: b?.state.qualification ?? emptyB(),

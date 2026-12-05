@@ -11,7 +11,7 @@ it("TestBR471_v3_records_and_result_status", () => {
   for (let n = 460; n <= 474; n++) checkRuleRecord(n);
   const docs = readFileSync("docs/real-acceptance.md", "utf8");
   expect(readFileSync("business-rules/BR-015.md", "utf8")).toContain(
-    "version: 11",
+    "version: 12",
   );
   for (const word of [
     "main-only",
@@ -27,17 +27,23 @@ it("TestBR471_v3_records_and_result_status", () => {
   ])
     expect(docs).toContain(word);
 });
+function pendingSourceVersion(n: number) {
+  if ([461, 463, 467, 472].includes(n)) return 5;
+  if (n === 464) return 1;
+  if ([465, 471].includes(n)) return 3;
+  return 2;
+}
 function checkRuleRecord(n: number) {
   const text = readFileSync(`business-rules/BR-${n}.md`, "utf8");
   const revised = [464, 466, 471, 472, 474].includes(n);
   const pending = new Map([
-    [461, 4],
-    [463, 2],
+    [461, 5],
+    [463, 3],
     [464, 4],
     [465, 5],
-    [467, 4],
+    [467, 5],
     [471, 6],
-    [472, 5],
+    [472, 6],
     [474, 3],
   ]);
   expect(text).toContain(
@@ -45,7 +51,7 @@ function checkRuleRecord(n: number) {
   );
   expect(text).toContain(
     pending.has(n)
-      ? `source: F-058 v${[463, 464].includes(n) ? 1 : [465, 471, 472].includes(n) ? 3 : 2}`
+      ? `source: F-058 v${pendingSourceVersion(n)}`
       : `source: F-057 v${revised ? 3 : 2}`,
   );
   expect(text).toContain(`TestBR${n}_`);
@@ -341,4 +347,48 @@ it("TestBR471_v6_records_and_result_status B result matrix", async () => {
     expect(() => validateSummary({ ...changed, success: false })).not.toThrow();
   }
   expect(render(summary)).toContain("never claims full acceptance");
+});
+
+it("TestBR471_v6_records_and_result_status v5 cleanup recovery classes", () => {
+  const docs = readFileSync("docs/real-acceptance.md", "utf8");
+  // Markdown column padding does not change the required first-cell value.
+  const rows = docs
+    .split("\n")
+    .map((line) =>
+      line
+        .split("|")
+        .map((cell) => cell.trim())
+        .join(" | ")
+        .trim(),
+    )
+    .join("\n");
+  for (const value of [
+    "none",
+    "b-token",
+    "journal",
+    "folder-proof",
+    "access-check",
+    "trash-identity",
+    "trash-proof",
+    "trash-control",
+    "purge-send",
+    "purge-proof",
+    "invitation-check",
+    "a-denial",
+    "budget",
+  ])
+    expect(rows).toContain(`| \`${value}\` |`);
+  for (const value of [
+    "not-run",
+    "purged",
+    "uncertain",
+    "not-sent:b-token",
+    "not-sent:journal",
+    "not-sent:folder-proof",
+    "not-sent:trash-identity",
+    "not-sent:trash-proof",
+    "not-sent:purge-send",
+    "not-sent:budget",
+  ])
+    expect(rows).toContain(`| \`${value}\` |`);
 });

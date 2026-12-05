@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { readFileSync, readdirSync } from "node:fs";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { parse } from "yaml";
 import {
   admission,
@@ -151,7 +151,7 @@ it("BR-460 qualified policy is recorded before absent-A refusal", async () => {
 });
 const workflow = (): unknown =>
   parse(readFileSync(".github/workflows/real-acceptance.yml", "utf8"));
-it("TestBR463_v2_closed_qualification_workflow", () => {
+it("TestBR463_v3_closed_qualification_workflow", () => {
   expect(() => {
     validateQualification(workflow());
   }).not.toThrow();
@@ -161,9 +161,11 @@ it("TestBR463_v2_closed_qualification_workflow", () => {
     ["ubuntu-24.04", "self-hosted"],
     ["real-acceptance-fixtures", "other"],
     ['"cancel-in-progress":false', '"cancel-in-progress":true'],
-    ['"timeout-minutes":53', '"timeout-minutes":45'],
-    ['"timeout-minutes":33', '"timeout-minutes":25'],
-    ['"timeout-minutes":33', '"timeout-minutes":34'],
+    ['"timeout-minutes":55', '"timeout-minutes":45'],
+    ['"timeout-minutes":55', '"timeout-minutes":53'],
+    ['"timeout-minutes":35', '"timeout-minutes":33'],
+    ['"timeout-minutes":35', '"timeout-minutes":25'],
+    ['"timeout-minutes":35', '"timeout-minutes":34'],
     ['"persist-credentials":false', '"persist-credentials":true'],
     ['"permissions":{}', '"permissions":{"contents":"write"}'],
     ['"contents":"read"', '"contents":"write"'],
@@ -185,7 +187,7 @@ it("BR-463 rejects scheduled qualification triggers", () => {
     validateQualification(scheduled);
   }).toThrow("workflow policy");
 });
-it("TestBR015_v11_acceptance_secret_policy", () => {
+it("TestBR015_v12_acceptance_secret_policy", () => {
   const all = Object.fromEntries(
     readdirSync(".github/workflows")
       .filter((name) => /\.ya?ml$/u.test(name))
@@ -249,7 +251,7 @@ it.each([
   "ACCEPTANCE_A_EMAIL",
   "ACCEPTANCE_B_IDENTITY",
   "ACCEPTANCE_B_DRIVES",
-])("TestBR015_v11_acceptance_secret_policy", (secret) => {
+])("TestBR015_v12_acceptance_secret_policy", (secret) => {
   const parsed = object(workflow());
   const jobs = object(parsed.jobs);
   const runtime = object(jobs["real-acceptance"]);
@@ -267,7 +269,7 @@ it.each([
   }).toThrow();
 });
 it.each(["ACCEPTANCE_A_TOKEN", "ACCEPTANCE_B_TOKEN"])(
-  "TestBR015_v11_acceptance_secret_policy misplaced %s",
+  "TestBR015_v12_acceptance_secret_policy misplaced %s",
   (secret) => {
     for (const event of ["pull_request", "workflow_dispatch"]) {
       const parsed = {
@@ -282,3 +284,42 @@ it.each(["ACCEPTANCE_A_TOKEN", "ACCEPTANCE_B_TOKEN"])(
     }
   },
 );
+
+function canonicalDiagnostic(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(canonicalDiagnostic);
+  if (value && typeof value === "object")
+    return Object.fromEntries(
+      Object.keys(value)
+        .sort()
+        .map((key) => [key, canonicalDiagnostic(object(value)[key])]),
+    );
+  return value;
+}
+it("TestBR015_v12_acceptance_secret_policy independent digest defeats simultaneous changes", async () => {
+  const original: unknown = parse(
+    readFileSync(".github/workflows/share-diagnostic.yml", "utf8"),
+  );
+  const digest = createHash("sha256")
+    .update(JSON.stringify(canonicalDiagnostic(original)))
+    .digest("hex");
+  expect(digest).toBe(
+    "ed5d24165b0de5296f2f99feb5f8ea252da7580df3796e872e3ff78d0d78eac6",
+  );
+  const modified = { ...object(original), name: "Changed diagnostic" };
+  vi.resetModules();
+  vi.doMock("../../scripts/share-diagnostic/workflow.ts", () => ({
+    DIAGNOSTIC_WORKFLOW: modified,
+  }));
+  try {
+    const policy = await import("../../scripts/real-acceptance/policy.ts");
+    expect(() => {
+      policy.validatePolicy({ "share-diagnostic.yml": modified });
+    }).toThrow();
+    expect(() => {
+      policy.validatePolicy({ "share-diagnostic.yml": original });
+    }).toThrow();
+  } finally {
+    vi.doUnmock("../../scripts/share-diagnostic/workflow.ts");
+    vi.resetModules();
+  }
+});

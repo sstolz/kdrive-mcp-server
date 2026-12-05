@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { DIAGNOSTIC_WORKFLOW } from "../share-diagnostic/workflow.ts";
 import { isDeepStrictEqual } from "node:util";
 import { object, REPOSITORY } from "./admission.ts";
@@ -22,10 +23,36 @@ function equal(actual: unknown, expected: unknown) {
 /** BR-015 v9: traverse parsed forms, including reusable jobs and expressions. */
 export function validatePolicy(workflows: Record<string, unknown>) {
   for (const [file, value] of Object.entries(workflows)) {
-    if (file === "share-diagnostic.yml") equal(value, DIAGNOSTIC_WORKFLOW);
+    if (file === "share-diagnostic.yml") validateDiagnostic(value);
     else if (file === "real-acceptance.yml") validateQualification(value);
     else walk(value, [file]);
   }
+}
+/** BR-015 v12: independent immutable pin, not equality of two editable copies. */
+const DIAGNOSTIC_DIGEST =
+  "ed5d24165b0de5296f2f99feb5f8ea252da7580df3796e872e3ff78d0d78eac6";
+function compareKeys(a: string, b: string) {
+  if (a < b) return -1;
+  return a > b ? 1 : 0;
+}
+function canonical(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(canonical);
+  if (value && typeof value === "object")
+    return Object.fromEntries(
+      Object.keys(value)
+        .sort(compareKeys)
+        .map((key) => [key, canonical(object(value)[key])]),
+    );
+  return value;
+}
+function validateDiagnostic(value: unknown) {
+  for (const form of [value, DIAGNOSTIC_WORKFLOW])
+    equal(
+      createHash("sha256")
+        .update(JSON.stringify(canonical(form)))
+        .digest("hex"),
+      DIAGNOSTIC_DIGEST,
+    );
 }
 function validateEnvironment(text: string, path: string[]) {
   if (!path.includes("environment")) return;
@@ -116,7 +143,7 @@ function validateJob(name: string, raw: unknown) {
   const job = object(raw);
   const runtime = name === "real-acceptance";
   equal(job["runs-on"], "ubuntu-24.04");
-  equal(job["timeout-minutes"], runtime ? 53 : 5);
+  equal(job["timeout-minutes"], runtime ? 55 : 5);
   equal(job.if, runtime ? GUARD : `always() && ${GUARD}`);
   equal(
     job.permissions,
@@ -175,7 +202,7 @@ export function validateQualification(value: unknown) {
     if: GUARD,
     environment: "real-acceptance",
     permissions: { contents: "read", actions: "read" },
-    "timeout-minutes": 53,
+    "timeout-minutes": 55,
     steps: [
       checkout,
       { run: "make release-setup", "timeout-minutes": 6 },
@@ -183,7 +210,7 @@ export function validateQualification(value: unknown) {
       { run: "make real-acceptance-admit", "timeout-minutes": 2, env: token },
       {
         run: "make real-acceptance MODE=qualification",
-        "timeout-minutes": 33,
+        "timeout-minutes": 35,
         env: { ...token, ...secretEnv },
       },
       {

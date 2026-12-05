@@ -16,7 +16,7 @@ function keys(record: Record<string, unknown>, allowed: string[]) {
 function one(value: unknown, values: readonly unknown[]) {
   if (!values.includes(value)) throw new Error("schema enum");
 }
-function number(value: unknown, max = 1_960_000) {
+function number(value: unknown, max = 2_080_000) {
   if (
     typeof value !== "number" ||
     !Number.isFinite(value) ||
@@ -63,7 +63,7 @@ function validateMeasuredDistribution(
     buckets.length !== 6 ||
     lowSample.length !== 3 ||
     buckets.reduce<number>((sum, value) => {
-      number(value, 240);
+      number(value, 252);
       return sum + Number(value);
     }, 0) !== metric.count
   )
@@ -127,7 +127,7 @@ function validateMetricRow(raw: unknown, seen: Set<string>) {
     "rateLimited",
     "censored",
   ]) {
-    number(metric[name], 240);
+    number(metric[name], 252);
     if (!Number.isInteger(metric[name])) throw new Error("metric integer");
   }
   if (
@@ -150,7 +150,7 @@ function validateMetrics(summary: Record<string, unknown>) {
   }
   if (
     rows.reduce((sum: number, raw) => sum + Number(object(raw).count), 0) >
-      240 ||
+      252 ||
     !Number.isInteger(summary.maximumWindow)
   )
     throw new Error("metric bound");
@@ -186,6 +186,17 @@ function validateSuccess(
       throw new Error("status contradiction");
   }
 }
+function validateBCleanup(b: Record<string, unknown>) {
+  const inactive = b.cleanup === "clean" || b.cleanup === "not-run";
+  if (
+    (b.cleanupBlocker === "none") !== inactive ||
+    (b.cleanup === "clean" && b.disposal !== "purged") ||
+    (b.cleanup === "not-run" && b.disposal !== "not-run") ||
+    (b.cleanup === "unresolved" && b.disposal === "not-run") ||
+    (b.revocation === "proven" && b.denialClass === "none")
+  )
+    throw new Error("B cleanup contradiction");
+}
 export function validateSummary(input: unknown): Summary {
   if (Buffer.byteLength(JSON.stringify(input)) > 65_536)
     throw new Error("schema size");
@@ -215,12 +226,13 @@ export function validateSummary(input: unknown): Summary {
     "pacingWait",
     "localState",
   ]);
-  one(summary.version, [5]);
+  one(summary.version, [6]);
   one(summary.bSetup, ["absent", "present"]);
   one(summary.tokenLostAccount, ["none", "A", "B", "both"]);
   const b = object(summary.bQualification);
   keys(b, Object.keys(B_ENUMS));
   for (const [key, values] of Object.entries(B_ENUMS)) one(b[key], values);
+  validateBCleanup(b);
   one(summary.shareAbsence, ABSENCE_FORMS);
   one(summary.shareCleanupAbsence, CLEANUP_ABSENCE_FORMS);
   const failures = object(summary.mutationFailureStatus);
