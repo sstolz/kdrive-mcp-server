@@ -136,8 +136,9 @@ aliases; the single additional post-grant A init uses the existing `init`
 alias, charged once to the B probe row under BR-467 v6. No new mutation,
 retry or route alias is authorized. When B is present, run all three
 inspections after the post-grant init and before revocation. If the B probe
-ends without that init (including a share not granted or an ineligible share),
-run file/folder inspection at B-probe end, before B cleanup; received follows
+ends without that init (including a share not granted, an ineligible share,
+or a B probe interrupted by a 429 or another stop), still run file/folder inspection at B-probe end, before B cleanup, subject to the
+do-not-start rule; received follows
 its eligibility outcome below. Both schedules charge the shared 5,000 ms
 local ceiling to the same single B probe row. Reserve the init's 6,200 ms
 attempt and that local ceiling in this row before starting. When B is absent, run file/folder inspection after the A
@@ -509,7 +510,7 @@ actual main before Real; the orchestrator supplies command results and SHAs.
   end before B cleanup under the same single B-row reservation. AC-04 and
   AC-05 cover shares not granted and ineligible shares. This also retains
   **75-spec-review-4-reviewer finding 1**, consistently with this schedule.
-- **75-decision-pass-spec-fable #3 (minor-2) — retained, owner choice.** Keep
+- **75-decision-pass-spec-fable #3 (minor-2) — retained, orchestrator choice per the decision-pass recommendation.** Keep
   the existing script and tests as synthetic-only regression, without
   deletion, and keep BR-436/BR-437 Verification mappings. Scope 6 assigns
   README and Makefile help rewording to implementation: the command is not
