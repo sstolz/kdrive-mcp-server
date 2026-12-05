@@ -237,11 +237,11 @@ it.each(["absent", "invalid", "different", "timeout", "status", "wrong-right"])(
 it("TestBR471_v3_records_and_result_status accepted version histories", () => {
   // [BR id, accepted version, current version, current status, current source]
   const records: [number, number, number, string, string][] = [
-    [464, 3, 4, "status: pending acceptance", "source: F-058 v1"],
+    [464, 3, 4, "status: active", "source: F-058 v1"],
     [466, 3, 3, "status: active", "source: F-057 v3"],
-    [471, 3, 6, "status: pending acceptance", "source: F-058 v3"],
-    [472, 2, 6, "status: pending acceptance", "source: F-058 v5"],
-    [474, 1, 3, "status: pending acceptance", "source: F-058 v2"],
+    [471, 3, 6, "status: active", "source: F-058 v3"],
+    [472, 2, 6, "status: active", "source: F-058 v5"],
+    [474, 1, 3, "status: active", "source: F-058 v2"],
   ];
   for (const [id, accepted, current, status, source] of records) {
     const record = readFileSync(`business-rules/BR-${id}.md`, "utf8");
@@ -252,6 +252,10 @@ it("TestBR471_v3_records_and_result_status accepted version histories", () => {
     expect(record).toContain(
       `v${accepted} accepted — 2026-12-03 — [#87 acceptance]`,
     );
+    if (source.startsWith("source: F-058"))
+      expect(record).toContain(
+        `v${current} accepted — 2026-12-05 — [#87 acceptance]`,
+      );
   }
 });
 

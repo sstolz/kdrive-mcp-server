@@ -10,9 +10,13 @@ import { expect, it } from "vitest";
 it("TestBR471_v3_records_and_result_status", () => {
   for (let n = 460; n <= 474; n++) checkRuleRecord(n);
   const docs = readFileSync("docs/real-acceptance.md", "utf8");
-  expect(readFileSync("business-rules/BR-015.md", "utf8")).toContain(
-    "version: 12",
-  );
+  const br015 = readFileSync("business-rules/BR-015.md", "utf8");
+  expect(br015).toContain("version: 12");
+  expect(br015).toContain("status: active");
+  expect(br015).toContain("v12 accepted — 2026-12-05 — [#87 acceptance]");
+  expect(
+    readFileSync("features/F-058-b-setup-qualification.md", "utf8"),
+  ).toContain("status: done");
   for (const word of [
     "main-only",
     "before storing",
@@ -27,7 +31,7 @@ it("TestBR471_v3_records_and_result_status", () => {
   ])
     expect(docs).toContain(word);
 });
-function pendingSourceVersion(n: number) {
+function acceptedSourceVersion(n: number) {
   if ([461, 463, 467, 472].includes(n)) return 5;
   if (n === 464) return 1;
   if ([465, 471].includes(n)) return 3;
@@ -36,7 +40,7 @@ function pendingSourceVersion(n: number) {
 function checkRuleRecord(n: number) {
   const text = readFileSync(`business-rules/BR-${n}.md`, "utf8");
   const revised = [464, 466, 471, 472, 474].includes(n);
-  const pending = new Map([
+  const accepted = new Map([
     [461, 5],
     [463, 3],
     [464, 4],
@@ -46,17 +50,19 @@ function checkRuleRecord(n: number) {
     [472, 6],
     [474, 3],
   ]);
+  expect(text).toContain("status: active");
+  if (accepted.has(n))
+    expect(text).toContain(
+      `v${accepted.get(n)} accepted — 2026-12-05 — [#87 acceptance]`,
+    );
   expect(text).toContain(
-    pending.has(n) ? "status: pending acceptance" : "status: active",
-  );
-  expect(text).toContain(
-    pending.has(n)
-      ? `source: F-058 v${pendingSourceVersion(n)}`
+    accepted.has(n)
+      ? `source: F-058 v${acceptedSourceVersion(n)}`
       : `source: F-057 v${revised ? 3 : 2}`,
   );
   expect(text).toContain(`TestBR${n}_`);
   expect(text).toContain(
-    `version: ${pending.get(n) ?? ([464, 466, 471].includes(n) ? 3 : [460, 463, 468, 473, 474].includes(n) ? 1 : 2)}`,
+    `version: ${accepted.get(n) ?? ([464, 466, 471].includes(n) ? 3 : [460, 463, 468, 473, 474].includes(n) ? 1 : 2)}`,
   );
   if (![460, 463, 468, 472, 473, 474].includes(n))
     expect(text).toMatch(/## History[\s\S]*v2[\s\S]*F-057/u);
@@ -325,10 +331,20 @@ it("TestBR471_v6_records_and_result_status", () => {
     "user management",
   ])
     expect(docs).toContain(phrase);
-  for (let id = 475; id <= 478; id++)
-    expect(readFileSync(`business-rules/BR-${id}.md`, "utf8")).toContain(
-      "status: pending acceptance",
+  const accepted = [
+    [475, 2],
+    [476, 3],
+    [477, 4],
+    [478, 4],
+  ];
+  for (const [id, version] of accepted) {
+    const record = readFileSync(`business-rules/BR-${id}.md`, "utf8");
+    expect(record).toContain(`version: ${version}`);
+    expect(record).toContain("status: active");
+    expect(record).toContain(
+      `v${version} accepted — 2026-12-05 — [#87 acceptance]`,
     );
+  }
 });
 import { bComposition } from "./b-double.ts";
 it("TestBR471_v6_records_and_result_status B result matrix", async () => {
