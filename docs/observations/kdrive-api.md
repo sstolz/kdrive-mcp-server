@@ -320,3 +320,25 @@ Maximum upload and download sizes, the cancel endpoint and `valid_until`
 semantics, restore to an explicit destination, share-link options other than
 a public link without expiry, locks, write rate limits, received-share ancestry, search completeness and cursor expiry remain
 unmeasured.
+
+## Info metadata units and received-role normalization
+
+- Date: 2026-12-05.
+- Method: one protected automated F-059 run on an actual main-branch commit
+  against a real account, reusing existing file, folder and received-share
+  samples. Parsed response envelopes were inspected through the compiled
+  production adapter used by `kdrive_info`, without replacing its conversion.
+- Result: the file's raw numeric `size` matched the known uploaded byte count.
+  Its numeric `last_modified_at`, written with a known timestamp, read back
+  identically and converted to the expected whole-second UTC value. This proves
+  field identity and write/read symmetry; it alone does not establish the unit.
+  Folder info size was null. A server-set folder `last_modified_at` fell inside
+  the procedure's seconds wall-clock window, independently supporting numeric
+  Unix seconds as the unit. The folder date's provenance was not established.
+  A received share's raw scalars and info output agreed. After the share,
+  account A's init listed account B's drive with role `external`, and received-role
+  normalization succeeded. File, folder and received outcomes were all
+  `qualified`; the run succeeded and cleanup was clean. These observations cover
+  one run, not all accounts or folder-date semantics. Transport and header
+  handling are not evidenced by the parsed-response inspection.
+- Evidence: [#75 acceptance](https://github.com/sstolz/kdrive-mcp-server/issues/75#issuecomment-7441136090) (main `992e141`).

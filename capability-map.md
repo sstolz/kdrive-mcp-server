@@ -107,24 +107,28 @@ report keys and bounds. The separate read-deadline decision stays open on #77.
 Accepted on actual main `b249860` on 2026-11-24
 ([#77 acceptance](https://github.com/sstolz/kdrive-mcp-server/issues/77#issuecomment-7143986357)). F-051 v1 is done.
 
-## Provisional — Info size and modification time
+## Accepted — Info size and modification time
 
-[F-050 v2 draft](features/F-050-info-size-and-modification-time.md) (#75; v1 product contract unchanged),
+[F-050 v2](features/F-050-info-size-and-modification-time.md) (#75),
 [BR-063 v2](business-rules/BR-063.md), [BR-428 v2](business-rules/BR-428.md),
 [BR-436 v1](business-rules/BR-436.md) and [BR-437 v1](business-rules/BR-437.md)
-are pending acceptance: seven-field info with independently nullable byte size
-and whole-second UTC modification time from the authorized live item. Other
-item outputs retain five fields. The procedure amendment uses
-[F-059 v1](features/F-059-info-real-acceptance.md),
+are active: seven-field info with independently nullable byte size and
+whole-second UTC modification time from the authorized live item. Other item
+outputs retain five fields. F-050 v2 is done.
+Accepted on main `992e141` on 2026-12-05 ([#75 acceptance](https://github.com/sstolz/kdrive-mcp-server/issues/75#issuecomment-7441136090)).
+
+## Accepted — Automated info observation
+
+[F-059 v1](features/F-059-info-real-acceptance.md) (#75),
 [BR-479 v1](business-rules/BR-479.md), [BR-480 v1](business-rules/BR-480.md),
 [BR-481 v1](business-rules/BR-481.md), [BR-464 v5](business-rules/BR-464.md),
-[BR-467 v6](business-rules/BR-467.md) and [BR-472 v7](business-rules/BR-472.md),
-all pending acceptance. Same-response production adapter inspection produces
-closed file/folder/received outcomes without forwarding private snapshots.
-F-050 v2 review/freeze, secret-free rehearsal and actual-main observation remain
-unverified. Received unavailable or role-unattainable requires explicit
-unverified metadata and authorization residual risk; a successful dispatch
-alone does not close #75. The retained info command is synthetic-only regression.
+[BR-467 v6](business-rules/BR-467.md) and [BR-472 v7](business-rules/BR-472.md)
+are active: same-response production adapter inspection produces closed
+file/folder/received outcomes without forwarding private snapshots, with one
+bounded post-grant init for received-role normalization. One protected
+actual-main run succeeded with clean cleanup and all three info outcomes
+`qualified`. The retained info command is synthetic-only regression.
+Accepted on main `992e141` on 2026-12-05 ([#75 acceptance](https://github.com/sstolz/kdrive-mcp-server/issues/75#issuecomment-7441136090)). F-059 v1 is done.
 
 ## Accepted — Secret-file BOM refusal
 

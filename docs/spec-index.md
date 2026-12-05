@@ -89,6 +89,7 @@ override the current Docker-only development contract.
 | F-041 | #47 lot E | `features/F-041-configured-root-ancestors.md`           | Done v1, accepted on main 448a48f (2026-11-15); BR-277 and BR-278 v2 and BR-427 v1 active; no ADR                                                                                                                                                                                                                                                        |
 | F-042 | #42       | `features/F-042-mcp-tool-descriptions.md`               | Done v1, accepted on main 3b035b8 (2026-11-15); BR-428–BR-430 v1 active; no ADR                                                                                                                                                                                                                                                                          |
 | F-043 | #67       | `features/F-043-queue-changelog-release-sections.md`    | Done v1, accepted on main f72a15b (2026-11-15); BR-387 v2 active; no new BR or ADR                                                                                                                                                                                                                                                                       |
+| F-050 | #75       | `features/F-050-info-size-and-modification-time.md`     | Done v2, accepted on main 992e141 (2026-12-05); BR-063/428 v2 and BR-436/437 v1 active; automated F-059 procedure                                                                                                                                                                                                                                        |
 | F-051 | #77       | `features/F-051-transport-edge-cases.md`                | Done v1, accepted on main b249860 (2026-11-24); BR-438/439 v1 and BR-216/268 v3 active; separate read-deadline decision remains open on #77                                                                                                                                                                                                              |
 | F-052 | #72       | `features/F-052-oauth-qualification-proxy-hardening.md` | Done v1, accepted on main 019f0f5 (2026-11-25); BR-440–BR-442 v1, BR-096/103/127 v2, BR-143 v5 and BR-306/394 v3 active                                                                                                                                                                                                                                  |
 | F-053 | #73       | `features/F-053-http-lifecycle-hardening.md`            | Done v2 (v1 in history), accepted on main 4492616 (2026-11-25); BR-443–BR-446 v1, BR-164/166 v2 and BR-167/169 v4 active                                                                                                                                                                                                                                 |
@@ -97,6 +98,7 @@ override the current Docker-only development contract.
 | F-056 | #101      | `features/F-056-github-release.md`                      | Done v1, accepted on main 66a8b26 (2026-11-29); BR-452–BR-459 v1, BR-354 v4, BR-355 v2 and BR-356/357/358 v3 active                                                                                                                                                                                                                                      |
 | F-057 | #87       | `features/F-057-real-acceptance-in-ci.md`               | Done v3 (v2 at 093bcb2, v1 at 8281a01), accepted on main 57b3736 (2026-12-03); BR-464/466/471 v3, BR-472 v2 and BR-474 v1 active; share, timestamp and anchor qualified, B pending setup; other BR-460–BR-473 versions and BR-015 v9 remain active                                                                                                       |
 | F-058 | #87       | `features/F-058-b-setup-qualification.md`               | Done v5, accepted on main d6719b7 (2026-12-05); thirteen BR versions active; two actual-main B qualifications with clean cleanup                                                                                                                                                                                                                         |
+| F-059 | #75       | `features/F-059-info-real-acceptance.md`                | Done v1, accepted on main 992e141 (2026-12-05); BR-479–BR-481 v1, BR-464 v5, BR-467 v6 and BR-472 v7 active; file/folder/received qualified, cleanup clean                                                                                                                                                                                               |
 
 Version history: [v1 immutable snapshot](../features/history/F-001-v1.md),
 [v2 immutable snapshot](../features/history/F-001-v2.md),
@@ -284,18 +286,16 @@ on main `e3c63b8` on 2026-11-22
 ([#117 acceptance](https://github.com/sstolz/kdrive-mcp-server/issues/117#issuecomment-7087203460)); both rule versions are active.
 No new BR or ADR is allocated. Next free IDs after F-049 were F-050, BR-436, ADR-013.
 
-Issue #75 allocates [F-050 v2 draft](../features/F-050-info-size-and-modification-time.md)
+Issue #75 allocates [F-050 v2](../features/F-050-info-size-and-modification-time.md)
 and BR-436–BR-437 v1 for info size and modification-time validation, and
-prepares BR-063 v2 and BR-428 v2. F-050 v1 product scope is frozen; v2 is a draft automated-procedure amendment
-pending review/freeze under F-059 v1. All four rule records
-are pending acceptance in the implementation PR and no new version is accepted
-or active. Accepted BR-063 v1 and BR-428 v1 remain active. Other tool
-outputs retain their five-field projections through a separate guarded info
-consumer port that reuses existing read evaluation without changing operation,
-mode or received capability contracts. Only live adapter inspection paths carry
-the optional scalars. Real-account timestamp shape and unit remain unverified;
-the protected automated observation treats unavailable or role-unattainable
-received metadata as an explicit residual risk. No ADR is allocated.
+versions BR-063 and BR-428 to v2. All four rule versions are active after
+acceptance on main `992e141` on 2026-12-05 ([#75 acceptance](https://github.com/sstolz/kdrive-mcp-server/issues/75#issuecomment-7441136090)); F-050 v2 is done.
+BR-063 v1 and BR-428 v1 are superseded by v2. Other tool outputs retain their
+five-field projections through a separate guarded info consumer port that
+reuses existing read evaluation without changing operation, mode or received
+capability contracts. Only live adapter inspection paths carry the optional
+scalars. The automated F-059 observation qualified file, folder and received
+metadata; the retained manual command is synthetic-only regression. No ADR.
 Next free IDs after F-050 were **F-051, BR-438, ADR-013**.
 
 Issue #77 allocates [F-051 v1](../features/F-051-transport-edge-cases.md)
@@ -395,9 +395,10 @@ Next free IDs: **F-059, BR-479, ADR-013** (recheck on main before freeze/PR).
 
 ## F-059 v1 — Automated info observation (#75)
 
-[F-059 v1](../features/F-059-info-real-acceptance.md) is frozen; implementation
-and actual-main acceptance remain pending. [BR-479](../business-rules/BR-479.md)–
-[BR-481](../business-rules/BR-481.md) v1, BR-464 v5, BR-467 v6 and BR-472 v7
-are pending acceptance. F-050 v2 is a draft procedure amendment pending
-independent review and freeze; its product rules are unchanged. No ADR.
+[F-059 v1](../features/F-059-info-real-acceptance.md) is done.
+[BR-479](../business-rules/BR-479.md)–[BR-481](../business-rules/BR-481.md) v1,
+BR-464 v5, BR-467 v6 and BR-472 v7 are active after acceptance on main
+`992e141` on 2026-12-05 ([#75 acceptance](https://github.com/sstolz/kdrive-mcp-server/issues/75#issuecomment-7441136090)). One protected actual-main run succeeded
+with clean cleanup and file, folder and received info all `qualified`.
+F-050 v2's accepted procedure amendment preserves its product rules. No ADR.
 Next free IDs: **F-060, BR-482, ADR-013** (recheck on main before freeze/PR).

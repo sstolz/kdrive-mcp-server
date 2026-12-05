@@ -6,11 +6,11 @@ User-facing changes follow Keep a Changelog and Semantic Versioning.
 
 ### Added
 
-- #75 / F-059 v1 (pending acceptance): automated same-response info observation
+- #75 / F-059 v1 (accepted 2026-12-05 on main `992e141`; [#75 acceptance](https://github.com/sstolz/kdrive-mcp-server/issues/75#issuecomment-7441136090)): automated same-response info observation
   through the compiled adapter with a placeholder-only local bridge, bounded
-  post-grant role refresh and schema-v7 closed metadata outcomes. F-050 v2
-  procedure is draft pending review/freeze; the retained info command is
-  synthetic-only regression. No real metadata observation is claimed.
+  post-grant role refresh and schema-v7 closed metadata outcomes. One protected actual-main
+  run succeeded with clean cleanup and file, folder and received info all
+  `qualified`; the retained info command is synthetic-only regression.
 
 - #87: isolated share visibility and revocation diagnostic with bounded polling,
   sanitized measurements and verified disposable-folder cleanup; no acceptance claim.
@@ -30,12 +30,12 @@ User-facing changes follow Keep a Changelog and Semantic Versioning.
   GHCR and read-back succeed, with bounded uncertain-write reconciliation and
   owner-only Release recovery.
 
-- #75 / F-050 v1 (pending acceptance): `kdrive_info` adds `size_bytes` and
+- #75 / F-050 v2 (accepted 2026-12-05 on main `992e141`; [#75 acceptance](https://github.com/sstolz/kdrive-mcp-server/issues/75#issuecomment-7441136090)): `kdrive_info` adds `size_bytes` and
   `modified_at`, always present and independently null when unknown. File
   sizes use validated byte counts; folders have null size. Modification times
   use validated whole Unix seconds rendered in UTC. Other item outputs retain
-  their five fields. Its original manual procedure is superseded by the pending F-050 v2 automated
-  procedure; the bounded command remains synthetic-only regression.
+  their five fields. Its original manual procedure is superseded by the F-050 v2 automated
+  F-059 procedure; the bounded command remains synthetic-only regression.
 
 - #110 / F-048 (accepted 2026-11-21 on main `f4487a2`; [#110 acceptance](https://github.com/sstolz/kdrive-mcp-server/issues/110#issuecomment-7062590216)): redacted stderr
   startup warnings for deny patterns proved outside known applicable roots,
@@ -70,7 +70,7 @@ User-facing changes follow Keep a Changelog and Semantic Versioning.
   registration defaults apply only to absent members, with explicit nulls
   refused. Full-store refusals emit exactly one store/count capacity event.
 
-- #75 / BR-428 v2 (pending acceptance): info's trusted tool description documents
+- #75 / BR-428 v2 (accepted 2026-12-05 on main `992e141`; [#75 acceptance](https://github.com/sstolz/kdrive-mcp-server/issues/75#issuecomment-7441136090)): info's trusted tool description documents
   its seven fields, byte units, UTC precision and null semantics.
 
 - #117 / F-049 / BR-026 v3 / BR-027 v3 (accepted 2026-11-22 on main `e3c63b8`; [#117 acceptance](https://github.com/sstolz/kdrive-mcp-server/issues/117#issuecomment-7087203460)): selected token,

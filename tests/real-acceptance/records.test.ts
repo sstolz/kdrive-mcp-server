@@ -50,20 +50,22 @@ function checkRuleRecord(n: number) {
     [472, 6],
     [474, 3],
   ]);
-  const pending = new Map([
+  const infoAccepted = new Map([
     [464, 5],
     [467, 6],
     [472, 7],
   ]);
-  expect(text).toContain(
-    pending.has(n) ? "status: pending acceptance" : "status: active",
-  );
+  expect(text).toContain("status: active");
+  if (infoAccepted.has(n))
+    expect(text).toContain(
+      `v${infoAccepted.get(n)} accepted — 2026-12-05 — [#75 acceptance]`,
+    );
   if (accepted.has(n))
     expect(text).toContain(
       `v${accepted.get(n)} accepted — 2026-12-05 — [#87 acceptance]`,
     );
   expect(text).toContain(
-    pending.has(n)
+    infoAccepted.has(n)
       ? "source: F-059 v1"
       : accepted.has(n)
         ? `source: F-058 v${acceptedSourceVersion(n)}`
@@ -71,7 +73,7 @@ function checkRuleRecord(n: number) {
   );
   expect(text).toContain(`TestBR${n}_`);
   expect(text).toContain(
-    `version: ${pending.get(n) ?? accepted.get(n) ?? ([464, 466, 471].includes(n) ? 3 : [460, 463, 468, 473, 474].includes(n) ? 1 : 2)}`,
+    `version: ${infoAccepted.get(n) ?? accepted.get(n) ?? ([464, 466, 471].includes(n) ? 3 : [460, 463, 468, 473, 474].includes(n) ? 1 : 2)}`,
   );
   if (![460, 463, 468, 472, 473, 474].includes(n))
     expect(text).toMatch(/## History[\s\S]*v2[\s\S]*F-057/u);
@@ -416,4 +418,43 @@ it("TestBR471_v6_records_and_result_status v5 cleanup recovery classes", () => {
     "not-sent:budget",
   ])
     expect(rows).toContain(`| \`${value}\` |`);
+});
+
+it("F-050 and F-059 accepted records retain versions and evidence", () => {
+  const acceptance =
+    "[#75 acceptance](https://github.com/sstolz/kdrive-mcp-server/issues/75#issuecomment-7441136090)";
+  const records = [
+    ["063", 2, "F-050 v1", 1],
+    ["428", 2, "F-050 v1", 1],
+    ["436", 1, "F-050 v1", 0],
+    ["437", 1, "F-050 v1", 0],
+    ["464", 5, "F-059 v1", 4],
+    ["467", 6, "F-059 v1", 5],
+    ["472", 7, "F-059 v1", 6],
+    ["479", 1, "F-059 v1", 0],
+    ["480", 1, "F-059 v1", 0],
+    ["481", 1, "F-059 v1", 0],
+  ] as const;
+  for (const [id, version, source, previous] of records) {
+    const record = readFileSync(`business-rules/BR-${id}.md`, "utf8");
+    expect(record).toContain(
+      `version: ${version}\nstatus: active\nsource: ${source}\n`,
+    );
+    expect(record).toContain(
+      `v${version} accepted — 2026-12-05 — ${acceptance} — main ` +
+        "`992e141`; " +
+        `v${version} is the active rule`,
+    );
+    if (previous)
+      expect(record).toContain(
+        `v${previous} is accepted, superseded by v${version}`,
+      );
+  }
+  for (const feature of [
+    "F-050-info-size-and-modification-time",
+    "F-059-info-real-acceptance",
+  ])
+    expect(readFileSync(`features/${feature}.md`, "utf8")).toContain(
+      "status: done",
+    );
 });
