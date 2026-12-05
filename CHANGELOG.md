@@ -6,6 +6,12 @@ User-facing changes follow Keep a Changelog and Semantic Versioning.
 
 ### Added
 
+- #75 / F-059 v1 (pending acceptance): automated same-response info observation
+  through the compiled adapter with a placeholder-only local bridge, bounded
+  post-grant role refresh and schema-v7 closed metadata outcomes. F-050 v2
+  procedure is draft pending review/freeze; the retained info command is
+  synthetic-only regression. No real metadata observation is claimed.
+
 - #87: isolated share visibility and revocation diagnostic with bounded polling,
   sanitized measurements and verified disposable-folder cleanup; no acceptance claim.
 
@@ -28,7 +34,8 @@ User-facing changes follow Keep a Changelog and Semantic Versioning.
   `modified_at`, always present and independently null when unknown. File
   sizes use validated byte counts; folders have null size. Modification times
   use validated whole Unix seconds rendered in UTC. Other item outputs retain
-  their five fields. Includes the bounded read-only owner qualification command.
+  their five fields. Its original manual procedure is superseded by the pending F-050 v2 automated
+  procedure; the bounded command remains synthetic-only regression.
 
 - #110 / F-048 (accepted 2026-11-21 on main `f4487a2`; [#110 acceptance](https://github.com/sstolz/kdrive-mcp-server/issues/110#issuecomment-7062590216)): redacted stderr
   startup warnings for deny patterns proved outside known applicable roots,

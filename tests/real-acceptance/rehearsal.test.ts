@@ -352,7 +352,7 @@ it.each(outcomes)(
       failure: outcome.failure,
       localState: outcome.localState,
     });
-    expect(summary.version).toBe(6);
+    expect(summary.version).toBe(7);
     expect(summary).toHaveProperty("shareAbsence");
     expect(summary).toHaveProperty("shareCleanupAbsence");
     expect(summary).toHaveProperty("mutationFailureStatus");
@@ -511,7 +511,7 @@ it.each([
       JSON.parse(readFileSync(evidence, "utf8")) as unknown,
     );
     expect(summary.results.B).toBe(result);
-    expect(summary.version).toBe(6);
+    expect(summary.version).toBe(7);
     for (const key of ["aListing", "cleanupBlocker", "disposal", "denialClass"])
       expect(summary.bQualification).toHaveProperty(key);
     if (scenario === "b-m10")
@@ -548,6 +548,188 @@ it.each([
     }
     for (const canary of ["private-B-canary", "private-canary"].filter(Boolean))
       expect(rendered).not.toContain(canary);
+    expect(existsSync(join(directory, "real-acceptance-private"))).toBe(false);
+    expect(existsSync(join(directory, "real-acceptance-state"))).toBe(false);
+  },
+  30_000,
+);
+
+it.each([
+  {
+    scenario: "info-success",
+    file: "qualified",
+    folder: "qualified",
+    received: "qualified",
+    exit: 0,
+  },
+  {
+    scenario: "info-mismatch",
+    file: "mismatch",
+    folder: "qualified",
+    received: "qualified",
+    exit: 0,
+  },
+  {
+    scenario: "info-unsupported",
+    file: "qualified",
+    folder: "unsupported",
+    received: "qualified",
+    exit: 0,
+  },
+  {
+    scenario: "info-unavailable",
+    file: "qualified",
+    folder: "qualified",
+    received: "unavailable",
+    exit: 0,
+  },
+  {
+    scenario: "info-role",
+    file: "qualified",
+    folder: "qualified",
+    received: "role-unattainable",
+    exit: 0,
+  },
+  {
+    scenario: "info-interruption",
+    file: "not-run",
+    folder: "not-run",
+    received: "not-run",
+    exit: 2,
+  },
+  {
+    scenario: "info-cleanup",
+    file: "qualified",
+    folder: "qualified",
+    received: "qualified",
+    exit: 2,
+  },
+  {
+    scenario: "info-resume",
+    file: "qualified",
+    folder: "qualified",
+    received: "qualified",
+    exit: 2,
+  },
+  {
+    scenario: "info-checkpoint-kill",
+    file: "qualified",
+    folder: "not-run",
+    received: "not-run",
+    exit: 2,
+  },
+])(
+  "TestBR481_v1_whole_info_procedure_rehearsal $scenario",
+  ({ scenario, file, folder, received, exit }) => {
+    const directory = mkdtempSync(join(tmpdir(), "qualification-info-double-"));
+    testDirectories.push(directory);
+    const checkout = temporaryCheckout(directory);
+    const docker = fakeDocker(directory);
+    const environment = {
+      ...rehearsalEnvironment(directory, scenario),
+      REHEARSAL_CHECKOUT: checkout,
+      ...(scenario === "info-unavailable"
+        ? {}
+        : { ACCEPTANCE_B_TOKEN: "private-B-canary" }),
+    };
+    const publicEnvironment = Object.fromEntries(
+      Object.entries(environment).filter(
+        ([key]) => !key.startsWith("ACCEPTANCE_"),
+      ),
+    );
+    writeFileSync(environment.GITHUB_STEP_SUMMARY, "");
+    const admission = runTarget(
+      "real-acceptance-admit",
+      docker,
+      publicEnvironment,
+    );
+    expect(admission.status, admission.stderr).toBe(0);
+    const runtime = runTarget("real-acceptance", docker, environment);
+    expect(runtime.status, runtime.stderr).toBe(exit);
+    const summaryPath = join(
+      checkout,
+      "artifacts",
+      artifactName({ run: "123", attempt: 1, sha: "a".repeat(40) }),
+      "summary.json",
+    );
+    const snapshot = JSON.parse(readFileSync(summaryPath, "utf8")) as unknown;
+    expect(snapshot).toMatchObject({
+      version: 7,
+      info: { file, folder, received },
+    });
+    expect(() => validateSummary(snapshot)).not.toThrow();
+    if (scenario === "info-checkpoint-kill")
+      expect(snapshot).toMatchObject({
+        success: false,
+        results: { B: "failed" },
+        cleanup: "unresolved",
+        bQualification: { cleanup: "unresolved" },
+      });
+    const witnessPath = join(directory, "info-adapter-witness");
+    const witness = existsSync(witnessPath)
+      ? readFileSync(witnessPath, "utf8")
+      : "";
+    const calls = witness.trim()
+      ? witness
+          .trim()
+          .split("\n")
+          .map((line) => JSON.parse(line) as unknown)
+      : [];
+    expect(calls).toHaveLength(
+      scenario === "info-interruption"
+        ? 0
+        : scenario === "info-checkpoint-kill"
+          ? 1
+          : scenario === "info-unavailable"
+            ? 2
+            : 3,
+    );
+    for (const call of calls)
+      expect(call).toMatchObject({
+        event: "inspect",
+        token: "info-snapshot-placeholder",
+      });
+    expect(
+      runTarget("real-acceptance-finalize", docker, publicEnvironment).status,
+    ).toBe(0);
+    const finalText = readFileSync(summaryPath, "utf8");
+    const final = validateSummary(JSON.parse(finalText) as unknown);
+    if (scenario === "info-checkpoint-kill")
+      expect(final).toMatchObject({
+        success: false,
+        cleanup: "unresolved",
+        bQualification: { cleanup: "unresolved" },
+      });
+    expect(final).toMatchObject({
+      version: 7,
+      info: { file, folder, received },
+    });
+    // Finalizer recovery may finish disposal, never obtain fresh metadata.
+    expect(
+      existsSync(witnessPath) ? readFileSync(witnessPath, "utf8") : "",
+    ).toBe(witness);
+    expect(
+      runTarget("real-acceptance-evidence", docker, publicEnvironment).status,
+    ).toBe(0);
+    const rendered = readFileSync(environment.GITHUB_STEP_SUMMARY, "utf8");
+    const published = readFileSync(join(directory, "published"), "utf8");
+    for (const [key, value] of Object.entries({ file, folder, received })) {
+      expect(rendered).toContain(`info ${key}: ${value}`);
+      expect(published).toContain(`info ${key}: ${value}`);
+    }
+    const output =
+      runtime.stdout + runtime.stderr + finalText + rendered + published;
+    for (const canary of [
+      "private-canary",
+      "private-B-canary",
+      "private-info-envelope-canary",
+      "synthetic-provider-message",
+      "/Shared/",
+      "size_bytes",
+      "last_modified_at",
+      "2023-11-14T22:13:21Z",
+    ])
+      expect(output).not.toContain(canary);
     expect(existsSync(join(directory, "real-acceptance-private"))).toBe(false);
     expect(existsSync(join(directory, "real-acceptance-state"))).toBe(false);
   },

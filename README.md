@@ -503,29 +503,27 @@ UTC ISO 8601 `YYYY-MM-DDTHH:mm:ssZ` without fractions; zero is the epoch and
 Missing, null, wrong-type, fractional, non-finite or out-of-range values produce
 independent nulls. Numeric strings and other date fields are never used as a
 fallback; there is no unit guessing or folder-size aggregation. Real-account
-field shape and seconds unit remain unverified pending the owner-run observation.
+field shape and seconds unit remain unverified pending protected automated
+observation under F-059 and the reviewed/frozen F-050 v2 procedure.
 
-The read-only owner qualification command is
-`make kdrive-info-acceptance KDRIVE_ACCEPTANCE_DIR=/absolute/owner/directory`,
-after fetching main, checking out its exact clean SHA and running `make setup`.
-The directory is outside the checkout and contains only `kdrive-token` and
-`fixtures.json`; the launcher mounts it read-only and uses the existing token-file
-transport conventions. The manifest has `info.file` and `info.folder`, each
-with positive numeric `driveId` and `id`. `info.file` also has independently known
-`size_bytes` and `modified_at` in the output format. Optional `info.received`
-has the same fields as the file and designates an authorized received-share item;
-use `size_bytes:null` for a received folder.
-Select authorized items only; this procedure creates no fixtures or mutations.
-It makes at most one direct metadata GET and one info call per item, plus bounded
-authorization reads (32 GETs total, 120 seconds). It prints only sanitized
-assertions and the SHA; raw inputs and values stay with the owner. Missing or
-unsupported dates are inconclusive, mismatches fail, and `qualified:true` requires
-all designated items to pass. Without a received item, its real-account metadata
-remains an explicit residual risk. First rehearse the real launcher against the
-synthetic transport with `make test` (`tests/kdrive/info-acceptance.test.ts`).
-After successful actual-main qualification, record the sanitized date, method,
-field shape, seconds unit and conversion outcome with the ticket evidence link
-in `docs/observations/kdrive-api.md`; no observation is claimed yet.
+The retained `make kdrive-info-acceptance` command and
+`tests/kdrive/info-acceptance.test.ts` are **synthetic-only regression**. The
+command is not an acceptance procedure and owns no real-token acceptance AC.
+Do not supply real credentials to it. Its synthetic manifest/transport cases
+retain bounded comparisons, redaction and configured/received regression coverage.
+
+Real metadata observation uses `make real-acceptance MODE=qualification` through
+its protected main-only workflow, after secret-free rehearsal and implementation
+checks pass. It reuses the timestamp child's known bytes and seconds, the A
+prefix folder's independently bounded wall-clock date, and an eligible active
+B-to-A folder response. A placeholder-only local bridge calls the compiled
+production adapter on the same captured envelopes; it never forwards traffic.
+Only closed `info.file`, `info.folder` and `info.received` outcomes are published.
+A successful dispatch alone does not accept #75: file/folder must qualify and
+all F-050 criteria must be evidenced on actual main. Received `unavailable` or
+`role-unattainable` requires explicit unverified received metadata and
+received-namespace authorization residual risk (#168). See
+[real qualification and recovery](docs/real-acceptance.md).
 
 Read tools (all modes):
 

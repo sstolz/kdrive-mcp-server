@@ -248,6 +248,31 @@ export class Operator {
     )
       throw new OperatorBound("operator bound");
   }
+  /** BR-467 v6: reserve one shared local ceiling in the active probe row.
+   * This is a feasibility check, never a request or a fresh cleanup budget. */
+  reserveInfo(withInit: boolean) {
+    const attempts = withInit ? 1 : 0;
+    const local = 5000;
+    const elapsed = this.time.now() - this.start;
+    const rowElapsed = this.bActive
+      ? this.time.now() - this.bProbeStart
+      : elapsed;
+    const count = this.bActive ? this.bProbeCount : this.probeCount;
+    const cap = this.bActive ? 60 : 128;
+    const limit = this.bActive ? 420_000 : 900_000;
+    const cleanup = this.bActive ? 16 : 47;
+    if (
+      this.stopped ||
+      this.tokenLost ||
+      this.bPersistenceFailed ||
+      (this.bActive && this.bTokenLost) ||
+      count + attempts > cap ||
+      rowElapsed + attempts * 6200 + local > limit ||
+      elapsed + (attempts + cleanup) * 6200 + local >
+        (this.bEnabled ? 2_080_000 : 1_500_000)
+    )
+      throw new OperatorBound("operator bound");
+  }
   private reserveB(attempts: number, cleanup: number, elapsed: number) {
     const finalizing = this.bFinalizing;
     if (

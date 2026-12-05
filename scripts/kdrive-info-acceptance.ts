@@ -1,6 +1,7 @@
-// F-050 v1 AC-08/09: bounded read-only owner qualification on actual main.
-// One direct metadata read and one SDK info call per designated item. No raw
-// values, identifiers, provider diagnostics or credentials enter the report.
+// Retained F-050 synthetic-only regression; no real-token acceptance AC.
+// F-059 supplies protected automated observation. Use only synthetic fixtures.
+// One direct metadata read and one SDK info call per designated synthetic item.
+// Values, identifiers, provider diagnostics and credentials never enter the report.
 // BR-216 v3: requests and requests_within_bound count/bound request attempts
 // (at most 32), including pre-send failures; counts may exceed requests sent.
 import { EventEmitter } from "node:events";

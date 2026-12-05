@@ -15,6 +15,7 @@ import { bComposition } from "./b-double.ts";
 import { wireComposition } from "./wire.ts";
 import { v2Composition, recordedInit } from "./v2-double.ts";
 import { githubDouble, policy } from "./support.ts";
+import { infoRehearsal, installInfoWitness } from "./info-rehearsal.ts";
 
 function installBScenario(
   b: ReturnType<typeof bComposition>,
@@ -148,11 +149,18 @@ if (argumentsList.includes("rm")) {
     virtualTime += milliseconds;
     return Promise.resolve();
   };
-  const components = v2Composition({
-    bootstrap: scenario === "success",
-    purge: 405,
-    ...(scenario === "unsupported" ? { setter: 405 } : {}),
-  });
+  const infoScenario = scenario?.startsWith("info-")
+    ? infoRehearsal(scenario, directory, argumentsList[entryIndex + 1])
+    : undefined;
+  if (infoScenario)
+    installInfoWitness(directory, scenario === "info-checkpoint-kill");
+  const components =
+    infoScenario?.a ??
+    v2Composition({
+      bootstrap: scenario === "success",
+      purge: 405,
+      ...(scenario === "unsupported" ? { setter: 405 } : {}),
+    });
   if (scenario === "observed-init") components.init.data = recordedInit().data;
   if (scenario === "restart")
     components.items.set(99, {
@@ -177,11 +185,15 @@ if (argumentsList.includes("rm")) {
     return undefined;
   });
   const mode = argumentsList[entryIndex + 1];
-  const b = scenario?.startsWith("b-")
-    ? bComposition({
-        ...(scenario === "b-pending" ? { invitation: "pending" as const } : {}),
-      })
-    : undefined;
+  const b =
+    infoScenario?.b ??
+    (scenario?.startsWith("b-")
+      ? bComposition({
+          ...(scenario === "b-pending"
+            ? { invitation: "pending" as const }
+            : {}),
+        })
+      : undefined);
   if (scenario === "b-failed")
     b?.before.push((call) =>
       call.route === "b-trash-purge" ? { status: 405 } : undefined,
@@ -210,6 +222,13 @@ if (argumentsList.includes("rm")) {
     success:
       scenario === "success" ||
       scenario === "unsupported" ||
+      (scenario?.startsWith("info-") === true &&
+        ![
+          "info-cleanup",
+          "info-interruption",
+          "info-resume",
+          "info-checkpoint-kill",
+        ].includes(scenario)) ||
       ["b-qualified", "b-m10", "b-stale", "b-delay"].includes(scenario ?? "") ||
       scenario === "b-absent",
   });

@@ -109,13 +109,22 @@ Accepted on actual main `b249860` on 2026-11-24
 
 ## Provisional — Info size and modification time
 
-[F-050 v1](features/F-050-info-size-and-modification-time.md) (#75),
+[F-050 v2 draft](features/F-050-info-size-and-modification-time.md) (#75; v1 product contract unchanged),
 [BR-063 v2](business-rules/BR-063.md), [BR-428 v2](business-rules/BR-428.md),
 [BR-436 v1](business-rules/BR-436.md) and [BR-437 v1](business-rules/BR-437.md)
 are pending acceptance: seven-field info with independently nullable byte size
 and whole-second UTC modification time from the authorized live item. Other
-item outputs retain five fields. Synthetic rehearsal, actual-main acceptance
-and owner-run real-account metadata qualification remain unverified.
+item outputs retain five fields. The procedure amendment uses
+[F-059 v1](features/F-059-info-real-acceptance.md),
+[BR-479 v1](business-rules/BR-479.md), [BR-480 v1](business-rules/BR-480.md),
+[BR-481 v1](business-rules/BR-481.md), [BR-464 v5](business-rules/BR-464.md),
+[BR-467 v6](business-rules/BR-467.md) and [BR-472 v7](business-rules/BR-472.md),
+all pending acceptance. Same-response production adapter inspection produces
+closed file/folder/received outcomes without forwarding private snapshots.
+F-050 v2 review/freeze, secret-free rehearsal and actual-main observation remain
+unverified. Received unavailable or role-unattainable requires explicit
+unverified metadata and authorization residual risk; a successful dispatch
+alone does not close #75. The retained info command is synthetic-only regression.
 
 ## Accepted — Secret-file BOM refusal
 

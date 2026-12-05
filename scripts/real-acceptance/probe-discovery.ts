@@ -1,3 +1,4 @@
+import type { InfoObservation, InfoSample } from "./info.ts";
 import {
   ACTION_ATTEMPTS,
   SHARE_BODY,
@@ -192,6 +193,7 @@ export async function qualifyDiscovered(
   operator: Operator,
   journal: Journal,
   context: {
+    info?: InfoObservation;
     bPresent?: boolean;
     bDrive?: number;
     resolved?(drive: number, actor: string): void;
@@ -282,6 +284,7 @@ export async function qualifyDiscovered(
     presence.observe(route, raw, params);
     return reply;
   };
+  let lastExact: InfoSample | undefined;
   const exact = async (
     id: number,
     parent: number,
@@ -289,7 +292,8 @@ export async function qualifyDiscovered(
     type: string,
     owner = true,
   ) => {
-    const item = object(good(await read("item", { id })).data);
+    const reply = good(await read("item", { id }));
+    const item = object(reply.data);
     if (
       item.id !== id ||
       item.drive_id !== setup.drive ||
@@ -301,6 +305,15 @@ export async function qualifyDiscovered(
       throw new Error("item contradiction");
     if (owner && actor(item.created_by) !== setup.identity.user)
       throw new Error("owner contradiction");
+    lastExact =
+      reply.raw && (type === "file" || type === "dir")
+        ? {
+            ref: { driveId: setup.drive, id },
+            type,
+            raw: structuredClone(reply.raw),
+            clock: Math.floor(Date.now() / 1000),
+          }
+        : undefined;
     return item;
   };
   const list = async (id: number) => {
@@ -354,6 +367,7 @@ export async function qualifyDiscovered(
     return Number((await exact(numeric(match.id), parent, name, type)).id);
   };
   // Every mutation rechecks the complete known chain, ending at root 1.
+  let timestampFolder: InfoSample | undefined;
   const ancestry = async () => {
     const ids = [
       setup.prefix,
@@ -365,7 +379,10 @@ export async function qualifyDiscovered(
     await exact(marker, markerParent, MARKER, "dir");
     if (markerParent !== 1)
       await exact(markerParent, 1, "Private", "dir", false);
-    if (setup.prefix) await exact(setup.prefix, marker, PREFIX, "dir");
+    if (setup.prefix) {
+      await exact(setup.prefix, marker, PREFIX, "dir");
+      timestampFolder = lastExact;
+    }
     // Root is an ancestry boundary: its self-parent is never followed.
   };
   const verifyMutationTarget = async (
@@ -486,6 +503,8 @@ export async function qualifyDiscovered(
       47,
     );
     await ancestry();
+    if (route === "timestamp" && params.id === child && context.info)
+      context.info.folder = timestampFolder;
     if (!safe) throw new Error("boundary unavailable");
     await verifyMutationTarget(route, params, bootstrap);
     if (route === "create" && params.name === childName)
@@ -756,6 +775,7 @@ export async function qualifyDiscovered(
     bytes: string,
   ): Promise<{ reply: Reply; qualified: boolean }> => {
     const timestampState = { matches: false };
+    let sample: InfoSample | undefined;
     const reply = await mutate(
       "timestamp",
       {
@@ -775,6 +795,7 @@ export async function qualifyDiscovered(
           id === child ? childName : ANCHOR,
           "file",
         );
+        sample = lastExact;
         if ((await content(id)) !== bytes)
           throw new Error("upload contradiction");
         timestampState.matches = item.last_modified_at === seconds;
@@ -782,6 +803,11 @@ export async function qualifyDiscovered(
           throw new Error("anchor contradiction");
       },
     );
+    if (id === child && definite(reply) && context.info) {
+      // Identity, parent/type and the independently known content are verified.
+      // A raw timestamp mismatch remains a sample for independent classification.
+      context.info.file = sample;
+    }
     return { reply, qualified: definite(reply) && timestampState.matches };
   };
   const upload = async (id: number, bytes: string) =>

@@ -284,17 +284,18 @@ on main `e3c63b8` on 2026-11-22
 ([#117 acceptance](https://github.com/sstolz/kdrive-mcp-server/issues/117#issuecomment-7087203460)); both rule versions are active.
 No new BR or ADR is allocated. Next free IDs after F-049 were F-050, BR-436, ADR-013.
 
-Issue #75 allocates [F-050 v1](../features/F-050-info-size-and-modification-time.md)
+Issue #75 allocates [F-050 v2 draft](../features/F-050-info-size-and-modification-time.md)
 and BR-436–BR-437 v1 for info size and modification-time validation, and
-prepares BR-063 v2 and BR-428 v2. F-050 v1 is frozen; all four rule records
+prepares BR-063 v2 and BR-428 v2. F-050 v1 product scope is frozen; v2 is a draft automated-procedure amendment
+pending review/freeze under F-059 v1. All four rule records
 are pending acceptance in the implementation PR and no new version is accepted
 or active. Accepted BR-063 v1 and BR-428 v1 remain active. Other tool
 outputs retain their five-field projections through a separate guarded info
 consumer port that reuses existing read evaluation without changing operation,
 mode or received capability contracts. Only live adapter inspection paths carry
 the optional scalars. Real-account timestamp shape and unit remain unverified;
-the owner observation includes an optional received-share item and records its
-absence as a residual risk. No ADR is allocated.
+the protected automated observation treats unavailable or role-unattainable
+received metadata as an explicit residual risk. No ADR is allocated.
 Next free IDs after F-050 were **F-051, BR-438, ADR-013**.
 
 Issue #77 allocates [F-051 v1](../features/F-051-transport-edge-cases.md)
@@ -391,3 +392,12 @@ v6. F-058 v5 is done, accepted on main `d6719b7` on 2026-12-05
 ([#87 acceptance](https://github.com/sstolz/kdrive-mcp-server/issues/87#issuecomment-7438185898); `87-acceptance-7-orchestrator`); all thirteen rule versions are active.
 Previous accepted versions remain superseded history. No ADR is allocated.
 Next free IDs: **F-059, BR-479, ADR-013** (recheck on main before freeze/PR).
+
+## F-059 v1 — Automated info observation (#75)
+
+[F-059 v1](../features/F-059-info-real-acceptance.md) is frozen; implementation
+and actual-main acceptance remain pending. [BR-479](../business-rules/BR-479.md)–
+[BR-481](../business-rules/BR-481.md) v1, BR-464 v5, BR-467 v6 and BR-472 v7
+are pending acceptance. F-050 v2 is a draft procedure amendment pending
+independent review and freeze; its product rules are unchanged. No ADR.
+Next free IDs: **F-060, BR-482, ADR-013** (recheck on main before freeze/PR).
