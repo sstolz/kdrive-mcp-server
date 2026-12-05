@@ -7,6 +7,7 @@ import {
 import type { Duplex } from "node:stream";
 import { NotSent } from "../mutation-gate.js";
 import { ReadFailure } from "../read-retry.js";
+import type { ReadContext } from "../read-context.js";
 import { isPublicAddress } from "./address.js";
 import type { MutationRoute, Route } from "./routes.js";
 import { PACKAGE_VERSION } from "../version.js";
@@ -58,6 +59,25 @@ export interface TransportOptions {
 function unavailable(): Error {
   return new Error("READ_UNAVAILABLE");
 }
+// Only this transport can classify its own timer; no thrown-object hooks run.
+const deadlines = new WeakSet<object>();
+export function deadlineRead(value: unknown): boolean {
+  return (
+    ((typeof value === "object" && value !== null) ||
+      typeof value === "function") &&
+    deadlines.has(value)
+  );
+}
+const jsonDeadlineRoutes = new Set([
+  "/2/drive/init",
+  "/3/drive/{d}/files/{f}",
+  "/3/drive/{d}/files/{f}/files",
+  "/3/drive/{d}/files/search",
+  "/3/drive/{d}/files/recents",
+  "/3/drive/{d}/files/my_shared",
+  "/3/drive/files/shared_with_me",
+  "/3/drive/{d}/trash/{f}",
+]);
 type Cause = UnavailableClass | "abort" | "silent";
 const causes = new WeakMap<object, Cause>();
 function failure(cause: Cause): Error {
@@ -126,6 +146,9 @@ class Call {
     this.stop("abort");
   };
   readonly sockets = new Set<Duplex>();
+  enteredHop = false;
+  deadlineEligible = false;
+  private eligibleExpiry = false;
   /** `milliseconds` undefined: no deadline but the external signal (BR-269). */
   constructor(milliseconds: number | undefined, external?: AbortSignal) {
     this.external = external;
@@ -134,6 +157,7 @@ class Call {
       external?.addEventListener("abort", this.abortExternal, { once: true });
       if (milliseconds !== undefined)
         this.timer = setTimeout(() => {
+          this.eligibleExpiry = this.enteredHop && this.deadlineEligible;
           this.stop("timeout");
         }, milliseconds);
     }
@@ -142,7 +166,9 @@ class Call {
     return this.controller.signal.aborted;
   }
   failure(): Error {
-    return failure(this.cause ?? "abort");
+    const error = failure(this.cause ?? "abort");
+    if (this.eligibleExpiry) deadlines.add(error);
+    return error;
   }
   onAbort(listener: () => void): void {
     if (this.aborted) queueMicrotask(listener);
@@ -272,7 +298,9 @@ export function createTransport(options: TransportOptions) {
       } catch {
         /* Operator reporting never changes the result. */
       }
-    throw error instanceof ReadFailure ? error : unavailable();
+    throw error instanceof ReadFailure || deadlineRead(error)
+      ? error
+      : unavailable();
   }
 
   async function hop(
@@ -282,6 +310,7 @@ export function createTransport(options: TransportOptions) {
     template: string,
     headers: Record<string, string>,
   ): Promise<Exchange> {
+    call.enteredHop = true;
     observe(template);
     let addresses: readonly LookupAddress[];
     try {
@@ -409,8 +438,13 @@ export function createTransport(options: TransportOptions) {
   });
 
   /** One JSON route request (BR-190, BR-192–BR-196). Never retried. */
-  async function json(route: Route): Promise<JsonOutcome> {
-    const call = new Call(DEADLINE_MS);
+  async function json(
+    route: Route,
+    context?: ReadContext,
+  ): Promise<JsonOutcome> {
+    const call = new Call(DEADLINE_MS, context?.signal);
+    call.deadlineEligible =
+      context !== undefined && jsonDeadlineRoutes.has(route.template);
     let release: (() => void) | undefined;
     try {
       release = await limiter.acquire(call);
@@ -422,8 +456,9 @@ export function createTransport(options: TransportOptions) {
         route.template,
         apiHeaders(true),
       );
-      if (encodingRefused(exchange)) throw failure("silent");
       const status = exchange.status;
+      call.deadlineEligible &&= status >= 200 && status < 300;
+      if (encodingRefused(exchange)) throw failure("silent");
       if (status >= 200 && status < 300) {
         const body = await readBody(call, exchange, JSON_LIMIT);
         return envelope(body);
@@ -484,6 +519,33 @@ export function createTransport(options: TransportOptions) {
     }
   }
 
+  /** The API and permitted storage hop share the same open deadline. */
+  async function downloadExchange(
+    call: Call,
+    route: Route,
+    range: string,
+    eligible: boolean,
+  ): Promise<Exchange> {
+    let exchange = await hop(call, API_HOST, route.target, route.template, {
+      ...apiHeaders(false),
+      range,
+    });
+    call.deadlineEligible = false;
+    if (exchange.status === 302) {
+      await readBody(call, exchange, ERROR_LIMIT);
+      const next = storageTarget(exchange.headers.location);
+      if (!next) throw failure("silent");
+      call.deadlineEligible = eligible;
+      exchange = await hop(call, next.host, next.target, STORAGE_HOP, {
+        "user-agent": USER_AGENT,
+        "accept-encoding": "identity",
+        range,
+      });
+      call.deadlineEligible = false;
+    }
+    return exchange;
+  }
+
   /**
    * One download (BR-192, BR-193, BR-195, BR-206): final headers within the
    * deadline, both hops included; the slot stays with the body reader.
@@ -492,27 +554,19 @@ export function createTransport(options: TransportOptions) {
     route: Route,
     range: string,
     signal: AbortSignal,
+    context?: ReadContext,
   ): Promise<Download> {
-    const call = new Call(DEADLINE_MS, signal);
+    const call = new Call(DEADLINE_MS, context?.signal ?? signal);
+    const eligible =
+      context !== undefined &&
+      route.template === "/2/drive/{d}/files/{f}/download";
+    call.deadlineEligible = eligible;
     let release: (() => void) | undefined;
     let handed = false;
     try {
       release = await limiter.acquire(call);
       if (call.aborted) throw call.failure();
-      let exchange = await hop(call, API_HOST, route.target, route.template, {
-        ...apiHeaders(false),
-        range,
-      });
-      if (exchange.status === 302) {
-        await readBody(call, exchange, ERROR_LIMIT);
-        const next = storageTarget(exchange.headers.location);
-        if (!next) throw failure("silent");
-        exchange = await hop(call, next.host, next.target, STORAGE_HOP, {
-          "user-agent": USER_AGENT,
-          "accept-encoding": "identity",
-          range,
-        });
-      }
+      const exchange = await downloadExchange(call, route, range, eligible);
       if (encodingRefused(exchange)) throw failure("silent");
       const status = exchange.status;
       if (status >= 300 && status < 400) throw failure("silent");

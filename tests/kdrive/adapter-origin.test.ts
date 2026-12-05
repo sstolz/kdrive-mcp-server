@@ -88,77 +88,139 @@ function walk(node: ts.Node, visit: (node: ts.Node) => void) {
   });
 }
 
-async function observedDeadlineCase(kind: "json" | "download", throwing: boolean) {
+async function observedDeadlineCase(
+  kind: "json" | "download",
+  throwing: boolean,
+) {
   const f = await contentFixture({}, BYTES);
-  const drive = fakeDrive({ nodes: [
-    { id: 2, parent: 1, type: "dir", name: "docs" },
-    { id: 3, parent: 2, type: "file", name: "a", size: 16 },
-  ] });
+  const drive = fakeDrive({
+    nodes: [
+      { id: 2, parent: 1, type: "dir", name: "docs" },
+      { id: 3, parent: 2, type: "file", name: "a", size: 16 },
+    ],
+  });
   let stalled = false;
   drive.overrides.push((request) => {
-    const selected = kind === "json" ? request.path === "/3/drive/7/files/3"
-      : request.host === STORAGE_HOST;
+    const selected =
+      kind === "json"
+        ? request.path === "/3/drive/7/files/3"
+        : request.host === STORAGE_HOST;
     if (!selected || stalled) return undefined;
     stalled = true;
     return { stall: "headers" };
   });
   const upstream = memoryUpstream(driveHandler(drive));
-  const observed: string[][] = [], lines: string[] = [];
-  const events = createOperatorEvents("stdio", () => performance.now(), (line) => { lines.push(line); });
-  const adapter = createKdriveAdapter({ token: CANARY, ...upstream,
+  const observed: string[][] = [],
+    lines: string[] = [];
+  const events = createOperatorEvents(
+    "stdio",
+    () => performance.now(),
+    (line) => {
+      lines.push(line);
+    },
+  );
+  const adapter = createKdriveAdapter({
+    token: CANARY,
+    ...upstream,
     onRequest(method, template) {
       observed.push([method, template]);
       if (throwing) throw new Error("CANARY_OBSERVER");
     },
-    onUnavailable: events.unavailable,
+    onUnavailable: (cause) => {
+      events.unavailable(cause);
+    },
   });
-  f.content.describe.mockResolvedValue({ target: { driveId: 7, id: 3 },
-    size_bytes: 16, etag: derivedETag(PROVIDER_ETAG), version_bound: true,
+  f.content.describe.mockResolvedValue({
+    target: { driveId: 7, id: 3 },
+    size_bytes: 16,
+    etag: derivedETag(PROVIDER_ETAG),
+    version_bound: true,
   });
-  const dependencies = kind === "json" ? adapter.dependencies : {
-    ...f.dependencies,
-    content: { describe: f.content.describe, open: adapter.dependencies.content.open },
-  };
+  const dependencies =
+    kind === "json"
+      ? adapter.dependencies
+      : {
+          ...f.dependencies,
+          content: {
+            describe: f.content.describe,
+            open: adapter.dependencies.content.open.bind(
+              adapter.dependencies.content,
+            ),
+          },
+        };
   const controller = createNavigationController(f.config, dependencies);
-  return { upstream, observed, lines, events, controller,
-    close() { controller.close(); upstream.close(); } };
+  return {
+    upstream,
+    observed,
+    lines,
+    events,
+    controller,
+    close() {
+      controller.close();
+      upstream.close();
+    },
+  };
 }
 
 describe("F-060 recovered request observation", () => {
-  it.each([false, true].flatMap((throwing) =>
-    (["json", "download"] as const).map((kind) => ({ kind, throwing })),
-  ))("TestBR216_v3_deadline_retry_attempts $kind throwing=$throwing / TestBR217_v2_recovered_timeout_keeps_rate_limited_event", async ({ kind, throwing }) => {
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });
-    const f = await observedDeadlineCase(kind, throwing);
-    try {
-      const pending = f.controller.invoke(kind === "json" ? "kdrive_info" : "kdrive_download", { file_id: 3 });
-      await flushIO();
-      expect(f.observed).toEqual(kind === "json"
-        ? [["GET", "/3/drive/{d}/files/{f}"]]
-        : [["GET", "/2/drive/{d}/files/{f}/download"], ["GET", "{storage}"]]);
-      await vi.advanceTimersByTimeAsync(5000);
-      await flushIO();
-      const result = await pending;
-      expect(result.isError).toBeUndefined();
-      expect(f.observed).toEqual(kind === "json" ? [
-        ["GET", "/3/drive/{d}/files/{f}"], ["GET", "/3/drive/{d}/files/{f}"],
-      ] : [
-        ["GET", "/2/drive/{d}/files/{f}/download"], ["GET", "{storage}"],
-        ["GET", "/2/drive/{d}/files/{f}/download"], ["GET", "{storage}"],
-      ]);
-      expect(f.upstream.seen).toHaveLength(kind === "json" ? 2 : 4);
-      expect(f.lines).toEqual(["kDrive upstream unavailable (timeout).\n"]);
-      f.events.unavailable("timeout");
-      expect(f.lines).toEqual(["kDrive upstream unavailable (timeout).\n"]);
-      expect(JSON.stringify(f.observed)).not.toMatch(/CANARY|Bearer|101|infomaniak/u);
-      expect(vi.getTimerCount()).toBe(0);
-    } finally {
-      f.close();
-      await flushIO();
-      vi.clearAllTimers();
-      vi.useRealTimers();
-    }
-  });
+  it.each(
+    [false, true].flatMap((throwing) =>
+      (["json", "download"] as const).map((kind) => ({ kind, throwing })),
+    ),
+  )(
+    "TestBR216_v3_deadline_retry_attempts $kind throwing=$throwing / TestBR217_v2_recovered_timeout_keeps_rate_limited_event",
+    async ({ kind, throwing }) => {
+      vi.useFakeTimers({
+        toFake: ["setTimeout", "clearTimeout", "performance"],
+      });
+      const f = await observedDeadlineCase(kind, throwing);
+      try {
+        const pending = f.controller.invoke(
+          kind === "json" ? "kdrive_info" : "kdrive_download",
+          { file_id: 3 },
+        );
+        await flushIO();
+        expect(f.observed).toEqual(
+          kind === "json"
+            ? [["GET", "/3/drive/{d}/files/{f}"]]
+            : [
+                ["GET", "/2/drive/{d}/files/{f}/download"],
+                ["GET", "{storage}"],
+              ],
+        );
+        await vi.advanceTimersByTimeAsync(5000);
+        await flushIO();
+        const result = await pending;
+        expect(result.isError).toBeUndefined();
+        expect(f.observed).toEqual(
+          kind === "json"
+            ? [
+                ["GET", "/3/drive/{d}/files/{f}"],
+                ["GET", "/3/drive/{d}/files/{f}"],
+              ]
+            : [
+                ["GET", "/2/drive/{d}/files/{f}/download"],
+                ["GET", "{storage}"],
+                ["GET", "/2/drive/{d}/files/{f}/download"],
+                ["GET", "{storage}"],
+              ],
+        );
+        expect(f.upstream.seen).toHaveLength(kind === "json" ? 2 : 4);
+        expect(f.lines).toEqual(["kDrive upstream unavailable (timeout).\n"]);
+        f.events.unavailable("timeout");
+        expect(f.lines).toEqual(["kDrive upstream unavailable (timeout).\n"]);
+        expect(JSON.stringify(f.observed)).not.toMatch(
+          /CANARY|Bearer|101|infomaniak/u,
+        );
+        expect(vi.getTimerCount()).toBe(0);
+      } finally {
+        f.close();
+        await flushIO();
+        vi.clearAllTimers();
+        vi.useRealTimers();
+      }
+    },
+  );
 });
 
 describe("BR-216 fixed origin and seams", () => {

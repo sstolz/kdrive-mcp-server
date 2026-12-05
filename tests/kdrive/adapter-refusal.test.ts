@@ -133,7 +133,9 @@ describe("BR-217 operator events", () => {
         const pending = t.info();
         for (let i = 0; i < 50; i++) await tick();
         await vi.advanceTimersByTimeAsync(5_000);
-        expect(await pending).toEqual({ error: "ACCESS_DENIED" });
+        for (let i = 0; i < 50; i++) await tick();
+        await vi.advanceTimersByTimeAsync(5_000);
+        expect(await pending).toEqual({ error: "REQUEST_TIMEOUT" });
       }
       vi.useRealTimers();
       t.state.mode = "tls";
@@ -160,7 +162,9 @@ describe("BR-217 operator events", () => {
       const stalled = t.info();
       for (let i = 0; i < 50; i++) await tick();
       await vi.advanceTimersByTimeAsync(5_000);
-      expect(await stalled).toEqual({ error: "ACCESS_DENIED" });
+      for (let i = 0; i < 50; i++) await tick();
+      await vi.advanceTimersByTimeAsync(5_000);
+      expect(await stalled).toEqual({ error: "REQUEST_TIMEOUT" });
       vi.useRealTimers();
       expect(t.lines()).toEqual([
         formats[kind].refused(401),

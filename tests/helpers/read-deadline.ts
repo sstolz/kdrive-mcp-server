@@ -71,7 +71,9 @@ class ScriptSocket extends Duplex {
     callback();
     if (this.answered || !this.request.includes("\r\n\r\n")) return;
     this.answered = true;
-    const [first = "", ...lines] = this.request.toString("latin1").split("\r\n");
+    const [first = "", ...lines] = this.request
+      .toString("latin1")
+      .split("\r\n");
     const [method = "", target = "/"] = first.split(" ");
     const url = new URL(target, `https://${this.host}`);
     const headers: Record<string, string> = {};
@@ -101,7 +103,9 @@ class ScriptSocket extends Duplex {
       this.push(bytes);
       if (!reply.stall) this.push(null);
     } catch (error) {
-      this.destroy(error instanceof Error ? error : new Error("SCRIPT_FAILURE"));
+      this.destroy(
+        error instanceof Error ? error : new Error("SCRIPT_FAILURE"),
+      );
     }
   }
 }
@@ -168,7 +172,7 @@ export async function deadlineFixture(
 }
 
 /** Capture a real transport-owned error within an invocation; never forge its brand. */
-export async function deadlineFailure(): Promise<unknown> {
+export async function deadlineFailure(): Promise<Error> {
   const f = await contentFixture();
   const upstream = memoryUpstream(() => ({ stall: "headers" }));
   const adapter = createKdriveAdapter({ token: CANARY, ...upstream });
@@ -192,7 +196,7 @@ export async function deadlineFailure(): Promise<unknown> {
     await pending;
     expect(captured).toBeInstanceOf(Error);
     expect((captured as Error).message).toBe("READ_UNAVAILABLE");
-    return captured;
+    return captured as Error;
   } finally {
     controller.close();
     upstream.close();
