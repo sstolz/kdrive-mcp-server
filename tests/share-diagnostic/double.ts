@@ -22,6 +22,7 @@ export class Double implements Client {
   purgeFails = false;
   rateLimits = 0;
   scoped404 = false;
+  privateMarker = false;
   private item(account: "A" | "B", id: number, parent: number, name: string) {
     return {
       id,
@@ -48,9 +49,21 @@ export class Double implements Client {
       );
     if (op === "children")
       return Promise.resolve(this.children(account, p, marker));
+    const hidden = this.privateMarker && account === "A";
+    if (op === "item" && hidden && p.id === 710071)
+      return Promise.resolve(
+        ok({ ...this.item(account, 710071, 1, "Private"), created_by: null }),
+      );
     if (op === "item" && p.id === marker)
       return Promise.resolve(
-        ok(this.item(account, marker, 1, "kdrive-mcp-acceptance-marker")),
+        ok(
+          this.item(
+            account,
+            marker,
+            hidden ? 710071 : 1,
+            "kdrive-mcp-acceptance-marker",
+          ),
+        ),
       );
     if (
       op === "unscoped" ||
@@ -83,9 +96,16 @@ export class Double implements Client {
     return this.write(account, op, p, body);
   }
   private children(account: "A" | "B", p: Coordinates, marker: number) {
+    const hidden = this.privateMarker && account === "A";
     if (p.id === 1)
       return ok([
-        this.item(account, marker, 1, "kdrive-mcp-acceptance-marker"),
+        hidden
+          ? { ...this.item(account, 710071, 1, "Private"), created_by: null }
+          : this.item(account, marker, 1, "kdrive-mcp-acceptance-marker"),
+      ]);
+    if (hidden && p.id === 710071)
+      return ok([
+        this.item(account, marker, 710071, "kdrive-mcp-acceptance-marker"),
       ]);
     const entries = [...this.folder.values()].filter(
       (f) => f.parent_id === p.id && f.status === "ok",
@@ -125,7 +145,7 @@ export class Double implements Client {
   ): Reply {
     this.writes.push(op);
     if (op === "create") {
-      const id = account === "A" ? 700007 : 800008;
+      const id = account === "A" ? 700017 : 800008;
       const value = this.item(
         account,
         id,

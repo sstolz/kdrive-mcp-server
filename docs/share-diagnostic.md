@@ -28,6 +28,8 @@ summary. It contains:
 
 - `schemaVersion`, `runId`, `attempt`, `sha`, `date`: public run metadata.
 - `preconditions`: `not-run`, `met`, or `refused`. A refusal causes no writes.
+- `failureReason`: `none`, or the constant name of the check that stopped the
+  diagnostic (for example `marker ambiguous`); any other error is `other`.
 - `stepStatusClasses`: HTTP status classes per fixed operation and account;
   `transport` denotes no usable response, `diagnostic: incomplete` a stopped flow.
 - `shareResult`: per-user `success`, `failure`, `other`, `missing` or `not-run`.
