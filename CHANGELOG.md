@@ -6,6 +6,9 @@ User-facing changes follow Keep a Changelog and Semantic Versioning.
 
 ### Added
 
+- #87: isolated share visibility and revocation diagnostic with bounded polling,
+  sanitized measurements and verified disposable-folder cleanup; no acceptance claim.
+
 - #87 / F-058 v4 (pending acceptance): protected B-to-A user share, visibility,
   membership and invitation preconditions, journal-bound revocation and cleanup,
   schema-v5 diagnostics and owner recovery;

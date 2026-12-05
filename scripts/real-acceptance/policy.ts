@@ -1,3 +1,4 @@
+import { DIAGNOSTIC_WORKFLOW } from "../share-diagnostic/workflow.ts";
 import { isDeepStrictEqual } from "node:util";
 import { object, REPOSITORY } from "./admission.ts";
 export const GUARD = `github.repository == '${REPOSITORY}' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.mode == 'qualification'`;
@@ -21,7 +22,8 @@ function equal(actual: unknown, expected: unknown) {
 /** BR-015 v9: traverse parsed forms, including reusable jobs and expressions. */
 export function validatePolicy(workflows: Record<string, unknown>) {
   for (const [file, value] of Object.entries(workflows)) {
-    if (file === "real-acceptance.yml") validateQualification(value);
+    if (file === "share-diagnostic.yml") equal(value, DIAGNOSTIC_WORKFLOW);
+    else if (file === "real-acceptance.yml") validateQualification(value);
     else walk(value, [file]);
   }
 }

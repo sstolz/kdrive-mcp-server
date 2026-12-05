@@ -17,6 +17,7 @@ help:
 		'Development commands (Docker Compose; no host Node/npm):' \
 		'  make setup         Build dev and install locked dependencies' \
 		'  make lockfile      Generate/update lockfile inside dev (explicit)' \
+		'  make share-diagnostic Measure disposable B-to-A share propagation (protected CI)' \
 		'  make check         Run all checks, build, tests and package verification' \
 		'  make lint          Check lint errors and warnings' \
 		'  make format-check  Check formatting without writing' \
@@ -308,3 +309,8 @@ real-acceptance-finalize:
 
 real-acceptance-evidence:
 	@/bin/sh scripts/real-acceptance-entry.sh publish "$(DOCKER)"
+
+# #87: measurement only; no qualification or acceptance claim.
+.PHONY: share-diagnostic
+share-diagnostic:
+	@/bin/sh scripts/share-diagnostic-entry.sh "$(DOCKER)"

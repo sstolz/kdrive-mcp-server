@@ -1,0 +1,9 @@
+# Reuse the read-only qualification runtime; add only the summary destination.
+services:
+  qualification:
+    volumes:
+      - type: bind
+        source: ${GITHUB_STEP_SUMMARY:-/dev/null}
+        target: ${GITHUB_STEP_SUMMARY:-/run/workflow-summary}
+        bind:
+          create_host_path: false
