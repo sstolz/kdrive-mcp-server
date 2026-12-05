@@ -2,7 +2,7 @@
 id: F-060
 title: Retry an idempotent read once at the per-request deadline
 ticket: "#77"
-status: draft
+status: frozen
 version: 1
 ---
 
