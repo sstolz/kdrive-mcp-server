@@ -1,7 +1,10 @@
 // F-014 AC-07 (BR-196): the Error-mapping table, row by row.
 import { Socket } from "node:net";
-import { afterEach, describe, expect, it } from "vitest";
-import { brandedRead, retryableRead } from "../../src/read-retry.js";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { createNavigationServer } from "../../src/navigation.js";
+import { contentError, contentFixture } from "../helpers/content.js";
+import { deadlineFailure, flushIO } from "../helpers/read-deadline.js";
+import { ReadFailure, brandedRead, retryableRead } from "../../src/read-retry.js";
 import {
   API_HOST,
   CANARY,
@@ -27,6 +30,95 @@ afterEach(async () => {
 const BODY_MARKER = "PROVIDER_BODY_MARKER";
 const target = { driveId: DRIVE, id: 12 };
 const metadata = (r: Seen) => r.path === "/3/drive/101/files/12";
+
+describe("F-060 actual MCP serialization", () => {
+  it("TestBR196_v2_deadline_and_status_client_mapping failed later page publishes no batch or continuation", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });
+    const deadline = await deadlineFailure();
+    const f = await contentFixture();
+    let starts = 0;
+    f.collection.mockImplementation((request) => {
+      starts++;
+      if (starts === 1) return Promise.resolve({ ...request, status: "complete",
+        entries: [f.file], next: "CANARY_CURSOR",
+      });
+      return Promise.reject(starts === 2 ? deadline : new ReadFailure(503));
+    });
+    const { Client, InMemoryTransport } = await import("@modelcontextprotocol/client");
+    const server = createNavigationServer(f.config, f.dependencies);
+    const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
+    const client = new Client({ name: "deadline-page-client", version: "1" });
+    await server.connect(serverSide);
+    await client.connect(clientSide);
+    try {
+      const pending = client.callTool({ name: "kdrive_list", arguments: { folder_id: 1 } });
+      await flushIO();
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(await pending).toEqual(contentError("READ_UNAVAILABLE"));
+      expect(starts).toBe(4);
+    } finally {
+      await client.close();
+      await server.close();
+      vi.clearAllTimers();
+      vi.useRealTimers();
+    }
+  });
+
+  it.each([
+    { causes: ["timeout", "timeout"], code: "ACCESS_DENIED" },
+    { causes: ["503", "503", "timeout"], code: "ACCESS_DENIED" },
+    { causes: ["timeout", "503", "503"], code: "READ_UNAVAILABLE" },
+    { causes: ["503", "503", "503"], code: "READ_UNAVAILABLE" },
+    { causes: ["budget"], code: "ACCESS_DENIED" },
+    { causes: ["pending"], code: "REQUEST_TIMEOUT" },
+    { causes: ["timeout", "pending"], code: "REQUEST_TIMEOUT" },
+  ])("TestBR196_v2_deadline_and_status_client_mapping $causes tool and resource", async ({ causes, code }) => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });
+    const deadline = await deadlineFailure();
+    const f = await contentFixture();
+    const { Client, InMemoryTransport } = await import("@modelcontextprotocol/client");
+    const server = createNavigationServer(f.config, f.dependencies);
+    const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
+    const client = new Client({ name: "deadline-client", version: "1" });
+    await server.connect(serverSide);
+    await client.connect(clientSide);
+    let starts = 0;
+    let now = vi.spyOn(performance, "now");
+    let origin = performance.now();
+    f.inspect.mockImplementation(() => {
+      const cause = causes[starts++];
+      if (cause === "pending") return new Promise(() => { /* Wait for invocation expiry. */ });
+      if (cause === "budget") now.mockReturnValue(origin + 8001);
+      return Promise.reject(cause === "503" ? new ReadFailure(503) : deadline);
+    });
+    try {
+      const tool = client.callTool({ name: "kdrive_info", arguments: { file_id: 3 } });
+      await flushIO();
+      await vi.advanceTimersByTimeAsync(10000);
+      expect(await tool).toEqual(contentError(code));
+      expect(starts).toBe(causes.length);
+      starts = 0;
+      now.mockRestore();
+      origin = performance.now();
+      now = vi.spyOn(performance, "now");
+      const resource = client.readResource({ uri: "kdrive://7/file/3" }).catch((error: unknown) => error);
+      await flushIO();
+      await vi.advanceTimersByTimeAsync(10000);
+      const error: unknown = await resource;
+      expect(error).toBeInstanceOf(Error);
+      expect((error as Error).message).toContain(code);
+      expect((error as Error).message).not.toMatch(/CANARY|Bearer|infomaniak|next_offset|cursor/u);
+      expect(starts).toBe(causes.length);
+      expect(f.content.open).not.toHaveBeenCalled();
+    } finally {
+      await client.close();
+      await server.close();
+      vi.clearAllTimers();
+      vi.restoreAllMocks();
+      vi.useRealTimers();
+    }
+  });
+});
 
 async function setup(override: (r: Seen) => Reply | undefined) {
   const f = (fixture = await kdriveFixture());
