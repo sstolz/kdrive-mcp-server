@@ -97,6 +97,30 @@ export interface BBoundary {
   marker: number;
   folder: number;
   name: string;
+  trashProven: boolean;
+  intents: Intent[];
+}
+function journalUserId(intents: Intent[]) {
+  const intent = intents.find((entry) => entry.route === "b-share");
+  if (
+    !intent?.expected ||
+    typeof intent.expected !== "object" ||
+    Array.isArray(intent.expected)
+  )
+    return;
+  const ids = object(intent.expected).user_ids;
+  return Array.isArray(ids) && ids.length === 1
+    ? integerActor(ids[0])
+    : undefined;
+}
+function validateBDisposal(route: Alias, params: Params, target: BBoundary) {
+  if (route === "b-trash-purge" && !target.trashProven)
+    throw new Error("B trash proof refused");
+  if (
+    route === "b-access-delete" &&
+    numeric(params.access) !== journalUserId(target.intents)
+  )
+    throw new Error("B access user refused");
 }
 /** BR-464 v4: the only B mutation coordinates; no A mutation uses this table. */
 export function validateBMutation(
@@ -125,7 +149,7 @@ export function validateBMutation(
     !["b-share", "b-access-delete", "b-trash", "b-trash-purge"].includes(route)
   )
     throw new Error("B target refused");
-  if (route === "b-access-delete") numeric(params.access);
+  validateBDisposal(route, params, target);
   if (route === "b-share") {
     const value = object(body);
     if (
@@ -256,8 +280,10 @@ export class BProbe {
         this.state.dispatched = true;
         this.state.attempted.push(key);
         this.q.cleanup = "unresolved";
-        this.q.cleanupBlocker = "journal";
-        this.q.disposal = "not-sent:journal";
+        this.q.cleanupBlocker =
+          route === "b-trash-purge" ? "purge-proof" : "purge-send";
+        this.q.disposal =
+          route === "b-trash-purge" ? "uncertain" : "not-sent:purge-send";
         intent.state = "dispatched";
         this.recordIntent(intent);
         await this.save();
@@ -304,20 +330,7 @@ export class BProbe {
     }
   }
   private cleanupUserId() {
-    const intent = this.state.intents.find(
-      (entry) => entry.route === "b-share",
-    );
-    if (
-      !intent ||
-      !intent.expected ||
-      typeof intent.expected !== "object" ||
-      Array.isArray(intent.expected)
-    )
-      return;
-    const ids = object(intent.expected).user_ids;
-    return Array.isArray(ids) && ids.length === 1
-      ? integerActor(ids[0])
-      : undefined;
+    return journalUserId(this.state.intents);
   }
   async init() {
     this.operator.enableB();
@@ -1077,48 +1090,26 @@ export class BProbe {
       s.cleanupSteps.accessFirst === true &&
       s.cleanupSteps.accessFourth === true;
   }
-  private controlEntry(item: Record<string, unknown>, scoped: boolean) {
-    const s = this.state;
-    if (item.id === s.folder)
-      return [
-        item.drive_id === s.drive,
-        item.parent_id === s.marker,
-        item.name === s.name,
-        item.type === "dir",
-        item.status === "trashed",
-        this.validActor(item.created_by),
-        String(item.created_by) === s.actor,
-      ].every(Boolean);
-    if (
-      item.parent_id === s.marker &&
-      typeof item.name === "string" &&
-      /^qualification-[a-f0-9]{32}$/u.test(item.name)
-    )
-      return false;
+  private controlEntry(item: Record<string, unknown>) {
+    if (item.id === this.state.folder) return !this.trashConflict(item);
     return !(
-      scoped &&
-      Number.isSafeInteger(item.parent_id) &&
-      item.parent_id !== s.marker
+      item.parent_id === this.state.marker &&
+      typeof item.name === "string" &&
+      item.name.startsWith("qualification-")
     );
   }
-  private validateTrash(reply: Reply, scoped: boolean) {
+  private validateTrash(reply: Reply) {
     good(reply);
-    if (
-      reply.has_more !== false ||
-      (reply.cursor !== undefined &&
-        reply.cursor !== null &&
-        reply.cursor !== "")
-    )
-      return false;
     const values = array(reply.data);
     if (values.length > 400) return false;
     let found = 0;
     for (const value of values) {
       const item = object(value);
-      if (!this.controlEntry(item, scoped)) return false;
+      if (!this.controlEntry(item)) return false;
       if (item.id === this.state.folder) found++;
     }
-    return found === 1;
+    // Exact reads supply proof; missing control metadata/pages are diagnostics.
+    return found <= 1;
   }
   private async trashControl() {
     await this.cleanupStep(
@@ -1133,14 +1124,14 @@ export class BProbe {
           reply.status < 500 &&
           reply.status !== 401 &&
           reply.status !== 429;
-        return fallback || this.validateTrash(reply, true);
+        return fallback || this.validateTrash(reply);
       },
       true,
     );
     await this.cleanupStep(
       "unfilteredControl",
       "trash-control",
-      async () => this.validateTrash(await this.read("b-trash-read"), false),
+      async () => this.validateTrash(await this.read("b-trash-read")),
       true,
     );
   }

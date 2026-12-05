@@ -1,6 +1,11 @@
 import { expect, it, vi } from "vitest";
 import { bComposition } from "./b-double.ts";
-import { BProbe, type BState } from "../../scripts/real-acceptance/b-probe.ts";
+import {
+  BProbe,
+  newBState,
+  validateBMutation,
+  type BState,
+} from "../../scripts/real-acceptance/b-probe.ts";
 import {
   Operator,
   OperatorBound,
@@ -285,6 +290,122 @@ it.each(["throw", "duplicate", "conflict", "unrelated"])(
     ).toHaveLength(2);
   },
 );
+it.each([
+  "other-id",
+  "other-parent",
+  "has-more",
+  "missing-has-more",
+  "cursor",
+  "unsupported-filter",
+  "missing-metadata",
+  "missing-target",
+])(
+  "TestBR478_v4_m9_cleanup_regression diagnostic permits clean %s",
+  async (fault) => {
+    const c = bComposition();
+    c.faults.push((x, reply) => {
+      if (x.route !== "b-trash-read" || x.params.id !== undefined) return;
+      const target = { ...c.items.get(c.folder()) };
+      switch (fault) {
+        case "other-id":
+          return {
+            ...reply,
+            data: [{ ...target, id: 89, name: "unrelated" }],
+          };
+        case "other-parent":
+          return {
+            ...reply,
+            data: [target, { ...target, id: 89, parent_id: 90 }],
+          };
+        case "has-more":
+          return { ...reply, has_more: true };
+        case "missing-has-more":
+          return { ...reply, has_more: undefined };
+        case "cursor":
+          return { ...reply, cursor: "synthetic-next" };
+        case "unsupported-filter":
+          return x.params.parent === undefined
+            ? { ...reply, data: [{ id: c.folder() }] }
+            : { status: 405 };
+        case "missing-metadata":
+          return { ...reply, data: [{ id: c.folder() }] };
+        case "missing-target":
+          return { ...reply, data: [] };
+      }
+    });
+    const summary = await c.summary();
+    expect(summary.results.B).toBe("qualified");
+    expect(summary.bQualification).toMatchObject({
+      cleanup: "clean",
+      cleanupBlocker: "none",
+      disposal: "purged",
+    });
+    expect(
+      c.writes
+        .filter((x) => x.route === "b-trash-purge")
+        .map((x) => x.params.id),
+    ).toEqual([c.folder()]);
+    expect(c.items.has(c.folder())).toBe(false);
+  },
+);
+it.each([
+  { id: 89, name: "qualification-other-run" },
+  { id: 89, name: `qualification-${"a".repeat(32)}` },
+])(
+  "TestBR478_v4_b_revocation_and_cleanup_proof run residue $name",
+  async (residue) => {
+    const c = bComposition();
+    c.faults.push((x, reply) =>
+      x.route === "b-trash-read" && x.params.id === undefined
+        ? { ...reply, has_more: true, data: [{ ...residue, parent_id: 3 }] }
+        : undefined,
+    );
+    const summary = await c.summary();
+    expect(summary.bQualification).toMatchObject({
+      cleanup: "unresolved",
+      cleanupBlocker: "trash-control",
+      disposal: "purged",
+    });
+    expect(
+      c.writes
+        .filter((x) => x.route === "b-trash-purge")
+        .map((x) => x.params.id),
+    ).toEqual([c.folder()]);
+  },
+);
+it.each([
+  { drive_id: 303 },
+  { parent_id: 90 },
+  { name: "unrelated" },
+  { type: "file" },
+  { status: "ok" },
+  { created_by: 20 },
+])(
+  "TestBR478_v4_b_revocation_and_cleanup_proof incomplete control contradiction %j",
+  async (conflict) => {
+    const c = bComposition();
+    c.faults.push((x, reply) =>
+      x.route === "b-trash-read" && x.params.id === undefined
+        ? {
+            ...reply,
+            has_more: true,
+            data: [{ id: c.folder(), ...conflict }],
+          }
+        : undefined,
+    );
+    const summary = await c.summary();
+    expect(summary.bQualification).toMatchObject({
+      cleanup: "unresolved",
+      cleanupBlocker: "trash-control",
+      disposal: "purged",
+    });
+    expect(
+      c.writes
+        .filter((x) => x.route === "b-trash-purge")
+        .map((x) => x.params.id),
+    ).toEqual([c.folder()]);
+  },
+);
 it("TestBR478_v4_m9_cleanup_regression access failure cannot mask exact contradiction", async () => {
   const c = bComposition();
   let access = 0;
@@ -548,6 +669,89 @@ it.each(["b-access", "b-trash-read", "b-invitations", "b-item"] as const)(
       disposal: "purged",
     });
     expect(op.snapshot().bCleanupCount).toBeLessThanOrEqual(14);
+  },
+);
+it.each([
+  { route: "b-access-delete", applied: false, disposal: "purged" },
+  { route: "b-access-delete", applied: true, disposal: "purged" },
+  { route: "b-trash", applied: true, disposal: "purged" },
+  { route: "b-trash-purge", applied: false, disposal: "uncertain" },
+  { route: "b-trash-purge", applied: true, disposal: "purged" },
+] as const)(
+  "TestBR467_v5_direct_call_pacing_and_budget_bounds dispatched mutation $route applied $applied",
+  async ({ route, applied, disposal }) => {
+    const c = bComposition({ invitation: "pending" });
+    let saved:
+      | {
+          b: BState;
+          allocation: ReturnType<Operator["snapshot"]>;
+          store: ReturnType<typeof c.snapshot>;
+        }
+      | undefined;
+    c.deps.persistB = (b, allocation) => {
+      if (
+        !saved &&
+        allocation.bFinalizing &&
+        allocation.inFlight?.route === route &&
+        b.intents.at(-1)?.state === "dispatched"
+      )
+        saved = structuredClone({ b, allocation, store: c.snapshot() });
+    };
+    c.faults.push((x) => {
+      if (applied && saved && x.route === route) saved.store = c.snapshot();
+      return undefined;
+    });
+    await c.summary();
+    expect(saved).toBeDefined();
+    const value = saved!;
+    expect(value.b.intents.at(-1)).toMatchObject({
+      route,
+      state: "dispatched",
+    });
+    expect(value.b.qualification).toMatchObject({
+      cleanup: "unresolved",
+      cleanupBlocker: route === "b-trash-purge" ? "purge-proof" : "purge-send",
+      disposal: route === "b-trash-purge" ? "uncertain" : "not-sent:purge-send",
+    });
+    c.restore(value.store);
+    c.calls.splice(0);
+    c.writes.splice(0);
+    const op = new Operator(c.operator.time);
+    op.restore(value.allocation);
+    const b = new BProbe(c.setup, c.provider, op, new Journal(), value.b);
+    await b.cleanup();
+    expect(c.writes.filter((x) => x.route === route)).toHaveLength(0);
+    expect(b.state.qualification.disposal).toBe(disposal);
+    expect(op.snapshot().bCleanupCount).toBeLessThanOrEqual(14);
+  },
+);
+
+it.each(["purge-proof", "missing-user", "wrong-user", "invalid-user"])(
+  "TestBR464_v4_b_write_confinement boundary refuses %s",
+  (fault) => {
+    const state = newBState();
+    Object.assign(state, { drive: 202, marker: 3, folder: 44 });
+    state.intents.push({
+      operation: "b-share",
+      route: "b-share",
+      params: { drive: 202, id: 44 },
+      expected: { user_ids: fault === "missing-user" ? [] : [9] },
+      state: "dispatched",
+    });
+    const route = fault === "purge-proof" ? "b-trash-purge" : "b-access-delete";
+    const params = {
+      drive: 202,
+      id: 44,
+      access: fault === "wrong-user" ? 10 : fault === "invalid-user" ? 0 : 9,
+    };
+    expect(() => {
+      validateBMutation(route, params, state);
+    }).toThrow();
+    state.trashProven = true;
+    state.intents[0]!.expected = { user_ids: [9] };
+    expect(() => {
+      validateBMutation(route, { ...params, access: 9 }, state);
+    }).not.toThrow();
   },
 );
 it.each(["filteredControl", "unfilteredControl"])(
