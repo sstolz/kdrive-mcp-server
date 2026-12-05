@@ -115,7 +115,8 @@ const presenceFields = [
 ] as const;
 export function v3Summary() {
   return {
-    version: 6,
+    version: 7,
+    info: { file: "not-run", folder: "not-run", received: "unavailable" },
     bSetup: "absent",
     tokenLostAccount: "none",
     bQualification: emptyB(),
@@ -481,7 +482,7 @@ it.each([
 it("TestBR472_v2_field_presence_schema_and_canaries v2 refusal and closed enums", async () => {
   const c = v2Composition();
   const summary = await c.summary();
-  expect(summary.version).toBe(6);
+  expect(summary.version).toBe(7);
   expect(summary.fieldPresence).toMatchObject({
     shareUrl: true,
     shareFileId: true,
@@ -742,7 +743,7 @@ it("TestBR472_v6_b_schema_and_canaries", async () => {
   const c = bComposition();
   const summary = await c.summary();
   expect(validateSummary(summary)).toEqual(summary);
-  expect(summary.version).toBe(6);
+  expect(summary.version).toBe(7);
   expect(() => validateSummary({ ...summary, version: 3 })).toThrow();
   for (const [key, values] of Object.entries(B_ENUMS)) {
     for (const value of values)

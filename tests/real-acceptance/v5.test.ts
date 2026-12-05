@@ -511,7 +511,7 @@ it.each(["transport", "timeout", "503", "visible", "exhaustion"])(
 );
 it("TestBR472_v6_b_schema_and_canaries independent invariants at publication", async () => {
   const summary = await bComposition().summary();
-  expect(summary.version).toBe(6);
+  expect(summary.version).toBe(7);
   const publisher = githubDouble(summary);
   for (const change of [
     { cleanupBlocker: "access-check" },
