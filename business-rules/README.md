@@ -128,8 +128,8 @@ unique tests. Historical-only rules retain their original AC targets without
 invented obsolete implementations. See the migration evidence (private archive)
 and each record's Verification for preserved historical limits.
 
-All 479 allocated IDs have records, including the accepted F-050 and F-059 rules.
-Withdrawn BR-376/BR-377 remain excluded and never reused. Next free BR-482.
+All 480 allocated IDs have records, including the accepted F-060 rules.
+Withdrawn BR-376/BR-377 remain excluded and never reused. Next free BR-483.
 
 ## Maintaining this index
 
