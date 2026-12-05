@@ -1,3 +1,4 @@
+import { InfoObservation, type InfoOutcomes } from "./info.ts";
 import { qualifyDiscovered } from "./probe-discovery.ts";
 import { BProbe, type BState } from "./b-probe.ts";
 import {
@@ -24,7 +25,8 @@ export interface Provenance {
   date: string;
 }
 export interface Summary extends ProbeResult, Provenance {
-  version: 6;
+  version: 7;
+  info: InfoOutcomes;
   bSetup: BSetup;
   tokenLostAccount: Operator["tokenLostAccount"];
   bQualification: BQualification;
@@ -65,6 +67,7 @@ function mergeBResult(result: ProbeResult, b: BProbe, operator: Operator) {
 export async function runQualification(
   dependencies: RuntimeDeps,
 ): Promise<Summary> {
+  const info = new InfoObservation(dependencies.operator);
   let bState: BSetup = "absent";
   let b: BProbe | undefined;
   let aDrive = 0,
@@ -80,6 +83,34 @@ export async function runQualification(
     failure: "refused",
   };
   let localState: Summary["localState"] = "unresolved";
+  const summarize = (overrides: Partial<Summary> = {}): Summary => ({
+    version: 7,
+    info: { ...info.outcomes },
+    bSetup: bState,
+    tokenLostAccount: dependencies.operator.tokenLostAccount,
+    bQualification: { ...(b?.state.qualification ?? emptyB()) },
+    fieldPresence: new Presence().snapshot(),
+    identityBinding: "not-attempted",
+    mode: "qualification",
+    ...dependencies.context,
+    ...result,
+    policy,
+    metrics: dependencies.operator.metrics(),
+    maximumWindow: dependencies.operator.maximumWindow,
+    pacingWait: dependencies.operator.pacingWait,
+    localState,
+    ...overrides,
+  });
+  info.checkpoint = async () => {
+    await dependencies.checkpoint?.(
+      summarize({
+        success: false,
+        ...(b?.state.dispatched
+          ? { results: { ...result.results, B: "failed" } }
+          : {}),
+      }),
+    );
+  };
   try {
     await admission(
       await dependencies.inspect(),
@@ -90,35 +121,23 @@ export async function runQualification(
     );
     const setup = await dependencies.load();
     bState = setup.bSetup ?? bSetup(setup.bToken);
+    if (bState === "absent") info.outcomes.received = "unavailable";
     if (bState === "present") {
-      let dispatchCheckpoint = false;
       const persist = () => {
         if (b)
           dependencies.persistB?.(b.state, dependencies.operator.snapshot());
       };
       const save = async () => {
         persist();
-        if (!b?.state.dispatched || dispatchCheckpoint) return;
-        await dependencies.checkpoint?.({
-          version: 6,
-          bSetup: bState,
-          tokenLostAccount: dependencies.operator.tokenLostAccount,
-          bQualification: { ...b.state.qualification, cleanup: "unresolved" },
-          fieldPresence: result.fieldPresence ?? new Presence().snapshot(),
-          identityBinding: result.identityBinding ?? "not-attempted",
-          mode: "qualification",
-          ...dependencies.context,
-          ...result,
-          results: { ...result.results, B: "failed" },
-          cleanup: "unresolved",
-          success: false,
-          policy,
-          metrics: dependencies.operator.metrics(),
-          maximumWindow: dependencies.operator.maximumWindow,
-          pacingWait: dependencies.operator.pacingWait,
-          localState: "unresolved",
-        });
-        dispatchCheckpoint = true;
+        if (!b?.state.dispatched) return;
+        await dependencies.checkpoint?.(
+          summarize({
+            results: { ...result.results, B: "failed" },
+            cleanup: "unresolved",
+            success: false,
+            localState: "unresolved",
+          }),
+        );
       };
       b = new BProbe(
         setup,
@@ -127,6 +146,7 @@ export async function runQualification(
         dependencies.journal,
         undefined,
         save,
+        info,
       );
       dependencies.operator.onChange = persist;
     }
@@ -139,28 +159,7 @@ export async function runQualification(
       cleanup: "unresolved",
       failure: "probe failed",
     };
-    await dependencies.checkpoint?.({
-      version: 6,
-      bSetup: bState,
-      tokenLostAccount: dependencies.operator.tokenLostAccount,
-      bQualification: b?.state.qualification ?? emptyB(),
-      fieldPresence: new Presence().snapshot(),
-      identityBinding: "not-attempted",
-      mode: "qualification",
-      ...dependencies.context,
-      shareAbsence: "not-run",
-      shareCleanupAbsence: "not-run",
-      mutationFailureStatus: {},
-      success: false,
-      results: { B: bState === "present" ? "not run" : "pending setup" },
-      cleanup: "unresolved",
-      failure: "probe failed",
-      policy,
-      metrics: dependencies.operator.metrics(),
-      maximumWindow: dependencies.operator.maximumWindow,
-      pacingWait: dependencies.operator.pacingWait,
-      localState: "unresolved",
-    });
+    await dependencies.checkpoint?.(summarize());
     await b?.init();
     result = await qualifyDiscovered(
       setup,
@@ -168,6 +167,7 @@ export async function runQualification(
       dependencies.operator,
       dependencies.journal,
       {
+        info,
         bPresent: bState === "present",
         ...(b?.state.drive ? { bDrive: b.state.drive } : {}),
         resolved: (drive, actor) => {
@@ -177,27 +177,16 @@ export async function runQualification(
       },
     );
     if (b) {
-      await dependencies.checkpoint?.({
-        version: 6,
-        bSetup: bState,
-        tokenLostAccount: dependencies.operator.tokenLostAccount,
-        bQualification: b.state.qualification,
-        fieldPresence: result.fieldPresence ?? new Presence().snapshot(),
-        identityBinding: result.identityBinding ?? "not-attempted",
-        mode: "qualification",
-        ...dependencies.context,
-        ...result,
-        results: { ...result.results, B: "not run" },
-        success: false,
-        policy,
-        metrics: dependencies.operator.metrics(),
-        maximumWindow: dependencies.operator.maximumWindow,
-        pacingWait: dependencies.operator.pacingWait,
-        localState: "unresolved",
-      });
+      await dependencies.checkpoint?.(
+        summarize({
+          results: { ...result.results, B: "not run" },
+          success: false,
+        }),
+      );
       await b.run({ drive: aDrive, actor: aActor, result });
       mergeBResult(result, b, dependencies.operator);
     }
+    if (!b) await info.run(undefined, true);
     result.success &&= bState === "absent" || result.results.B === "qualified";
   } catch {
     result.success = false;
@@ -212,20 +201,5 @@ export async function runQualification(
       result.success = false;
     }
   }
-  return {
-    version: 6,
-    bSetup: bState,
-    tokenLostAccount: dependencies.operator.tokenLostAccount,
-    bQualification: b?.state.qualification ?? emptyB(),
-    fieldPresence: new Presence().snapshot(),
-    identityBinding: "not-attempted",
-    mode: "qualification",
-    ...dependencies.context,
-    ...result,
-    policy,
-    metrics: dependencies.operator.metrics(),
-    maximumWindow: dependencies.operator.maximumWindow,
-    pacingWait: dependencies.operator.pacingWait,
-    localState,
-  };
+  return summarize();
 }

@@ -1,3 +1,4 @@
+import type { InfoObservation } from "./info.ts";
 import { randomBytes } from "node:crypto";
 import { object, array } from "./admission.ts";
 import { actor, snapshot } from "./probe-discovery.ts";
@@ -172,6 +173,7 @@ export class BProbe {
   private readonly operator: Operator;
   private readonly journal: Journal;
   private readonly resuming: boolean;
+  private readonly info: InfoObservation | undefined;
   private finished = false;
   private readonly save: () => void | Promise<void>;
   constructor(
@@ -181,7 +183,9 @@ export class BProbe {
     journal: Journal,
     state?: BState,
     save: () => void | Promise<void> = () => undefined,
+    info?: InfoObservation,
   ) {
+    this.info = info;
     this.setup = setup;
     this.provider = provider;
     this.operator = operator;
@@ -713,15 +717,22 @@ export class BProbe {
         this.q.aListing = "contradiction";
     }
     this.q.aVisibility = "unverified";
+    let direct: Reply | undefined;
     try {
-      this.q.aVisibility = this.directVisibility(
-        await this.read("b-item", { id: this.state.folder }, "A", false),
-      );
+      direct = await this.read("b-item", { id: this.state.folder }, "A", false);
+      this.q.aVisibility = this.directVisibility(direct);
     } catch {
       /* Direct proof stays unverified. */
     }
     if (this.q.aListing === "contradiction")
       this.q.aVisibility = "contradiction";
+    if (this.q.aVisibility === "visible-write" && direct?.raw && this.info)
+      this.info.received = {
+        ref: { driveId: this.state.drive, id: this.state.folder },
+        type: "dir",
+        raw: structuredClone(direct.raw),
+        clock: Math.floor(Date.now() / 1000),
+      };
     await this.save();
   }
   private async denial(deadline: number, dispatched: () => void) {
@@ -922,6 +933,8 @@ export class BProbe {
     const entry = listing.others[0];
     if (this.q.actorMatch !== "yes" || !entry) return;
     await this.visibility();
+    if (this.q.aVisibility === "visible-write")
+      await this.info?.run(() => this.read("init", {}, "A", true));
     if (this.q.aVisibility === "visible-write" && !this.operator.stopped)
       await this.revoke(entry);
   }
@@ -936,6 +949,7 @@ export class BProbe {
   }
   async run(a: { drive: number; actor: string; result: ProbeResult }) {
     this.operator.bPhase();
+    let completed = false;
     try {
       if (!this.canStart(a.result)) return;
       if (!(await this.discoverMarker())) return;
@@ -956,9 +970,13 @@ export class BProbe {
       }
       this.q.distinctAccounts = "yes";
       await this.share(userId);
+      completed = true;
     } catch {
       /* Closed states preserve the partial observation. */
     } finally {
+      // Late schedule covers shares not granted/ineligible and stopped probes.
+      // The observation's single-start guard prevents a second reservation.
+      await this.info?.run(undefined, completed);
       try {
         await this.cleanup();
       } catch (error) {

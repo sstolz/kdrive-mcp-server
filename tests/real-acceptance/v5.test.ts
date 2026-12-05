@@ -56,8 +56,9 @@ it.each([200, 401, 403, 404, 503, 429, 302, "transport", "timeout"])(
     });
     expect(summary.tokenLostAccount).toBe(fault === 401 ? "A" : "none");
     expect(reads).toHaveLength(1);
-    expect(inits).toHaveLength(2);
-    expect(inits[1]! - reads[0]!).toBe(1200);
+    // BR-467 v6: discovery, separate post-grant role read, post-denial liveness.
+    expect(inits).toHaveLength(3);
+    expect(inits[2]! - reads[0]!).toBe(1200);
   },
 );
 
@@ -90,7 +91,8 @@ it.each(["429", "wrong-id", "wrong-drive", "wrong-type"])(
     });
     const summary = await c.summary();
     expect(reads).toEqual([revokedAt + 2400]);
-    expect(c.a.calls.filter((x) => x.route === "init")).toHaveLength(1);
+    // BR-467 v6 adds one separate post-grant init.
+    expect(c.a.calls.filter((x) => x.route === "init")).toHaveLength(2);
     expect(summary.bQualification).toMatchObject({
       revocation: "not-proven",
       denialClass: "none",
@@ -131,7 +133,8 @@ it.each(["timeout", "transport", "503"])(
       Array.from({ length: 10 }, (_, i) => 2400 + i * 6200),
     );
     expect(durations).toEqual([...Array<number>(9).fill(5000), 1800]);
-    expect(c.a.calls.filter((x) => x.route === "init")).toHaveLength(1);
+    // BR-467 v6 adds one separate post-grant init.
+    expect(c.a.calls.filter((x) => x.route === "init")).toHaveLength(2);
     expect(summary.bQualification).toMatchObject({
       revocation: "not-proven",
       denialClass: "none",
@@ -228,7 +231,8 @@ it("TestBR478_v4_b_revocation_and_cleanup_proof unsent budget refusal stops poll
   expect(
     c.calls.filter((x) => x.route === "b-item" && x.token === c.setup.token),
   ).toHaveLength(2);
-  expect(c.a.calls.filter((x) => x.route === "init")).toHaveLength(1);
+  // BR-467 v6 adds one separate post-grant init.
+  expect(c.a.calls.filter((x) => x.route === "init")).toHaveLength(2);
   expect(summary.bQualification).toMatchObject({
     revocation: "not-proven",
     denialClass: "none",
@@ -440,13 +444,15 @@ it.each([401, 403, 404])(
       revocation: "proven",
       denialClass: String(status),
     });
-    expect(c.a.calls.filter((x) => x.route === "init")).toHaveLength(2);
+    // BR-467 v6 adds one separate post-grant init.
+    expect(c.a.calls.filter((x) => x.route === "init")).toHaveLength(3);
   },
 );
 it("TestBR461_v5_two_secret_admission_and_b_setup denial needs live A token", async () => {
   const c = bComposition();
   c.a.before.push((x) =>
-    x.route === "init" && c.folder() ? { status: 401 } : undefined,
+    // The added role read is separate from the post-denial liveness fault.
+    x.route === "init" && revocationRead(c) ? { status: 401 } : undefined,
   );
   const summary = await c.summary();
   expect(summary.tokenLostAccount).toBe("A");
@@ -505,7 +511,8 @@ it.each(["transport", "timeout", "503", "visible", "exhaustion"])(
     });
     expect(summary.tokenLostAccount).toBe("none");
     expect(c.a.calls.filter((x) => x.route === "init")).toHaveLength(
-      fault === "exhaustion" ? 1 : 2,
+      // BR-467 v6 adds one separate post-grant init.
+      fault === "exhaustion" ? 2 : 3,
     );
   },
 );

@@ -11,12 +11,16 @@ export function installInfoWitness(directory: string) {
     load(url, context, next) {
       const result = next(url, context);
       if (!url.endsWith("/dist/kdrive/adapter.js")) return result;
-      const source = typeof result.source === "string"
-        ? result.source : new TextDecoder().decode(result.source);
-      result.source = source.replace(
-        "export function createKdriveAdapter(",
-        "function witnessedCreateKdriveAdapter(",
-      ) + `
+      const source =
+        typeof result.source === "string"
+          ? result.source
+          : new TextDecoder().decode(result.source);
+      result.source =
+        source.replace(
+          "export function createKdriveAdapter(",
+          "function witnessedCreateKdriveAdapter(",
+        ) +
+        `
 import { appendFileSync as appendInfoWitness } from 'node:fs';
 export function createKdriveAdapter(options) {
   if (options.token !== 'info-snapshot-placeholder') throw new Error('snapshot credential refused');
@@ -34,28 +38,54 @@ export function createKdriveAdapter(options) {
   });
 }
 
-export function infoRehearsal(scenario: string, directory: string, mode: string | undefined) {
+export function infoRehearsal(
+  scenario: string,
+  directory: string,
+  mode: string | undefined,
+) {
   Date.now = () => INFO_NOW * 1000;
   const c = infoComposition(scenario !== "info-unavailable");
   c.a.faults.push((call, reply) => {
     if (call.route !== "item" || !reply.raw) return;
     const item = reply.raw.data as Record<string, unknown>;
     if (scenario === "info-unsupported" && item.id === 10)
-      return jsonReply({ ...reply.raw, data: { ...item, last_modified_at: null } });
-    if (scenario === "info-mismatch" && c.a.content.get(call.params.id!) === "qualification-timestamp")
+      return jsonReply({
+        ...reply.raw,
+        data: { ...item, last_modified_at: null },
+      });
+    if (
+      scenario === "info-mismatch" &&
+      c.a.content.get(call.params.id!) === "qualification-timestamp"
+    )
       return jsonReply({ ...reply.raw, data: { ...item, size: 24 } });
   });
   c.b?.faults.push((call, reply) => {
-    if (scenario !== "info-role" || call.route !== "b-item" || call.token !== c.a.setup.token || !reply.raw) return;
+    if (
+      scenario !== "info-role" ||
+      call.route !== "b-item" ||
+      call.token !== c.a.setup.token ||
+      !reply.raw
+    )
+      return;
     const item = reply.raw.data as Record<string, unknown>;
-    return jsonReply({ ...reply.raw, data: { ...item, path: "/Private/unattainable" } });
+    return jsonReply({
+      ...reply.raw,
+      data: { ...item, path: "/Private/unattainable" },
+    });
   });
   c.b?.before.push((call) => {
-    if (scenario === "info-cleanup" && call.route === "b-trash-purge") return { status: 405 };
-    const interrupted = scenario === "info-interruption" && call.route === "b-share";
-    const resuming = scenario === "info-resume" && call.route === "b-trash-purge";
+    if (scenario === "info-cleanup" && call.route === "b-trash-purge")
+      return { status: 405 };
+    const interrupted =
+      scenario === "info-interruption" && call.route === "b-share";
+    const resuming =
+      scenario === "info-resume" && call.route === "b-trash-purge";
     if (mode === "run" && (interrupted || resuming)) {
-      writeFileSync(join(directory, "b-provider-state"), JSON.stringify(c.b!.snapshot()), { mode: 0o600 });
+      writeFileSync(
+        join(directory, "b-provider-state"),
+        JSON.stringify(c.b!.snapshot()),
+        { mode: 0o600 },
+      );
       process.kill(process.pid, "SIGKILL");
     }
   });

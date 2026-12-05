@@ -1,6 +1,6 @@
 # Business-rule index
 
-All **476 allocated rules** (BR-218–BR-233 belong to F-015, BR-234–BR-259 to F-016, BR-260–BR-278 to F-017, BR-279–BR-289 to F-018, BR-290 and BR-292–BR-314 to F-019, BR-315–BR-321 to F-020, BR-322–BR-327 to F-021, BR-328–BR-340 to F-022, BR-341–BR-352 to F-023, BR-353–BR-375, BR-378 and BR-379 to F-024, BR-380–BR-388 to F-026, BR-389–BR-392 to F-027, BR-291, BR-305–BR-311 and BR-393–BR-395 to F-028 (#3; reserved for this work by F-019 as archive #109), BR-396–BR-398 to F-029 (#25), BR-399–BR-403 to F-030 (#23), BR-404–BR-410 to F-031 (#31), BR-411 to F-032 (#33), BR-412–BR-420 to F-034 (#4), BR-421 and BR-422 to F-035 (#46), BR-423–BR-426 to F-040 (#47 lot D), BR-427 to F-041 (#47 lot E), BR-428–BR-430 to F-042 (#42); BR-431–BR-433 to F-024 v4 (#91); BR-434–BR-435 to F-048 (#110); BR-436–BR-437 to F-050 (#75, pending acceptance); BR-438–BR-439 to F-051 (#77, accepted); BR-440–BR-442 to F-052 (#72, accepted); BR-443–BR-446 to F-053 (#73, accepted); BR-447–BR-448 to F-054 (#139, accepted); BR-449–BR-451 to F-055 (#74, accepted); BR-452–BR-459 to F-056 (#101, accepted); BR-460–BR-474 to F-057 (#87, accepted); BR-475–BR-478 to F-058 (#87, accepted); BR-376 and BR-377 were withdrawn in F-024 v2, were never accepted, have no record and are never reused) now have a canonical record with YAML metadata, Rule,
+All **479 allocated rules** (BR-218–BR-233 belong to F-015, BR-234–BR-259 to F-016, BR-260–BR-278 to F-017, BR-279–BR-289 to F-018, BR-290 and BR-292–BR-314 to F-019, BR-315–BR-321 to F-020, BR-322–BR-327 to F-021, BR-328–BR-340 to F-022, BR-341–BR-352 to F-023, BR-353–BR-375, BR-378 and BR-379 to F-024, BR-380–BR-388 to F-026, BR-389–BR-392 to F-027, BR-291, BR-305–BR-311 and BR-393–BR-395 to F-028 (#3; reserved for this work by F-019 as archive #109), BR-396–BR-398 to F-029 (#25), BR-399–BR-403 to F-030 (#23), BR-404–BR-410 to F-031 (#31), BR-411 to F-032 (#33), BR-412–BR-420 to F-034 (#4), BR-421 and BR-422 to F-035 (#46), BR-423–BR-426 to F-040 (#47 lot D), BR-427 to F-041 (#47 lot E), BR-428–BR-430 to F-042 (#42); BR-431–BR-433 to F-024 v4 (#91); BR-434–BR-435 to F-048 (#110); BR-436–BR-437 to F-050 (#75, pending acceptance); BR-438–BR-439 to F-051 (#77, accepted); BR-440–BR-442 to F-052 (#72, accepted); BR-443–BR-446 to F-053 (#73, accepted); BR-447–BR-448 to F-054 (#139, accepted); BR-449–BR-451 to F-055 (#74, accepted); BR-452–BR-459 to F-056 (#101, accepted); BR-460–BR-474 to F-057 (#87, accepted); BR-475–BR-478 to F-058 (#87, accepted); BR-479–BR-481 to F-059 (#75, pending acceptance); BR-376 and BR-377 were withdrawn in F-024 v2, were never accepted, have no record and are never reused) now have a canonical record with YAML metadata, Rule,
 Rationale, concrete Given / When / Then Examples, Verification and History. Every
 new record begins its initial BR version1; BR-042 is now version2 under F-003 v2; BR-024 and BR-100
 version 2 were accepted with F-010 (#21) on main `3fc14c3`. BR-010, BR-012 and BR-014 v2 and BR-015 v3
@@ -128,7 +128,7 @@ unique tests. Historical-only rules retain their original AC targets without
 invented obsolete implementations. See the migration evidence (private archive)
 and each record's Verification for preserved historical limits.
 
-All 472 allocated IDs have records, including the pending F-050 rules.
+All 479 allocated IDs have records, including the pending F-050 and F-059 rules.
 Withdrawn BR-376/BR-377 remain excluded and never reused. Next free BR-475.
 
 ## Maintaining this index
@@ -1332,3 +1332,19 @@ versions remain recorded as superseded before acceptance. No ADR is allocated.
 | [BR-476](BR-476.md) | v3      | B sequencing, preconditions and bound actor          | Active (v3)  |
 | [BR-477](BR-477.md) | v4      | Share by user ID and direct A visibility             | Active (v4)  |
 | [BR-478](BR-478.md) | v4      | Bounded revocation and independent disposal          | Active (v4)  |
+
+### F-059 v1 — Automated info observation (#75; pending acceptance)
+
+[F-059 v1](../features/F-059-info-real-acceptance.md) is frozen. These records
+are pending acceptance; prior accepted versions remain active until actual-main
+acceptance and a subsequent reviewed records synchronization. F-050 v2's draft
+changes only its procedure and explicit acceptance meaning, preserving product BRs.
+
+| Rule                | Version | Scope                                                    | Status                        |
+| ------------------- | ------- | -------------------------------------------------------- | ----------------------------- |
+| [BR-479](BR-479.md) | v1      | Existing sample selection and single role read           | Pending acceptance            |
+| [BR-480](BR-480.md) | v1      | Same-response adapter conversion and folder date window  | Pending acceptance            |
+| [BR-481](BR-481.md) | v1      | Metadata acceptance independent of cleanup               | Pending acceptance            |
+| [BR-464](BR-464.md) | v5      | Bounded local adapter exception                          | Pending acceptance; v4 active |
+| [BR-467](BR-467.md) | v6      | Single-row local reservation and 52-attempt B worst case | Pending acceptance; v5 active |
+| [BR-472](BR-472.md) | v7      | Schema-v7 closed info outcomes                           | Pending acceptance; v6 active |

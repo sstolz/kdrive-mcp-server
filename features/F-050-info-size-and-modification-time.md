@@ -2,9 +2,27 @@
 id: F-050
 title: Info size and modification time
 ticket: "#75"
-status: frozen
-version: 1
+status: draft
+version: 2
 ---
+
+## Changes from v1
+
+V1 remains frozen with its implementation and prior evidence preserved. V2 is
+an unreviewed procedure amendment under frozen [F-059 v1](F-059-info-real-acceptance.md).
+The orchestrator reviews and freezes this version before acceptance.
+
+- Replace the manual owner command in Scope 9 and AC-08/AC-09 with protected
+  automated qualification and secret-free launcher rehearsal.
+- Change AC-09 comparison availability: received `role-unattainable`, as well
+  as `unavailable`, counts as not available for comparison, with explicit
+  unverified received-metadata and authorization residual risk (#168).
+- Add the A prefix folder date requirement: numeric whole seconds in the
+  inclusive `1700000002..operatorClockSeconds + 86400` window captured at its
+  selected read. V1 required only folder size nullability.
+- Preserve product BR-063 v2, BR-428 v2, BR-436 v1 and BR-437 v1 unchanged.
+  Retain the old command and its tests as synthetic-only regression with no
+  real-token acceptance AC. No actual-main observation is claimed here.
 
 ## Context
 
@@ -123,28 +141,36 @@ Recheck the ledger on main before freeze and PR creation.
    entry and one `Unreleased/Added` changelog entry, pending acceptance.
    Preserve accepted versions until actual-main acceptance. Synchronize final
    markers in the next reviewed PR. No VERSION, release, tag or ADR is needed.
-9. Prepare a bounded read-only acceptance operator and its documented owner
-   command: `scripts/kdrive-info-acceptance.ts`, invoked by the planned
-   `make kdrive-info-acceptance` target. Follow the existing
-   `scripts/kdrive-acceptance.ts` / `make kdrive-acceptance` pattern in the
-   Makefile, using `scripts/kdrive-entry.sh` and its launcher/transport
-   conventions.
-   Inputs identify one owner-designated authorized file of independently known
-   size and modification time and one authorized folder, plus an optional
-   owner-designated authorized received-share item. Apply the same comparisons
-   and per-item bounds to that item when present. Run the same entry
-   path end to end against the synthetic kDrive first; no fixture creation or
-   mutation on a real account. Compare the upstream scalars with tool output,
-   with at most one explicit direct metadata read and one info call per item
-   (existing bounded authorization reads remain in force). Raw values and
-   identifiers stay with the owner; print only bounded sanitized assertions.
-   After an owner run on actual main, record date, method, field, numeric shape,
-   seconds unit, conversion outcome and evidence link in
-   `docs/observations/kdrive-api.md`. A missing field records an inconclusive
-   observation and does not count as successful non-null date qualification.
-   If no received-share item is available, record unverified real-account
-   received-share metadata as a residual risk in that observation entry;
-   synthetic received-share coverage remains mandatory.
+9. Use F-059 v1's protected automated `qualification` procedure for metadata
+   observation. Reuse the exact timestamp-child read-back before its next
+   version upload (known UTF-8 bytes and harness-set timestamp), the verified
+   A prefix ancestry response immediately before that timestamp mutation, and
+   B's active exact run-folder response read with A's token after granted share.
+   No new fixture or mutation is added. Only one bounded post-grant A init may
+   be added for received-role normalization; do not retry or repeat it on resume.
+   The compiled production adapter inspects those unchanged parsed envelopes
+   through the placeholder-token in-memory bridge, with no forwarding and one
+   shared 5,000 ms ceiling, charged to the applicable A/B probe row. This is
+   same-response scalar conversion evidence, not transport/header evidence or
+   proof of real received-namespace MCP authorization. Mandatory synthetic
+   policy/MCP parity coverage remains required in both namespaces.
+   Classify file/folder as `qualified`, `mismatch`, `unsupported` or `not-run`;
+   received additionally permits `unavailable` and `role-unattainable` under
+   F-059's adapter-refusal and valid-init requirements. File qualification
+   requires the independently known 23 bytes and `2023-11-14T22:13:21Z`.
+   Both folders require null size and supported dates; A's prefix additionally
+   requires raw whole seconds inside the inclusive wall-clock window
+   `1700000002..operatorClockSeconds + 86400`, captured at its read.
+   The file provides field-name, numeric-shape and write/read-symmetry evidence;
+   the prefix folder window supplies the independent seconds-unit evidence.
+   Only schema-v7 closed outcomes survive checkpoints and publication. Raw
+   envelopes, scalars and identifiers stay private in memory. An inconclusive
+   comparison cannot be promoted. Curate the sanitized method, field/shape,
+   unit, conversion outcomes and limitations into `docs/observations/kdrive-api.md`,
+   linked to actual-main ticket evidence, only after the protected observation.
+   Keep `scripts/kdrive-info-acceptance.ts`, its Make target and
+   `tests/kdrive/info-acceptance.test.ts` as synthetic-only regression; they
+   own no real-token acceptance AC.
 
 ### Out of scope
 
@@ -259,33 +285,39 @@ before implementation; it runs `make check` and CI after implementation.
   `TestBR428_v2_info_metadata_description_and_docs`, the existing
   `TestBR428_AC01_all_registered_tool_descriptions` with updated expected P,
   and the existing F-042 budget/notice assertions.
-- **AC-08 (BR-436 v1, BR-437 v1)** — Given a synthetic file of known size and
-  timestamp, a folder and optional received-share item (both present and absent
-  cases), when the planned `make kdrive-info-acceptance` owner command invokes
-  `scripts/kdrive-info-acceptance.ts` through its
-  real launcher and injected test-double transport, then it compares raw
-  metadata and info end to end within Scope 9's bounds. Missing/wrong-shaped
-  date produces an inconclusive qualification, mismatched conversion fails,
-  and neither case reports successful real qualification. Verified by
-  `tests/kdrive/info-acceptance.test.ts`,
-  `TestBR437_v1_owner_procedure_rehearsal` and
-  `TestBR436_v1_owner_procedure_bounds_and_redaction`; the implementation PR
-  records the exact command and successful rehearsal before requesting a run.
-- **AC-09 (BR-436 v1, BR-437 v1)** — Given successful rehearsal and designated
-  real-account items, when the owner runs `make kdrive-info-acceptance`
-  (`scripts/kdrive-info-acceptance.ts`), rehearsed in AC-08, on the actual
-  merged main SHA, then known file size and whole-second modification time
-  match the upstream values and info conversion, folder size is null, and
-  Scope 9's sanitized observation is recorded. If a designated received-share
-  item is available, compare its raw scalars and info output under the same
-  rules and bounds; otherwise the observation explicitly records the residual
-  risk of unverified real-account received-share metadata. Its absence alone
-  does not block acceptance. Verified by `make kdrive-info-acceptance`,
-  rehearsed in AC-08, and a ticket acceptance comment with SHA,
-  command, results and evidence identifier; the observation links that comment.
-  This remains unverified until that run. An unsupported real shape is recorded
-  as such, keeps the output null and leaves this AC and ticket acceptance open;
-  changing the source contract requires a reviewed new spec version.
+- **AC-08 (BR-436 v1, BR-437 v1)** — Given secret-free external doubles,
+  when the normal CI rehearsal drives actual admission, launcher, runtime,
+  compiled production adapter snapshot inspection, sanitizer, checkpoints,
+  recovery, finalizer and isolated publisher, then F-059 AC-01..AC-06's sample,
+  classification, parity, redaction, scheduling and bounds cases pass without
+  real tokens. No raw envelope or scalar enters durable/public evidence.
+  Verified by `tests/real-acceptance/info.test.ts`, including
+  `TestBR480_v1_adapter_same_response_and_tool_parity`, and
+  `TestBR481_v1_whole_info_procedure_rehearsal` in
+  `tests/real-acceptance/rehearsal.test.ts`. The retained synthetic-only
+  `tests/kdrive/info-acceptance.test.ts` mappings remain regression coverage,
+  not the automated acceptance procedure or a real-token AC.
+- **AC-09 (BR-436 v1, BR-437 v1)** — Given successful AC-08 rehearsal and
+  reviewed/frozen F-050 v2, when one protected `make real-acceptance MODE=qualification`
+  dispatch on the actual merged main SHA has `success: true`, every A-only
+  probe including timestamp and anchor qualified, no token loss or 429 and clean
+  A cleanup, B qualified with clean cleanup when present or `pending setup`
+  when absent, then the metadata observation passes only with `info.file` and
+  `info.folder` qualified and received qualified or unavailable or role-unattainable.
+  The A prefix folder raw date must pass Scope 9's inclusive wall-clock window;
+  folder size remains null. Received unavailable or role-unattainable counts
+  as not available for comparison only with an explicit unverified received
+  metadata and authorization residual risk, including #168's omitted-listing
+  limitation. B present but not qualified cannot satisfy this AC with either
+  enum. Mismatch, unsupported or not-run keeps this AC open without a manual
+  owner run. Metadata outcomes alone never alter provider success or cleanup.
+  Verified by F-059 AC-07's acceptance truth table, the protected dispatch and
+  a #75 acceptance comment recording actual SHA, date, invocation, per-AC
+  verdicts and `75-acceptance-<round>-<author>`, linked from the sanitized
+  `docs/observations/kdrive-api.md` entry. Confirm every other AC on actual
+  main before closure; a successful dispatch alone does not close #75.
+  This remains unverified until that observation. Changing the source
+  contract or folder window requires a reviewed new spec version.
 
 ## Decisions
 
@@ -314,9 +346,13 @@ before implementation; it runs `make check` and CI after implementation.
 - Attach optional metadata only in the two live adapter `inspect()` paths.
   Reject adding it to shared `treeItem()`/`receivedItem()` results because those
   helpers also serve collections, children, trash, resolve and received lists.
-- Include an optional received-share item in the rehearsed owner procedure.
-  Its absence records a residual risk rather than blocking acceptance because
-  real-account share availability is optional; synthetic coverage is required.
+- V2 uses F-059's protected same-response adapter observation instead of the
+  v1 manual designated-item procedure. Preserve v1's prior synthetic evidence.
+  Received unavailable or role-unattainable requires explicit residual risk;
+  it cannot replace qualified B setup when B is present. Synthetic received
+  policy/MCP coverage remains mandatory. The prefix wall-clock window adds
+  independent seconds-unit evidence and can leave an otherwise successful run
+  unsupported when folder-date provenance does not satisfy it.
 - Also version BR-428 to v2 because its existing rule pins F-042's exact
   catalog text; silently changing that text would violate an active contract.
   Only info P is replaced. No new ADR: this is a narrow extension of the

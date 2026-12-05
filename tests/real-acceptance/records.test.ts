@@ -50,19 +50,28 @@ function checkRuleRecord(n: number) {
     [472, 6],
     [474, 3],
   ]);
-  expect(text).toContain("status: active");
+  const pending = new Map([
+    [464, 5],
+    [467, 6],
+    [472, 7],
+  ]);
+  expect(text).toContain(
+    pending.has(n) ? "status: pending acceptance" : "status: active",
+  );
   if (accepted.has(n))
     expect(text).toContain(
       `v${accepted.get(n)} accepted — 2026-12-05 — [#87 acceptance]`,
     );
   expect(text).toContain(
-    accepted.has(n)
-      ? `source: F-058 v${acceptedSourceVersion(n)}`
-      : `source: F-057 v${revised ? 3 : 2}`,
+    pending.has(n)
+      ? "source: F-059 v1"
+      : accepted.has(n)
+        ? `source: F-058 v${acceptedSourceVersion(n)}`
+        : `source: F-057 v${revised ? 3 : 2}`,
   );
   expect(text).toContain(`TestBR${n}_`);
   expect(text).toContain(
-    `version: ${accepted.get(n) ?? ([464, 466, 471].includes(n) ? 3 : [460, 463, 468, 473, 474].includes(n) ? 1 : 2)}`,
+    `version: ${pending.get(n) ?? accepted.get(n) ?? ([464, 466, 471].includes(n) ? 3 : [460, 463, 468, 473, 474].includes(n) ? 1 : 2)}`,
   );
   if (![460, 463, 468, 472, 473, 474].includes(n))
     expect(text).toMatch(/## History[\s\S]*v2[\s\S]*F-057/u);

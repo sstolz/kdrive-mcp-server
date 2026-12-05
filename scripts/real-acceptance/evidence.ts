@@ -42,6 +42,15 @@ export function render(summary: Summary) {
     ...Object.entries(summary.bQualification).map(
       ([key, value]) => `bQualification ${key}: ${value}`,
     ),
+    ...Object.entries(summary.info).map(
+      ([key, value]) => `info ${key}: ${String(value)}`,
+    ),
+    ...(summary.info.received === "unavailable" ||
+    summary.info.received === "role-unattainable"
+      ? [
+          "Received metadata and received-namespace authorization remain unverified; residual risk includes omitted received listings.",
+        ]
+      : []),
     `identityBinding: ${summary.identityBinding}`,
     ...Object.entries(summary.fieldPresence).map(
       ([key, present]) => `${key}: ${present ? "yes" : "no"}`,
@@ -50,6 +59,7 @@ export function render(summary: Summary) {
       ([key, value]) => `${key}: ${value}`,
     ),
     `Maximum rolling-60-second attempts: ${String(summary.maximumWindow)}; pacing waits ms: ${String(summary.pacingWait)}. Cap is not achieved throughput. Timeouts are censored; percentile lowSample flags identify maximum-rank estimates.`,
+    "Info scalars additionally use read-only local adapter snapshot inspection; no live MCP client run.",
     "Direct probe only; no #77 product-traffic measurement. Phase 1 never claims full acceptance, activation, or #75/#87 closure.",
     "```json",
     JSON.stringify(summary.metrics),

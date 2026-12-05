@@ -17,7 +17,8 @@ export function enriched(
   return {
     ...item,
     size,
-    last_modified_at: item.type === "dir" ? INFO_NOW - 10 : item.last_modified_at,
+    last_modified_at:
+      item.type === "dir" ? INFO_NOW - 10 : item.last_modified_at,
     path: "/" + [...parents.map((p) => p.name), item.name].join("/"),
     parents,
   };
@@ -35,13 +36,22 @@ export function infoComposition(B = false) {
   const decorateA = (call: Exchange, reply: Reply) => {
     const item = a.items.get(call.params.id ?? 0);
     if (call.route !== "item" || !item || reply.status !== 200) return;
-    const data = enriched(item, a.items, Buffer.byteLength(a.content.get(call.params.id!) ?? ""));
+    const data = enriched(
+      item,
+      a.items,
+      Buffer.byteLength(a.content.get(call.params.id!) ?? ""),
+    );
     return jsonReply({ ...reply.raw, data, private_note: INFO_CANARY });
   };
   a.faults.push(decorateA);
   if (b) {
     b.faults.push((call, reply) => {
-      if (call.route !== "b-item" || call.token !== a.setup.token || reply.status !== 200) return;
+      if (
+        call.route !== "b-item" ||
+        call.token !== a.setup.token ||
+        reply.status !== 200
+      )
+        return;
       const item = b.items.get(call.params.id!);
       if (!item) return;
       return jsonReply({
@@ -58,10 +68,16 @@ export function infoComposition(B = false) {
       });
     });
     a.before.push((call) => {
-      if (call.route !== "init" || !b.writes.some((x) => x.route === "b-share")) return;
+      if (call.route !== "init" || !b.writes.some((x) => x.route === "b-share"))
+        return;
       return jsonReply({
         result: "success",
-        data: { drives: [{ id: 101, role: "admin" }, { id: 202, role: "external" }] },
+        data: {
+          drives: [
+            { id: 101, role: "admin" },
+            { id: 202, role: "external" },
+          ],
+        },
         private_note: INFO_CANARY,
       });
     });
@@ -71,7 +87,13 @@ export function infoComposition(B = false) {
   provider.request = async (...args) => {
     const reply = await request(...args);
     trace.push({
-      call: { route: args[0], method: args[1], params: args[2], body: args[3], token: args[5] },
+      call: {
+        route: args[0],
+        method: args[1],
+        params: args[2],
+        body: args[3],
+        token: args[5],
+      },
       at: a.operator.time.now(),
       reply: structuredClone(reply),
     });

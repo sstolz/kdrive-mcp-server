@@ -237,10 +237,10 @@ it.each(["absent", "invalid", "different", "timeout", "status", "wrong-right"])(
 it("TestBR471_v3_records_and_result_status accepted version histories", () => {
   // [BR id, accepted version, current version, current status, current source]
   const records: [number, number, number, string, string][] = [
-    [464, 3, 4, "status: active", "source: F-058 v1"],
+    [464, 3, 5, "status: pending acceptance", "source: F-059 v1"],
     [466, 3, 3, "status: active", "source: F-057 v3"],
     [471, 3, 6, "status: active", "source: F-058 v3"],
-    [472, 2, 6, "status: active", "source: F-058 v5"],
+    [472, 2, 7, "status: pending acceptance", "source: F-059 v1"],
     [474, 1, 3, "status: active", "source: F-058 v2"],
   ];
   for (const [id, accepted, current, status, source] of records) {

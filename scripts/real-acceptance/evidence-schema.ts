@@ -202,6 +202,7 @@ export function validateSummary(input: unknown): Summary {
     throw new Error("schema size");
   const summary = object(input);
   keys(summary, [
+    "info",
     "bSetup",
     "tokenLostAccount",
     "bQualification",
@@ -226,7 +227,19 @@ export function validateSummary(input: unknown): Summary {
     "pacingWait",
     "localState",
   ]);
-  one(summary.version, [6]);
+  one(summary.version, [7]);
+  const info = object(summary.info);
+  keys(info, ["file", "folder", "received"]);
+  for (const key of ["file", "folder"])
+    one(info[key], ["qualified", "mismatch", "unsupported", "not-run"]);
+  one(info.received, [
+    "qualified",
+    "mismatch",
+    "unsupported",
+    "not-run",
+    "unavailable",
+    "role-unattainable",
+  ]);
   one(summary.bSetup, ["absent", "present"]);
   one(summary.tokenLostAccount, ["none", "A", "B", "both"]);
   const b = object(summary.bQualification);

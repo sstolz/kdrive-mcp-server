@@ -57,7 +57,8 @@ export async function observeInfo(
     return {
       ...real,
       async json(...args: Parameters<typeof real.json>) {
-        if (refuse?.(args[0].target)) throw new Error("synthetic snapshot unavailable");
+        if (refuse?.(args[0].target))
+          throw new Error("synthetic snapshot unavailable");
         const answer = await real.json(...args);
         exchanges.push({
           target: args[0].target,
@@ -71,10 +72,16 @@ export async function observeInfo(
   vi.spyOn(adapterModule, "createKdriveAdapter").mockImplementation((input) => {
     options.push(input);
     const real = createAdapter(input);
-    const inspect = (received: boolean) =>
-      async (ref: { driveId: number; id: number }, location: "live" | "original-trash") => {
+    const inspect =
+      (received: boolean) =>
+      async (
+        ref: { driveId: number; id: number },
+        location: "live" | "original-trash",
+      ) => {
         await before?.();
-        const dependency = received ? real.dependencies.received : real.dependencies;
+        const dependency = received
+          ? real.dependencies.received
+          : real.dependencies;
         const original = await dependency.inspect(ref, location);
         const output = change ? await change(original, received) : original;
         inspections.push({ received, ref, output, at: now() });
@@ -89,6 +96,12 @@ export async function observeInfo(
       },
     };
   });
-  return { options, inspections, exchanges, fallbacks, createAdapter, createTransport };
+  return {
+    options,
+    inspections,
+    exchanges,
+    fallbacks,
+    createAdapter,
+    createTransport,
+  };
 }
-

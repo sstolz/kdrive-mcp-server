@@ -486,9 +486,10 @@ it("TestBR467_v5_direct_call_pacing_and_budget_bounds bounded B scripts", async 
   expect(c.operator.snapshot().elapsed).toBeLessThanOrEqual(2_080_000);
   expect(
     (c.operator.snapshot().bProbeCount + 1) * 6200 + 60_000,
-  ).toBeLessThanOrEqual(376_200);
+  ).toBeLessThanOrEqual(382_400);
   // The conservative table also allocates the single lost-create reconciliation.
-  expect(c.operator.snapshot().bProbeCount + 1).toBe(51);
+  // BR-467 v6 adds one separate post-grant A init (6,200 ms).
+  expect(c.operator.snapshot().bProbeCount + 1).toBe(52);
   expect(c.operator.snapshot().bCleanupCount).toBe(11);
   const cleanup = bComposition();
   let listings = 0,

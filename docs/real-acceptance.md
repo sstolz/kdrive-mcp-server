@@ -193,7 +193,7 @@ loss. Known-target teardown stays bounded; deliberate denial assertions are exem
 ## Public evidence and interpretation
 
 Only `real-acceptance-summary-<run_id>-<run_attempt>-<SHA>/summary.json` is uploaded
-for 30 days. Schema version 5 is bounded to 64 KiB with only fixed enums, numbers,
+for 30 days. Schema version 7 is bounded to 64 KiB with only fixed enums, numbers,
 SHA/run/attempt/date and exactly the BR-472 boolean presence fields. Its mandatory
 `identityBinding` is `init-match`, `first-create-bound`, `contradiction`,
 `unresolved` or `not-attempted`. Presence means a raw property exists, including
@@ -263,8 +263,8 @@ and `1700000000`. Probe restoration is that same single canonical upload and
 its own exact read-back. A placeholder anchor is non-canonical and requires
 owner recovery; CI never repairs an interrupted bootstrap on a later run.
 
-F-057 originally emitted schema 3. F-058 accepts only schema 5 at runtime,
-checkpoints and publication; schemas 2, 3 and 4 are refused. `shareUrl`, `shareFileId`, `shareRight`, `shareValidUntil`
+F-057 originally emitted schema 3. F-059 accepts only schema 7 at runtime,
+checkpoints and publication; earlier schemas are refused. `shareUrl`, `shareFileId`, `shareRight`, `shareValidUntil`
 and `shareAccessBlocked` are presence booleans, replacing `shareEnabled`.
 `shareAbsence` is `not-run | http-404 | null-data | http-4xx | http-5xx |
 object-data | other-2xx | other-status | none`. `shareCleanupAbsence` is
@@ -339,8 +339,9 @@ retain token-loss detection. After A token loss, B disposal continues but the
 final A denial is skipped and cleanup remains unresolved. B token loss stops
 every B call, finalizer included. A and B loss is `tokenLostAccount: both`.
 
-The B probe worst case is 51 of 60 attempts, conservatively 376,200 ms within
-420,000 ms. Cleanup has 12 single-pass attempts, 14 with uncertain-create recovery.
+F-059's pending info extension raises the B probe worst case to 52 of 60
+attempts (8 attempts of margin): 382,400 ms provider time plus one 5,000 ms
+local ceiling is 387,400 ms within 420,000 ms. Cleanup has 12 single-pass attempts, 14 with uncertain-create recovery.
 Operator plus one finalizer share 16 attempts and 160,000 ms, including one
 60-second quiet period after 429. At most one interrupted read and one fresh
 exact validation add two attempts: two-pass bounds are 14/16 attempts and
@@ -439,3 +440,78 @@ an uncertain mutation manually through the script, and never broaden its target.
 AC-12 records each run's `aListing`, `cleanupBlocker`, `disposal` and probe-only
 `denialClass`. Aggregated `b-item` metrics do not identify the phase of a denial.
 Two qualifying actual-main dispatches remain required; no acceptance is claimed here.
+
+## Automated info observation (F-059 v1; pending acceptance)
+
+No new secret, configuration or provisioning is required. After successful
+secret-free PR-CI rehearsal, implementation gate/CI and F-050 v2 review/freeze,
+one protected qualification dispatch on actual main can supply metadata
+acceptance evidence for #75. The retained `make kdrive-info-acceptance` is
+synthetic-only regression, not an acceptance procedure, and owns no real-token AC.
+
+The observation reuses three exact parsed JSON envelopes obtained with A's token:
+the timestamp child's identity/parent/type/content-verified read-back before its
+next version upload, the verified A prefix ancestry response immediately before
+the timestamp mutation, and the active B run-folder direct response after granted
+share and visible-write proof. Received listing absence does not exclude it.
+Only one extra A `init` is permitted after grant and before revocation, solely for
+received-role normalization. It is charged once as `init` in the B probe row,
+with existing pacing, 5,000 ms deadline, 429/stop and A token-loss policy.
+
+A probe-only in-memory bridge re-serializes each whole parsed envelope without
+edits and calls the compiled production adapter's actual live inspection. It
+admits only the exact item GET and, for received, one init replay; credentials
+must be the fixed non-secret placeholder. There is no forwarding, mutation,
+listing or download. At most four local exchanges share one 5,000 ms ceiling.
+Local exchanges never enter upstream request metrics. Synthesized HTTP status
+and headers supply no real transport/header evidence. This proves scalar
+conversion, not real received-namespace MCP authorization when listings omit
+items (#168); synthetic policy/MCP parity remains mandatory.
+
+With B present, reserve its init attempt and the local ceiling in B's probe row
+before starting. All inspection follows the post-grant init and precedes
+revocation. If no init runs (share not granted/ineligible or interrupted), inspect
+available file/folder samples at B-probe end before cleanup, under the same single
+reservation and do-not-start rule. Interrupted received remains `not-run`.
+With B absent, inspect after A probes in A's row: the conservative provider bound
+853,600 ms plus 5,000 ms is 858,600 ms within 900,000 ms. Charge local work once;
+never borrow cleanup capacity or reset counters. Whole-operator caps stay
+252 attempts/2,080,000 ms and B cleanup stays 16 attempts/160,000 ms.
+
+Schema 7 retains schema 6's B conjunction and adds exactly `info.file`,
+`info.folder` and `info.received`. File/folder values are `qualified`, `mismatch`,
+`unsupported` or `not-run`. Received additionally permits `unavailable` for
+absent setup or a completed unavailable share, and `role-unattainable` only after
+adapter refusal with a complete valid init and absent external role or
+unattainable shared path/consistent chain. Invalid init is `unsupported`, never
+role absence. A complete adapter output always follows normal comparison even
+when a raw role/path predicate says unattainable. Conversion/identity mismatch
+wins over unsupported metadata. Required unsupported dates, or file sizes, cannot
+qualify merely by converting to null. Every folder expects null size.
+
+The file must match known bytes and harness-written seconds; this establishes
+field name, numeric shape and write/read symmetry. Independent seconds-unit
+evidence comes from the prefix folder date's inclusive
+`1700000002..operatorClockSeconds + 86400` window, captured at that read.
+Millisecond-now, centisecond-now, zero or propagated old timestamps cannot
+qualify that window; unsupported provenance may keep this AC open indefinitely.
+The received folder uses the generic whole-seconds oracle without this window.
+
+Only completed closed enums are checkpointed and rendered. Raw snapshots never
+enter journals, private durable B state, artifacts or logs; they are discarded
+following inspection. Finalizer recovery retains completed outcomes and leaves
+unsampled/interrupted checks `not-run`, without re-reading snapshots or repeating
+init. Metadata outcomes alone never alter provider success, revocation or disposal.
+If cleanup is unresolved, follow the existing A/B recovery procedures above.
+A mismatch/unsupported outcome with clean cleanup needs a sanitized observation
+and reviewed diagnosis, never a repeated timestamp write or changed window.
+
+F-050 AC-09 additionally requires successful dispatch, every A-only probe
+qualified (including timestamp and anchor), no token loss/429, clean A cleanup,
+B qualified with clean cleanup when present or pending setup when absent,
+file/folder qualified and received qualified or unavailable or role-unattainable.
+Either latter outcome requires an explicit unverified received metadata and
+authorization residual-risk statement. B present but not qualified cannot pass
+this AC. Record actual SHA, date, invocation and every F-050 AC in #75, then
+curate a sanitized observation with its evidence link. No observation or #75
+closure is claimed by this implementation; unsupported or not-run stays open.
