@@ -29,8 +29,9 @@ with no credential, authorization or write change. Drafted against the supplied 
 with 100/200 ms waits. `src/read-retry.ts` uses a private WeakMap, never arbitrary
 error properties. BR-090 owns redaction, not retry eligibility. BR-193 owns
 transport timeouts, BR-196 the adapter/error mapping, and BR-216 v3 counts
-attempts at entry into each read `hop()`. No independent review, freeze,
-implementation or passing test is claimed by this draft.
+attempts at entry into each read `hop()`. The supplied round-1 spec review is
+addressed under Stress-test; no approval, freeze, implementation or passing
+test is claimed by this draft.
 
 ## Scope
 
@@ -47,10 +48,10 @@ Only production GETs reached by an admitted tool/resource read qualify:
 
 | Route factory / transport | Read | Deadline retry boundary |
 | --- | --- | --- |
-| `routes.item`, `routes.children` | Live metadata / children page | Before response headers |
-| `routes.init` | Drive/role lookup, including received reads | Before response headers |
-| `routes.search`, `routes.recents`, `routes.myShared`, `routes.sharedWithMe` | Collection page | Before response headers |
-| `routes.trash` | Trashed metadata used by policy | Before response headers |
+| `routes.item`, `routes.children` | Live metadata / children page | Own request deadline after `hop()` entry, headers or buffered body |
+| `routes.init` | Drive/role lookup, including received reads | Own request deadline after `hop()` entry, headers or buffered body |
+| `routes.search`, `routes.recents`, `routes.myShared`, `routes.sharedWithMe` | Collection page | Own request deadline after `hop()` entry, headers or buffered body |
+| `routes.trash` | Trashed metadata used by policy | Own request deadline after `hop()` entry, headers or buffered body |
 | `routes.download`, allowed storage redirect hop | Descriptor probe or exact ranged content open | Before final download headers / body handoff |
 
 There is no versions GET in the current route table; uploading a version is a
@@ -61,9 +62,10 @@ Read-only policy checks before a mutation may qualify before commit; a
 mutation execution never qualifies and committed gate work remains detached
 from navigation cancellation as before.
 
-For JSON, receipt of response headers closes deadline retry eligibility even
-if no body bytes have arrived; a stalled or partially buffered JSON body is
-not retried. For downloads, the original API request and its permitted storage
+For JSON GETs, the request's own timer can qualify at any point after
+`hop()` entry, while awaiting headers or buffering an empty or partial body.
+`json()` buffers the entire body before returning an envelope; no body reader
+is handed to an internal consumer, so those body stalls are replay-safe. For downloads, the original API request and its permitted storage
 hop share one 5,000 ms open deadline. A completed 302 intermediary is not the
 final headers: a timeout while awaiting the storage response can retry the
 whole logical open, with fresh redirect validation and no token sent to
@@ -77,12 +79,16 @@ remain mandatory.
 ### Trigger, composition and budget
 
 A private, unforgeable out-of-band deadline classification is created only
-when the transport's own 5,000 ms timer wins while awaiting headers of an
-eligible GET. Waiting in the limiter alone, external cancellation, invocation
-timeout, DNS/address refusal, TLS/network errors, status failures, body/idle
+when the transport's own 5,000 ms timer wins after entry into an eligible
+JSON GET's `hop()` (headers or buffered body), or before final download
+headers within the download boundary above. Waiting in the limiter alone, external cancellation, invocation
+timeout, DNS/address refusal, TLS/network errors, status failures, download body/idle
 timeouts, size/encoding/envelope failure and invalid redirects cannot create
 it. A timer expiring during DNS/connect before headers can qualify once the
-request has entered `hop()`. Cancellation/deadline liveness is rechecked before
+request has entered `hop()`. Track an explicit entered-`hop()` flag separately
+from the timer cause: `Call` starts its timer before `limiter.acquire`, whose
+queue rejection uses the same timeout cause; that cause alone is insufficient.
+Cancellation/deadline liveness is rechecked before
 any restart. Thrown getters, messages, names or `code` fields never establish
 eligibility. A late response cannot change a settled attempt.
 
@@ -99,19 +105,21 @@ transport retry loop. Existing `retry=false` callers remain non-retrying.
 `Invocation.deadline` is an absolute `performance.now()` deadline, set to
 admission time + 10,000 ms in `src/navigation.ts`; its controller owns timeout,
 cancellation and close. A deadline restart requires remaining time **at least
-100 ms**, measured after existing `before` authorization and immediately
+2,000 ms**, measured after existing `before` authorization and immediately
 before the restart, a live invocation, a free logical-start allowance and
 available shared dependency/page budgets. Recheck after asynchronous work;
-100 ms is an admission minimum, not a promise of completion. Waiting in the
+2,000 ms is an admission minimum, not a promise of completion. Waiting in the
 transport queue consumes this time. The new attempt retains the fixed
 5,000 ms transport timer, but invocation cancellation cuts it short: effective
 available time is `min(5,000 ms, invocation remaining time)`. No invocation
 extension or timer reset occurs. A full additional 5,000 ms requirement would
 usually prevent any retry after the first timeout in a 10,000 ms invocation.
 
-An internal invocation-owned read context carries the absolute deadline and
-abort signal from navigation through composition to production JSON/open
-work; it is not configuration and changes no MCP schema or frozen public
+An explicit internal per-invocation parameter carries the invocation-owned
+read context (absolute deadline and abort signal) from navigation through
+composition to production JSON/open work. `bounded()` captures `inv` at entry
+and passes that captured context through each start; the adapter never reads
+the mutable `current` to discover its context; it is not configuration and changes no MCP schema or frozen public
 policy-port arguments. It must remain associated with the originating call,
 never a mutable process-global current signal that a late continuation could
 borrow from a later invocation. JSON work in that context aborts sockets and
@@ -129,8 +137,15 @@ it must not make `brandedRead` classify timeout as HTTP status failure. When
 retry is unavailable or exhausted, preserve the current unbranded adapter
 `Error("READ_UNAVAILABLE")` mapping: navigation policy/content port failures
 map to `ACCESS_DENIED`, not a newly introduced client `READ_UNAVAILABLE`.
-Exhausted trusted HTTP statuses still map to `READ_UNAVAILABLE`. Invocation
-timeout wins as `REQUEST_TIMEOUT`; cancellation/close retain existing mapping,
+The final client code follows the last start's failure, not an earlier
+retry cause: 503/503/timeout yields `ACCESS_DENIED`, whereas
+timeout/503/503 yields `READ_UNAVAILABLE`. Exhausted trusted HTTP statuses
+still map to `READ_UNAVAILABLE`. These existing-case mappings do not change.
+A newly admitted deadline retry that is cut off by the invocation budget
+yields `REQUEST_TIMEOUT`: this deliberately changes the same read's former
+prompt deadline outcome (`ACCESS_DENIED` through the `contentFailure` fallback)
+to invocation timeout, consistently with the owner's bounded-retry decision.
+Invocation timeout wins as `REQUEST_TIMEOUT`; cancellation/close retain existing mapping,
 shared-limit exhaustion remains `LIMIT_EXCEEDED`, and failed pagination
 publishes no partial batch or reusable continuation (BR-081). Existing content
 body failures retain their current content error codes.
@@ -148,28 +163,15 @@ report key, counter dimension, payload or numerical report bound is added.
 - Raising deadlines, retrying writes, changing mutation BR-267/268/269 or
   terminal no-replay BR-248 v2, or reconciling uncertain writes.
 - Retrying startup/recording, streamed bodies, arbitrary network failures,
-  post-header JSON deadlines or introducing a versions route.
+  download post-final-header deadlines or introducing a versions route.
 - New configuration, telemetry schemas, real-run acceptance or release.
 
 ## Business rules
 
-- **BR-088 v2** — The central helper permits only trusted 429/5xx failures or
-  an eligible pre-header transport deadline to cause retries, with at most
-  three logical starts total and one deadline-caused restart, inside existing
-  authorization and shared limits. Verified by: AC-01, AC-02, AC-04, AC-05.
-- **BR-193 v2** — The 5,000 ms JSON/open/body deadlines retain their phase
-  boundaries; only eligible pre-header GET expiry receives the private
-  deadline classification, and invocation-associated JSON/open work destroys
-  sockets and cancels queued admission on its invocation abort. Verified by:
-  AC-01, AC-03, AC-06, AC-07.
-- **BR-196 v2** — The adapter never retries; deadline classification is
-  private and distinct from HTTP-status branding, preserving existing final
-  client error mapping and fixed payload-free errors. Verified by: AC-08,
-  AC-09, AC-10.
-- **BR-482 v1** — A deadline restart starts only with at least 100 ms of the
-  originating invocation remaining after authorization and with live signal
-  and shared budgets; it cannot extend that invocation. Verified by: AC-04,
-  AC-06, AC-07.
+- **BR-088 v2** — The central read helper retries only a trusted normalized pre-body HTTP 429 or 500–599 failure, or a privately classified eligible GET deadline under F-060 (JSON headers or buffered body after hop() entry; downloads before final headers, excluding intermediary-body draining). Each logical helper call has at most three starts total across all causes and at most one deadline-caused restart. A deadline restart is immediate; HTTP-status retries retain 100 ms after start 1 and 200 ms after start 2. Every start obeys the existing authorization hooks, retry opt-out, dependency/page caps and invocation limits; deadline restart admission additionally obeys BR-482 v1. The adapter has no retry loop. Eligibility is limited to the route/phase table in F-060; body readers, mutations, preflight and recording never gain deadline retries. Verified by: AC-01, AC-02, AC-04, AC-05.
+- **BR-193 v2** — Each JSON request completes, body included, within 5,000 ms; each download open reaches final response headers, both permitted hops included, within 5,000 ms; each body read settles within 5,000 ms. Only expiry of the request's own transport timer after an eligible JSON GET enters hop() (headers or buffered body), or while awaiting headers of an eligible entered download GET before final headers, receives the private deadline classification of F-060. An explicit entered-hop flag distinguishes eligible expiry from queue-only expiry with the same timeout cause; draining an intermediary response and post-final-download-header/body-reader timeouts never receive it. A completed intermediary 302 does not close eligibility while awaiting storage headers. An explicit internal per-invocation parameter carries the context captured at bounded() entry to JSON/open work; the adapter never reads mutable current for context. Invocation-associated JSON/open requests cancel queued admission and destroy owned sockets immediately on the originating invocation signal; calls without that context retain their existing deadlines. Every timeout still rejects with the fixed failure of BR-196 v2 and cleans up owned timers, sockets and limiter slots, except a successfully handed-off body reader retains its existing ownership until close/EOF/failure/idle expiry. Verified by: AC-01, AC-03, AC-06, AC-07.
+- **BR-196 v2** — The adapter never retries. It preserves all HTTP-status, missing/envelope and fixed-error mapping provisions of BR-196's accepted v1 rule, except an eligible GET transport deadline (JSON headers or buffered body after hop() entry; downloads before final headers, excluding intermediary-body draining) also carries private out-of-band retry classification under F-060. That classification is not HTTP-status branding, is never inferred from thrown properties, and leaves the adapter message exactly READ_UNAVAILABLE. On no retry or exhaustion, navigation maps that deadline failure to the existing ACCESS_DENIED; exhausted trusted HTTP-status failures remain READ_UNAVAILABLE. The final client code follows the last start's failure: 503/503/timeout yields ACCESS_DENIED and timeout/503/503 yields READ_UNAVAILABLE. Invocation timeout wins as REQUEST_TIMEOUT, including an admitted deadline retry cut off by the invocation budget; this deliberately replaces that read's former prompt deadline ACCESS_DENIED via contentFailure fallback, consistently with the owner's bounded-retry decision. Existing-case body errors, cancellation/close, shared-limit and preflight mapping remain unchanged. No rejection or diagnostic contains provider content, headers, URLs, identifiers, cursors, tokens or dependency-error payloads. Preflight, recording and mutation execution gain no deadline retries. Verified by: AC-08, AC-09, AC-10.
+- **BR-482 v1** — A central deadline-caused read restart starts only when its originating invocation is live, authorization has completed successfully, at least 2,000 ms remain until its absolute monotonic deadline immediately before the start, and its logical-start and existing shared dependency/page budgets permit the start. The restart charges those existing budgets, retains the fixed 5,000 ms transport deadline and ends no later than invocation cancellation; it never extends or resets the 10,000 ms invocation budget. Its read context belongs to the originating invocation and cannot be borrowed from another invocation. A call without that context cannot start a deadline retry. Verified by: AC-04, AC-06, AC-07.
 
 Unchanged regression contracts: BR-081 v1, BR-082 v1, BR-084 v1, BR-090 v1,
 BR-195 v1, BR-216 v3, BR-217 v2 and the mutation no-replay rules. They receive
@@ -193,8 +195,10 @@ navigation), `tests/kdrive/adapter-deadline.test.ts` (phase/cleanup),
 
 - **AC-01 (BR-088 v2, BR-193 v2)** — Given each eligible route in the table,
   including children and received init through production adapter navigation,
-  when headers stall at 4,999 ms, then no restart occurs; when the 5,000 ms
-  timer fires and a second start answers promptly within the invocation,
+  when an eligible request stalls at 4,999 ms, then no restart occurs; for
+  JSON repeat before headers and after headers with zero or partial buffered
+  body, and for downloads before final headers. When the 5,000 ms timer fires
+  and a second start answers promptly within the invocation,
   then exactly two logical starts occur and the ordinary successful output
   is returned, with the original socket destroyed and slot released before
   restart. Verify `TestBR088_v2_deadline_route_matrix` and
@@ -208,24 +212,27 @@ navigation), `tests/kdrive/adapter-deadline.test.ts` (phase/cleanup),
   `TestBR088_v2_mixed_causes_share_three_starts`; keep the existing status-only
   retry matrix as characterization coverage.
 - **AC-03 (BR-193 v2)** — Given JSON headers followed by zero or partial body
-  then a stall, a stalled 302 body, a download after final headers, a body
-  reader before its first byte, and a reader after returning bytes, when their
-  applicable deadline/idle timer fires, then no deadline retry or body replay
-  occurs and existing cleanup/error behavior remains. Given a completed 302
+  then a stall after `hop()` entry, when the request's own 5,000 ms timer
+  fires with admission conditions satisfied, then one central deadline retry
+  occurs; a prompt successful second start returns the complete JSON result. Given a stalled 302 body, a
+  download after final headers, a body reader before its first byte, and a
+  reader after returning bytes, when their applicable deadline/idle timer
+  fires, then no deadline retry or body replay occurs and existing
+  cleanup/error behavior remains. Given a completed 302
   then storage headers stalling, when the open deadline fires, then one
   permitted restart begins again at the API route, revalidates the redirect
   and withholds the token from storage. Verify
   `TestBR193_v2_phase_and_stream_exclusions`.
-- **AC-04 (BR-088 v2, BR-482 v1)** — Given 99 ms, exactly 100 ms and 101 ms
+- **AC-04 (BR-088 v2, BR-482 v1)** — Given 1,999 ms, exactly 2,000 ms and 2,001 ms
   remaining after `before` completes, when a deadline restart is considered,
   then it starts zero, one and one times respectively. Given authorization
-  consumes an initially sufficient remainder to 99 ms or denies access, or
+  consumes an initially sufficient remainder to 1,999 ms or denies access, or
   the 512-call/five-list budget has been exhausted, then no protected retry
   starts; limits retain `LIMIT_EXCEEDED`, and denial retains its existing
   result. Verify `TestBR482_v1_remaining_budget_boundary` and
   `TestBR088_v2_retry_charges_shared_limits_and_authorizes`.
 - **AC-05 (BR-088 v2)** — Given a completed preceding GET inside `describe`
-  or a received port, when the later GET reaches an eligible header deadline,
+  or a received port, when the later GET reaches an eligible request deadline,
   then replay is one central logical start, its preceding GETs are counted
   again, all content authorization hooks run again, and no nested transport
   retry occurs. A `retry=false` call has one start. Verify
@@ -243,14 +250,23 @@ navigation), `tests/kdrive/adapter-deadline.test.ts` (phase/cleanup),
   delayed continuation resolves, then A starts no retry or protected request
   using B's context and cannot abort B; B retains its own original deadline.
   Verify `TestBR482_v1_context_is_owned_by_originating_invocation`.
-- **AC-08 (BR-196 v2)** — Given exhausted header deadlines or insufficient
-  remaining time, exhausted HTTP 503s, body-read failure and invocation
-  timeout, when actual tool/resource responses are serialized, then they
-  retain respectively the baseline deadline `ACCESS_DENIED`, HTTP
-  `READ_UNAVAILABLE`, existing content-body code and `REQUEST_TIMEOUT`, with
-  no partial batch/content or reusable continuation. A successful retry
-  returns the normal complete result. Verify
-  `TestBR196_v2_deadline_and_status_client_mapping`.
+- **AC-08 (BR-196 v2)** — Given the cases below, when actual tool/resource
+  responses are serialized, then the code follows the last start's failure
+  unless invocation timeout wins, with no partial batch/content or reusable
+  continuation. Verify `TestBR196_v2_deadline_and_status_client_mapping`.
+
+  | Case | Expected client result |
+  | --- | --- |
+  | Eligible request deadline, no retry allowance or less than 2,000 ms remaining | `ACCESS_DENIED` (baseline deadline mapping) |
+  | Deadline/deadline, retry allowance exhausted before invocation expiry in synthetic time | `ACCESS_DENIED` |
+  | 503/503/timeout | `ACCESS_DENIED` (last start's deadline) |
+  | timeout/503/503 | `READ_UNAVAILABLE` (last start's trusted status) |
+  | Exhausted HTTP 503s | `READ_UNAVAILABLE` |
+  | Download body-read failure | Existing content-body code |
+  | Invocation timeout without a deadline retry | `REQUEST_TIMEOUT` (existing mapping) |
+  | Deadline retry admitted with at least 2,000 ms, then cut off by invocation budget | `REQUEST_TIMEOUT` (deliberate consequence: formerly the first deadline returned `ACCESS_DENIED`) |
+  | Successful retry | Normal complete result |
+
 - **AC-09 (BR-196 v2)** — Given forged errors with throwing getters for
   message/name/code/status and a copied deadline-looking object, ordinary
   network/TLS errors, queue-only deadline expiry, invalid envelope/redirect
@@ -274,7 +290,8 @@ navigation), `tests/kdrive/adapter-deadline.test.ts` (phase/cleanup),
   `TestBR217_v2_recovered_timeout_keeps_rate_limited_event`.
 
 Before implementation, characterize unchanged 429/5xx schedules, error mapping,
-body exclusions, mutation no-replay and observer timing on the base SHA. Add
+download body exclusions, mutation no-replay and observer timing on the base
+SHA. Add
 new behavior tests and record their actual failing results before code. The
 orchestrator runs Docker/Make checks and CI, then repeats the scoped tests
 with verbose output on the actual merged main SHA and records AC results and
@@ -291,24 +308,39 @@ real run is required for F-060.
 - Retain 5,000 ms per request and 10,000 ms per invocation, following the owner
   decision. Reject raising either deadline: it changes latency/budget contracts
   and is not authorized by option (c).
-- Choose at least 100 ms remaining rather than a full new 5,000 ms window;
-  the latter normally disables recovery. Reject retry with any positive
-  remainder: it starts work with effectively no opportunity to finish. The
-  100 ms value is a conservative admission policy, not a measured latency
-  guarantee; the 1,881 ms measurement maximum proves no minimum retry window.
-- Choose pre-header expiry, including waiting for the storage hop's final
-  headers, rather than JSON body-completion retry or stream restart. This is
-  conservative even for buffered JSON and cannot repair every observed
-  timeout because the owner evidence lacks phase information. Reject replay
-  merely because no byte reached the MCP client: internal consumers may
-  already have a body reader or partially consumed a representation.
+- Choose at least 2,000 ms remaining, above the supplied measurement's
+  1,881 ms maximum (approximately 600 requests across five runs; #77 comment
+  7442230244). This permits a measured-scale recovery opportunity without
+  promising completion on the owner's workload. Reject the proposed 100 ms
+  minimum: it is permissive relative to the measured latency and admits
+  retries with little opportunity to finish. Reject any positive remainder
+  for the same reason. Reject a full new 5,000 ms window: it normally disables
+  recovery within the unchanged invocation budget.
+- Choose JSON GET eligibility whenever its own timer fires after `hop()`
+  entry, including buffered-body stalls: `json()` buffers the entire body
+  before returning, so there is no internal body-reader handoff to prevent
+  replay. Reject the former pre-header-only JSON restriction: it could miss
+  the observed large children-page stall without a replay-safety benefit.
+  Downloads retain the pre-final-header boundary and exclude draining a 302
+  body; replaying a handed-off or partially consumed stream remains excluded.
+- Preserve today's client codes for existing failure cases and follow the
+  last start's failure for mixed causes. Deliberately return `REQUEST_TIMEOUT`
+  if an admitted deadline retry reaches the invocation budget, where the read
+  previously returned prompt `ACCESS_DENIED` via `contentFailure` fallback.
+  This is the owner-decision-consistent cost of spending the remaining budget
+  on recovery; reject preserving the first deadline's code after invocation
+  timeout, because invocation timeout retains precedence. The 2,000 ms
+  admission threshold limits low-opportunity retries but cannot guarantee
+  success or prevent this explicit consequence.
 - Retain the three-start status retry contract with one deadline restart
   inside it. Reject two starts total: it unnecessarily removes existing
   429/5xx recovery. Reject independent three-start and two-start loops: their
   multiplication amplifies load and obscures shared bounds.
 - Keep retries in `bounded`, including its `before` hook, rather than the
   transport: central ownership preserves budgets and content authorization.
-  Carry invocation context internally without widening public policy ports.
+  Carry the context captured as `inv` at `bounded()` entry via an explicit
+  internal per-invocation parameter without widening public policy ports.
+  Track `hop()` entry explicitly so a queue-only timeout never qualifies.
   Reject a process-global signal and retry without context: stale work must
   not inherit a later call's authority or lifetime.
 - Version BR-088, BR-193 and BR-196 because their purposes remain; add BR-482
@@ -322,8 +354,23 @@ real run is required for F-060.
 
 ## Stress-test
 
-No independent spec review has run in this authoring phase. The choices above
-resolve the drafting questions; a fresh reviewer must test ambiguity, scope,
-AC verification, invocation-context ownership and error mapping before freeze.
-Record each actual finding and its retained/rejected disposition here in the
-review-fix phase; no review verdict or evidence identifier is fabricated.
+- **77-spec-review-2-reviewer #1 — retained.** JSON GET eligibility now
+  includes its own timer firing after `hop()` entry during headers or buffered
+  body; downloads retain their pre-final-header boundary. Updated BR-193 v2,
+  BR-088 v2, AC-01 and AC-03; JSON buffering makes replay safe.
+- **77-spec-review-2-reviewer #2 — retained with the orchestrator's selected
+  threshold.** Require at least 2,000 ms, above the measured 1,881 ms maximum;
+  update BR-482 v1 and AC-04 boundaries. Reject 100 ms in Decisions. Scope,
+  Decisions, BR-196 v2 and AC-08 explicitly state `REQUEST_TIMEOUT` when an
+  admitted retry reaches the invocation budget, versus the former prompt
+  `ACCESS_DENIED` deadline result; existing-case codes remain unchanged.
+- **77-spec-review-2-reviewer #3 — retained.** Specify last-start failure
+  mapping; AC-08 covers 503/503/timeout as `ACCESS_DENIED` and
+  timeout/503/503 as `READ_UNAVAILABLE`.
+- **77-spec-review-2-reviewer #4 — retained.** Require an explicit entered-hop
+  flag independent of the timer cause and an explicit internal per-invocation
+  parameter based on the `inv` captured at `bounded()` entry; never obtain
+  adapter context by reading mutable `current`.
+- **77-spec-review-2-reviewer #5 — retained.** Update the BR index allocation
+  and add pending F-060 rows for BR-088 v2, BR-193 v2, BR-196 v2 and BR-482 v1
+  in this spec PR. Drafts are amended in place without additional version bumps.

@@ -1,6 +1,6 @@
 # Business-rule index
 
-All **479 allocated rules** (BR-218–BR-233 belong to F-015, BR-234–BR-259 to F-016, BR-260–BR-278 to F-017, BR-279–BR-289 to F-018, BR-290 and BR-292–BR-314 to F-019, BR-315–BR-321 to F-020, BR-322–BR-327 to F-021, BR-328–BR-340 to F-022, BR-341–BR-352 to F-023, BR-353–BR-375, BR-378 and BR-379 to F-024, BR-380–BR-388 to F-026, BR-389–BR-392 to F-027, BR-291, BR-305–BR-311 and BR-393–BR-395 to F-028 (#3; reserved for this work by F-019 as archive #109), BR-396–BR-398 to F-029 (#25), BR-399–BR-403 to F-030 (#23), BR-404–BR-410 to F-031 (#31), BR-411 to F-032 (#33), BR-412–BR-420 to F-034 (#4), BR-421 and BR-422 to F-035 (#46), BR-423–BR-426 to F-040 (#47 lot D), BR-427 to F-041 (#47 lot E), BR-428–BR-430 to F-042 (#42); BR-431–BR-433 to F-024 v4 (#91); BR-434–BR-435 to F-048 (#110); BR-436–BR-437 to F-050 (#75, accepted); BR-438–BR-439 to F-051 (#77, accepted); BR-440–BR-442 to F-052 (#72, accepted); BR-443–BR-446 to F-053 (#73, accepted); BR-447–BR-448 to F-054 (#139, accepted); BR-449–BR-451 to F-055 (#74, accepted); BR-452–BR-459 to F-056 (#101, accepted); BR-460–BR-474 to F-057 (#87, accepted); BR-475–BR-478 to F-058 (#87, accepted); BR-479–BR-481 to F-059 (#75, accepted); BR-376 and BR-377 were withdrawn in F-024 v2, were never accepted, have no record and are never reused) now have a canonical record with YAML metadata, Rule,
+All **480 allocated rules** (BR-218–BR-233 belong to F-015, BR-234–BR-259 to F-016, BR-260–BR-278 to F-017, BR-279–BR-289 to F-018, BR-290 and BR-292–BR-314 to F-019, BR-315–BR-321 to F-020, BR-322–BR-327 to F-021, BR-328–BR-340 to F-022, BR-341–BR-352 to F-023, BR-353–BR-375, BR-378 and BR-379 to F-024, BR-380–BR-388 to F-026, BR-389–BR-392 to F-027, BR-291, BR-305–BR-311 and BR-393–BR-395 to F-028 (#3; reserved for this work by F-019 as archive #109), BR-396–BR-398 to F-029 (#25), BR-399–BR-403 to F-030 (#23), BR-404–BR-410 to F-031 (#31), BR-411 to F-032 (#33), BR-412–BR-420 to F-034 (#4), BR-421 and BR-422 to F-035 (#46), BR-423–BR-426 to F-040 (#47 lot D), BR-427 to F-041 (#47 lot E), BR-428–BR-430 to F-042 (#42); BR-431–BR-433 to F-024 v4 (#91); BR-434–BR-435 to F-048 (#110); BR-436–BR-437 to F-050 (#75, accepted); BR-438–BR-439 to F-051 (#77, accepted); BR-440–BR-442 to F-052 (#72, accepted); BR-443–BR-446 to F-053 (#73, accepted); BR-447–BR-448 to F-054 (#139, accepted); BR-449–BR-451 to F-055 (#74, accepted); BR-452–BR-459 to F-056 (#101, accepted); BR-460–BR-474 to F-057 (#87, accepted); BR-475–BR-478 to F-058 (#87, accepted); BR-479–BR-481 to F-059 (#75, accepted); BR-482 to F-060 (#77, draft, pending acceptance); BR-376 and BR-377 were withdrawn in F-024 v2, were never accepted, have no record and are never reused) now have a canonical record with YAML metadata, Rule,
 Rationale, concrete Given / When / Then Examples, Verification and History. Every
 new record begins its initial BR version1; BR-042 is now version2 under F-003 v2; BR-024 and BR-100
 version 2 were accepted with F-010 (#21) on main `3fc14c3`. BR-010, BR-012 and BR-014 v2 and BR-015 v3
@@ -1350,3 +1350,15 @@ and file, folder and received info all `qualified`.
 | [BR-464](BR-464.md) | v5      | Bounded local adapter exception                          | Active |
 | [BR-467](BR-467.md) | v6      | Single-row local reservation and 52-attempt B worst case | Active |
 | [BR-472](BR-472.md) | v7      | Schema-v7 closed info outcomes                           | Active |
+
+### F-060 v1 — Read deadline retry (#77; draft)
+
+[F-060 v1](../features/F-060-read-deadline-retry.md) is a draft. These proposed
+versions are pending acceptance; BR-088 v1, BR-193 v1 and BR-196 v1 remain active.
+
+| Rule                | Version | Scope                                                                                    | Status                    |
+| ------------------- | ------- | ---------------------------------------------------------------------------------------- | ------------------------- |
+| [BR-088](BR-088.md) | v2      | One eligible deadline restart within three central starts                                | Draft; pending acceptance |
+| [BR-193](BR-193.md) | v2      | JSON header/body and pre-final-header download deadlines; originating invocation context | Draft; pending acceptance |
+| [BR-196](BR-196.md) | v2      | Private deadline classification, last-start mapping and invocation-timeout precedence    | Draft; pending acceptance |
+| [BR-482](BR-482.md) | v1      | At least 2,000 ms remaining after authorization; original invocation budget              | Draft; pending acceptance |
