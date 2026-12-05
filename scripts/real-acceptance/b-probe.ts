@@ -486,7 +486,8 @@ export class BProbe {
       throw new Error("shared listing incomplete");
     return reply.cursor;
   }
-  private sharedContradictions(values: unknown[]) {
+  private sharedContradictions(values: unknown[], ids: Set<number>) {
+    const seen = new Set(ids);
     for (const value of values) {
       if (!value || typeof value !== "object" || Array.isArray(value)) continue;
       const item = object(value);
@@ -496,8 +497,13 @@ export class BProbe {
         typeof item.type !== "string"
       )
         continue;
-      if (item.id !== this.state.folder || item.type !== "dir")
+      if (
+        item.id !== this.state.folder ||
+        item.type !== "dir" ||
+        seen.has(item.id)
+      )
         throw new VisibilityContradiction();
+      seen.add(item.id);
     }
   }
   private sharedEntries(
@@ -506,13 +512,11 @@ export class BProbe {
     ids: Set<number>,
     visibility: boolean,
   ) {
-    if (visibility) this.sharedContradictions(values);
+    if (visibility) this.sharedContradictions(values, ids);
     for (const value of values) {
       const item = object(value),
         id = numeric(item.id);
       numeric(item.drive_id);
-      if (ids.has(id) && visibility && item.drive_id === this.state.drive)
-        throw new VisibilityContradiction();
       if (
         ids.has(id) ||
         !["dir", "file"].includes(String(item.type)) ||
@@ -718,8 +722,10 @@ export class BProbe {
         dispatched,
         deadline,
       );
-    } catch {
-      return this.operator.stopped ? "stop" : "retry";
+    } catch (error) {
+      return error instanceof OperatorBound || this.operator.stopped
+        ? "stop"
+        : "retry";
     }
     if ([401, 403, 404].includes(reply.status))
       return String(reply.status) as "401" | "403" | "404";

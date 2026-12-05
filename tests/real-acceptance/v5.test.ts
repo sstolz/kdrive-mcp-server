@@ -1,12 +1,236 @@
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { bComposition } from "./b-double.ts";
 import { BProbe, type BState } from "../../scripts/real-acceptance/b-probe.ts";
-import { Operator } from "../../scripts/real-acceptance/operator.ts";
+import {
+  Operator,
+  OperatorBound,
+} from "../../scripts/real-acceptance/operator.ts";
 import { Journal } from "../../scripts/real-acceptance/probe.ts";
 import { B_ENUMS } from "../../scripts/real-acceptance/b-protocol.ts";
 import { validateSummary } from "../../scripts/real-acceptance/evidence-schema.ts";
 import { publish } from "../../scripts/real-acceptance/evidence.ts";
 import { githubDouble } from "./support.ts";
+
+function revocationRead(c: ReturnType<typeof bComposition>) {
+  return (
+    c.writes.some((x) => x.route === "b-access-delete") &&
+    !c.operator.snapshot().bFinalizing
+  );
+}
+
+it.each([200, 401, 403, 404, 503, 429, 302, "transport", "timeout"])(
+  "TestBR461_v5_two_secret_admission_and_b_setup post-denial init %s",
+  async (fault) => {
+    const c = bComposition();
+    const reads: number[] = [],
+      inits: number[] = [];
+    c.before.push((x) => {
+      if (
+        x.route === "b-item" &&
+        x.token === c.setup.token &&
+        revocationRead(c)
+      )
+        reads.push(c.operator.time.now());
+    });
+    c.a.before.push((x) => {
+      if (x.route !== "init") return;
+      inits.push(c.operator.time.now());
+      if (!revocationRead(c)) return;
+      if (fault === "timeout") {
+        void c.operator.time.sleep(5000);
+        throw new Error("synthetic-init-timeout");
+      }
+      if (fault === "transport") throw new Error("synthetic-init-transport");
+      return { status: Number(fault) };
+    });
+    const summary = await c.summary();
+    expect(summary.bQualification).toMatchObject({
+      revocation: fault === 200 ? "proven" : "not-proven",
+      denialClass: "401",
+      aListing: "listed",
+    });
+    expect(summary.tokenLostAccount).toBe(fault === 401 ? "A" : "none");
+    expect(reads).toHaveLength(1);
+    expect(inits).toHaveLength(2);
+    expect(inits[1]! - reads[0]!).toBe(1200);
+  },
+);
+
+it.each(["429", "wrong-id", "wrong-drive", "wrong-type"])(
+  "TestBR478_v4_b_revocation_and_cleanup_proof no denial retry %s",
+  async (fault) => {
+    const c = bComposition();
+    const reads: number[] = [];
+    let revokedAt = 0;
+    c.before.push((x) => {
+      if (x.route === "b-access-delete" && !c.operator.snapshot().bFinalizing)
+        revokedAt = c.operator.time.now();
+      if (
+        x.route !== "b-item" ||
+        x.token !== c.setup.token ||
+        !revocationRead(c)
+      )
+        return;
+      reads.push(c.operator.time.now());
+      return fault === "429"
+        ? { status: 429 }
+        : {
+            status: 200,
+            data: {
+              id: fault === "wrong-id" ? 89 : c.folder(),
+              drive_id: fault === "wrong-drive" ? 303 : 202,
+              type: fault === "wrong-type" ? "file" : "dir",
+            },
+          };
+    });
+    const summary = await c.summary();
+    expect(reads).toEqual([revokedAt + 2400]);
+    expect(c.a.calls.filter((x) => x.route === "init")).toHaveLength(1);
+    expect(summary.bQualification).toMatchObject({
+      revocation: "not-proven",
+      denialClass: "none",
+      aListing: "listed",
+    });
+    expect(summary.tokenLostAccount).toBe("none");
+  },
+);
+
+it.each(["timeout", "transport", "503"])(
+  "TestBR478_v4_b_revocation_and_cleanup_proof slow failure window before read cap %s",
+  async (fault) => {
+    const c = bComposition();
+    const reads: number[] = [],
+      durations: number[] = [];
+    let revokedAt = 0;
+    c.before.push((x) => {
+      if (x.route === "b-access-delete" && !c.operator.snapshot().bFinalizing)
+        revokedAt = c.operator.time.now();
+      if (
+        x.route !== "b-item" ||
+        x.token !== c.setup.token ||
+        !revocationRead(c)
+      )
+        return;
+      reads.push(c.operator.time.now() - revokedAt);
+      const duration = Math.min(
+        5000,
+        revokedAt + 60_000 - c.operator.time.now(),
+      );
+      durations.push(duration);
+      void c.operator.time.sleep(duration);
+      if (fault === "503") return { status: 503 };
+      throw new Error(`synthetic-denial-${fault}`);
+    });
+    const summary = await c.summary();
+    expect(reads).toEqual(
+      Array.from({ length: 10 }, (_, i) => 2400 + i * 6200),
+    );
+    expect(durations).toEqual([...Array<number>(9).fill(5000), 1800]);
+    expect(c.a.calls.filter((x) => x.route === "init")).toHaveLength(1);
+    expect(summary.bQualification).toMatchObject({
+      revocation: "not-proven",
+      denialClass: "none",
+      aListing: "listed",
+    });
+    expect(summary.tokenLostAccount).toBe("none");
+  },
+);
+
+it.each(["other-item", "wrong-type", "incomplete", "later-failure"])(
+  "TestBR477_v4_b_share_and_a_visibility listing proof %s",
+  async (fault) => {
+    const c = bComposition();
+    let pages = 0;
+    c.before.push((x) => {
+      if (x.route !== "shared-with-me" || !c.folder()) return;
+      pages++;
+      if (x.params.cursor) return { status: 503 };
+      return {
+        status: 200,
+        data: [
+          {
+            id:
+              fault === "other-item" || fault === "later-failure"
+                ? 89
+                : c.folder(),
+            drive_id: 202,
+            type: fault === "wrong-type" ? "file" : "dir",
+          },
+        ],
+        has_more: fault === "incomplete" || fault === "later-failure",
+        cursor: "synthetic-next",
+      };
+    });
+    const summary = await c.summary();
+    expect(summary.bQualification).toMatchObject({
+      aListing: fault === "incomplete" ? "unverified" : "contradiction",
+      aVisibility: fault === "incomplete" ? "visible-write" : "contradiction",
+    });
+    // A known contradiction stops before the failing later page can mask it.
+    expect(pages).toBe(fault === "incomplete" ? 2 : 1);
+  },
+);
+
+it.each(["same-page", "later-page"])(
+  "TestBR477_v4_b_share_and_a_visibility duplicate after malformed %s",
+  async (fault) => {
+    const c = bComposition();
+    let pages = 0;
+    c.before.push((x) => {
+      if (x.route !== "shared-with-me" || !c.folder()) return;
+      pages++;
+      const exact = { id: c.folder(), drive_id: 202, type: "dir" };
+      const first = fault === "later-page" && !x.params.cursor;
+      return {
+        status: 200,
+        data: first
+          ? [exact]
+          : fault === "same-page"
+            ? [exact, null, exact]
+            : [null, exact],
+        has_more: first,
+        cursor: "synthetic-next",
+      };
+    });
+    const summary = await c.summary();
+    expect(pages).toBe(fault === "same-page" ? 1 : 2);
+    expect(summary.bQualification).toMatchObject({
+      aListing: "contradiction",
+      aVisibility: "contradiction",
+    });
+  },
+);
+
+it("TestBR478_v4_b_revocation_and_cleanup_proof unsent budget refusal stops polling", async () => {
+  const c = bComposition();
+  const reserve = c.operator.reserve.bind(c.operator);
+  const refusals: number[] = [];
+  const spy = vi
+    .spyOn(c.operator, "reserve")
+    .mockImplementation((attempts, cleanup) => {
+      if (revocationRead(c)) {
+        refusals.push(c.operator.time.now());
+        throw new OperatorBound("synthetic-probe-budget");
+      }
+      reserve(attempts, cleanup);
+    });
+  const summary = await c.summary().finally(() => {
+    spy.mockRestore();
+  });
+  // The access-listing refusal precedes the single denied polling reservation.
+  expect(refusals).toHaveLength(2);
+  expect(refusals[1]).toBe(refusals[0]);
+  expect(
+    c.calls.filter((x) => x.route === "b-item" && x.token === c.setup.token),
+  ).toHaveLength(2);
+  expect(c.a.calls.filter((x) => x.route === "init")).toHaveLength(1);
+  expect(summary.bQualification).toMatchObject({
+    revocation: "not-proven",
+    denialClass: "none",
+    aListing: "listed",
+  });
+  expect(summary.tokenLostAccount).toBe("none");
+});
 
 it.each([200, 401, 403, 503, 302])(
   "TestBR477_v4_b_share_and_a_visibility informational listing %s",
@@ -148,9 +372,19 @@ it.each(["transport", "timeout", "503", "visible", "exhaustion"])(
     expect(summary.bQualification.revocation).toBe(
       fault === "exhaustion" ? "not-proven" : "proven",
     );
-    expect(times.at(-1)! - times[0]!).toBeLessThan(60_000);
-    expect(times.slice(1).every((time, i) => time - times[i]! >= 5000)).toBe(
-      true,
+    expect(times.map((time) => time - times[0]!)).toEqual(
+      Array.from(
+        { length: fault === "exhaustion" ? 12 : 3 },
+        (_, i) => i * (fault === "timeout" ? 6200 : 5000),
+      ),
+    );
+    expect(summary.bQualification).toMatchObject({
+      denialClass: fault === "exhaustion" ? "none" : "401",
+      aListing: "listed",
+    });
+    expect(summary.tokenLostAccount).toBe("none");
+    expect(c.a.calls.filter((x) => x.route === "init")).toHaveLength(
+      fault === "exhaustion" ? 1 : 2,
     );
   },
 );
