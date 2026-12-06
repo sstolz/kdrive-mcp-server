@@ -4,6 +4,8 @@ User-facing changes follow Keep a Changelog and Semantic Versioning.
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-06
+
 ### Added
 
 - #75 / F-059 v1 (accepted 2026-12-05 on main `992e141`; [#75 acceptance](https://github.com/sstolz/kdrive-mcp-server/issues/75#issuecomment-7441136090)): automated same-response info observation
@@ -44,6 +46,7 @@ User-facing changes follow Keep a Changelog and Semantic Versioning.
 
 ### Changed
 
+- #117's secret-file BOM refusal is released in this minor version by owner decision; see its upgrade note below.
 - #77 / F-060 v1 (accepted 2026-12-05 on main `bf9db8c`; [#77 acceptance](https://github.com/sstolz/kdrive-mcp-server/issues/77#issuecomment-7443437936)): retry one eligible read deadline within
   the existing three-start cap, after authorization and with at least 2,000 ms
   left in the original invocation budget. JSON requests and download opens
@@ -693,7 +696,8 @@ User-facing changes follow Keep a Changelog and Semantic Versioning.
   `public-export` and `public-commit` Make targets), used once to publish this
   repository from the archive.
 
-[Unreleased]: https://github.com/sstolz/kdrive-mcp-server/compare/v1.0.1...HEAD
+[Unreleased]: https://github.com/sstolz/kdrive-mcp-server/compare/v1.1.0...HEAD
+[1.1.0]: https://github.com/sstolz/kdrive-mcp-server/compare/v1.0.1...v1.1.0
 [1.0.1]: https://github.com/sstolz/kdrive-mcp-server/compare/v1.0.0...v1.0.1
 [1.0.0]: https://github.com/sstolz/kdrive-mcp-server/compare/v0.6.0-beta.2...v1.0.0
 [0.6.0-beta.2]: https://github.com/sstolz/kdrive-mcp-server/compare/v0.6.0-beta.1...v0.6.0-beta.2
