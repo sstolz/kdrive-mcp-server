@@ -27,6 +27,55 @@ afterEach(async () => {
   fixture = undefined;
 });
 const tick = () => new Promise<void>((r) => setImmediate(r));
+// BR-483 v1: only pending timers consume the bounded fake-time allowance.
+async function advanceUntilSettled(state: { settled: boolean }) {
+  const started = Date.now();
+  let fakeElapsed = 0;
+  const isSettled = (): boolean => state.settled;
+  while (
+    !state.settled &&
+    Date.now() - started < 15_000 &&
+    fakeElapsed < 200_000
+  ) {
+    for (let i = 0; i < 50; i++) await tick();
+    if (!isSettled() && vi.getTimerCount() > 0) {
+      await vi.advanceTimersByTimeAsync(5_000);
+      fakeElapsed += 5_000;
+    }
+  }
+  expect(state.settled).toBe(true);
+  return fakeElapsed;
+}
+
+it("TestBR483_v1_timeout_harness_has_finite_fake_time_and_requires_settlement", async () => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  try {
+    let fired = 0;
+    const rearm = () => {
+      fired++;
+      setTimeout(rearm, 5_000);
+    };
+    setTimeout(rearm, 5_000);
+    await expect(advanceUntilSettled({ settled: false })).rejects.toThrow();
+    expect(fired).toBe(40);
+    expect(vi.getTimerCount()).toBe(1);
+    vi.clearAllTimers();
+    const state = { settled: false };
+    setTimeout(() => {
+      state.settled = true;
+    }, 5_000);
+    expect(await advanceUntilSettled(state)).toBe(5_000);
+    state.settled = false;
+    setImmediate(() => {
+      state.settled = true;
+    });
+    expect(await advanceUntilSettled(state)).toBe(0);
+  } finally {
+    vi.clearAllTimers();
+    vi.useRealTimers();
+  }
+});
+
 type Mode = "ok" | "tls" | "dns" | "stall" | "stall-download";
 const formats = {
   stdio: {
@@ -308,17 +357,13 @@ describe("BR-217 operator events", () => {
       }).finally(() => {
         state.settled = true;
       });
-      // Advance fake time until main settles, bounded by real time (Date is
-      // not faked): a fixed round count could leave `pending` waiting on a
-      // fake timer nobody advances when real I/O is slow under load.
-      const started = Date.now();
-      if (failure === "timeout")
-        while (!state.settled && Date.now() - started < 15_000) {
-          for (let i = 0; i < 50; i++) await tick();
-          await vi.advanceTimersByTimeAsync(5_000);
-        }
-      const run = await pending;
-      vi.useRealTimers();
+      let run: Awaited<typeof pending>;
+      try {
+        if (failure === "timeout") await advanceUntilSettled(state);
+        run = await pending;
+      } finally {
+        vi.useRealTimers();
+      }
       expect(run.handle).toBeUndefined();
       expect(run.stderr()).toBe(
         "Configuration error [PREFLIGHT_FAILED] (preflight).\n",

@@ -532,3 +532,102 @@ describe("BR-213 sanitizer", () => {
     },
   );
 });
+
+describe("F-061 escaped-name refusal", () => {
+  const real = (name: string) => ({ token: TOKEN, ids: [], names: [name] });
+  const recording = (json: unknown, body?: string): Recording => ({
+    format: "kdrive-recording/1",
+    origin: "synthetic",
+    exchanges: [
+      {
+        template: "/2/drive/init",
+        params: {},
+        query: [],
+        hops: [
+          {
+            status: 200,
+            headers: {},
+            json,
+            ...(body === undefined ? {} : { body }),
+          },
+        ],
+      },
+    ],
+  });
+  const guarded = (name: string, binary = false) => {
+    const write = vi.fn();
+    const source: RawExchange[] = [
+      {
+        template: "/3/drive/{d}/files/search",
+        params: { d: 777 },
+        query: [["with", binary ? "path" : name]],
+        hops: [hop({ result: "success", data: [{ id: 4242, name }] })],
+      },
+    ];
+    if (binary)
+      source.push({
+        template: "/2/drive/{d}/files/{f}/download",
+        params: { d: 777, f: 4242 },
+        query: [],
+        hops: [{ status: 200, headers: {}, body: Buffer.from(name, "utf8") }],
+      });
+    expect(() =>
+      writeSanitized({ ...input, exchanges: source }, write),
+    ).toThrow("(real name)");
+    expect(write).not.toHaveBeenCalled();
+  };
+  it("TestBR213_v4_escaped_names_are_refused_before_write", () => {
+    const names = [
+      'abc"def',
+      "abc\\def",
+      "abc\ud800",
+      ...Array.from(
+        { length: 32 },
+        (_, i) => `abc${String.fromCodePoint(i)}def`,
+      ),
+    ];
+    for (const name of names) {
+      let message = "";
+      try {
+        leakCheck(recording({ data: [{ parents: [{ name }] }] }), real(name));
+      } catch (error) {
+        message = (error as Error).message;
+      }
+      expect(message).toBe(
+        "The sanitized recording failed the leak check (real name); nothing was written.",
+      );
+      expect(message).not.toContain(name);
+      guarded(name);
+    }
+    guarded("caf\u00e9", true);
+  });
+  it("TestBR213_v4_existing_name_boundaries_and_scans_are_preserved", () => {
+    for (const name of ["abc", "\u00e9", "\u20ac", "Shared", "Private"])
+      expect(() => {
+        leakCheck(recording({ name }), real(name));
+      }).not.toThrow();
+    expect(() => {
+      leakCheck(
+        recording({ name: "n1", path: "/Shared/n1" }),
+        real("ordinary"),
+      );
+    }).not.toThrow();
+    for (const name of ["abcd", "\u00e9\u00e9", "ordinary"])
+      expect(() => {
+        leakCheck(recording({ name }), real(name));
+      }).toThrow("(real name)");
+    // The old whole-serialization scan includes numeric values omitted by the
+    // walked real-ID exemptions; the latin1 scan still covers non-UTF8 bytes.
+    expect(() => {
+      leakCheck(recording({ size: 1234 }), real("1234"));
+    }).toThrow("(real name)");
+    const name = "caf\u00e9";
+    for (const encoding of ["latin1", "utf8"] as const)
+      expect(() => {
+        leakCheck(
+          recording({}, Buffer.from(name, encoding).toString("base64")),
+          real(name),
+        );
+      }).toThrow("(real name)");
+  });
+});
