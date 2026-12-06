@@ -2,11 +2,14 @@
 id: F-061
 title: Acceptance and sanitizer tooling hardening
 ticket: "#78"
-status: frozen
+status: done
 version: 1
 ---
 
 ## Context
+
+This version was accepted on main `cda1b0e` on 2026-12-07
+([#78 acceptance](https://github.com/sstolz/kdrive-mcp-server/issues/78#issuecomment-7466642504)).
 
 The owner and CI depend on acceptance tooling for bounded, sanitized evidence.
 This hardening is security-sensitive: escaped names can bypass

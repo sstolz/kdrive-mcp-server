@@ -37,18 +37,28 @@ function acceptedSourceVersion(n: number) {
   if ([465, 471].includes(n)) return 3;
   return 2;
 }
+function acceptanceLine(n: number, accepted: Map<number, number>) {
+  if (n === 460) return "v2 accepted — 2026-12-07 — [#78 acceptance]";
+  if (accepted.has(n))
+    return `v${accepted.get(n)} accepted — 2026-12-05 — [#87 acceptance]`;
+  return undefined;
+}
+function ruleSource(
+  n: number,
+  accepted: Map<number, number>,
+  infoAccepted: Map<number, number>,
+  revised: boolean,
+) {
+  if (infoAccepted.has(n)) return "source: F-059 v1";
+  if (n === 460) return "source: F-061 v1";
+  if (accepted.has(n)) return `source: F-058 v${acceptedSourceVersion(n)}`;
+  return `source: F-057 v${revised ? 3 : 2}`;
+}
 function checkRuleRecord(n: number) {
   const text = readFileSync(`business-rules/BR-${n}.md`, "utf8");
-  // BR-460 v2 (F-061, #78) is pending acceptance until its records sync.
-  if (n === 460) {
-    expect(text).toContain(
-      "version: 2\nstatus: pending acceptance\nsource: F-061 v1\n",
-    );
-    expect(text).toContain("TestBR460_");
-    return;
-  }
   const revised = [464, 466, 471, 472, 474].includes(n);
   const accepted = new Map([
+    [460, 2],
     [461, 5],
     [463, 3],
     [464, 4],
@@ -68,17 +78,9 @@ function checkRuleRecord(n: number) {
     expect(text).toContain(
       `v${infoAccepted.get(n)} accepted — 2026-12-05 — [#75 acceptance]`,
     );
-  if (accepted.has(n))
-    expect(text).toContain(
-      `v${accepted.get(n)} accepted — 2026-12-05 — [#87 acceptance]`,
-    );
-  expect(text).toContain(
-    infoAccepted.has(n)
-      ? "source: F-059 v1"
-      : accepted.has(n)
-        ? `source: F-058 v${acceptedSourceVersion(n)}`
-        : `source: F-057 v${revised ? 3 : 2}`,
-  );
+  const acceptance = acceptanceLine(n, accepted);
+  if (acceptance !== undefined) expect(text).toContain(acceptance);
+  expect(text).toContain(ruleSource(n, accepted, infoAccepted, revised));
   expect(text).toContain(`TestBR${n}_`);
   expect(text).toContain(
     `version: ${infoAccepted.get(n) ?? accepted.get(n) ?? ([464, 466, 471].includes(n) ? 3 : [460, 463, 468, 473, 474].includes(n) ? 1 : 2)}`,

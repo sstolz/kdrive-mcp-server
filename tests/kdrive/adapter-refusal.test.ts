@@ -359,7 +359,10 @@ describe("BR-217 operator events", () => {
       });
       let run: Awaited<typeof pending>;
       try {
-        if (failure === "timeout") await advanceUntilSettled(state);
+        if (failure === "timeout")
+          expect(await advanceUntilSettled(state)).toBeGreaterThanOrEqual(
+            5_000,
+          );
         run = await pending;
       } finally {
         vi.useRealTimers();
