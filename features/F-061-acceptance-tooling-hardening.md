@@ -9,7 +9,7 @@ version: 1
 ## Context
 
 The owner and CI depend on acceptance tooling for bounded, sanitized evidence.
-This is a security-sensitive light-full-path ticket: escaped names can bypass
+This hardening is security-sensitive: escaped names can bypass
 the recording leak check, setup exceptions can contain secrets, and malformed
 CI provenance reaches filesystem preparation. Product behaviour is unchanged.
 The following observations come from the current worktree, without execution:
@@ -33,11 +33,14 @@ The following observations come from the current worktree, without execution:
    before `await pending` are still absent.
    `tests/kdrive/recordings.test.ts:TestBR203v3_a_recorded_received_descendant_anchors_on_its_share_root`
    loads the committed `tests/fixtures/kdrive/recorded-20261109095250.json`.
-   F-014 AC-13, its current ancestry explanation,
-   and BR-203's rationale still cite `20261109073932` as evidence. Update these
-   current-evidence references. Keep F-014's Version 4 introduction, “v4
-   changes” source and “v5 changes” replacement narrative: those describe the
-   original measurement and its replacement, not the current replay fixture.
+   That test asserts completeness, recipient path, anchor and relative parents,
+   supporting a current replay reference in F-014 AC-13. It does not establish
+   the share root's placement directly under the owner's root. Preserve run
+   `20261109073932` for that placement claim in F-014's Normalized shapes
+   explanation and BR-203's rationale, adding a note distinguishing the current
+   replay from historical placement evidence. Keep F-014's Version 4
+   introduction, “v4 changes” source and “v5 changes” replacement narrative:
+   those describe the original measurement and its replacement.
 4. `scripts/kdrive-write-acceptance.ts:session` dynamically imports modules,
    starts `main`, and connects the client; the outer `main` catch records only
    a failed “write acceptance run” step (BR-276 v1). Token/manifest reads occur
@@ -56,21 +59,19 @@ The following observations come from the current worktree, without execution:
    each variable separately. BR-460 governs admission, BR-469 v2 evidence
    provenance, and BR-470 v2 whole-launcher synthetic rehearsal.
 
-No issue item is wholly obsolete. Item 3's real-time loop bound and recorder's
-32-page implementation are already resolved and excluded from implementation.
-`business-rules/` currently ends at BR-482; BR-483 is the next available ID.
-Re-check IDs on main before freeze and PR opening, outside this drafting phase.
-
 ## Scope
 
 - Correlate acceptance timing by attempt across observer, lookup and socket,
   without altering the production dependency contract or leaking identifiers.
-- Extend name detection to walked strings while retaining existing scans.
+- Extend name detection to walked strings and UTF-8 decoded body leaves while
+  retaining existing scans.
 - Correct the scoped comments, test references and current evidence citations;
   bound the refusal test's fake clock and assert settlement before awaiting.
 - Emit closed setup-failure codes from the write acceptance runner.
 - Add an isolated upload rehearsal reset seam and a second synthetic rename run.
-- Validate run metadata before launcher path construction or side effects.
+- Validate run metadata in `admit`, `qualification` and finalize's b-state
+  branch before `prepare_evidence` constructs a run-derived path; preserve
+  unconditional finalizer teardown and fixed private-file removal.
 
 ### Out of scope
 
@@ -79,8 +80,9 @@ automation, sanitizer exemptions/thresholds, provider writes, real-kDrive
 acceptance, fixture regeneration, and changes to historical evidence.
 No BR-211 page-limit change, BR-217 operator-event change, BR-203 ancestry
 change, BR-469 publisher-policy change, or new production injection seam.
-This phase creates only this draft; BR records, code, tests, reviews, freeze,
-Git operations and gate execution belong to later authorized phases.
+The `publish` launcher mode and publisher job are excluded from BR-460 v2:
+that branch constructs no evidence path. Finalize's container kill/rm and fixed
+private-file removal retain their existing policy regardless of run metadata.
 
 ## Business rules
 
@@ -92,19 +94,49 @@ Unchanged rules are cited for corrections and regression coverage only.
   that attempt's route template, independently of other attempts' lookup
   completion, refusal, cancellation or connection order. Verified by: AC-01.
 - **BR-213 v4** (from v3) — The existing eligible-real-name refusal also searches
-  the walked leaf strings before JSON escaping, in addition to the existing
-  serialized-output and decoded-body scans. Verified by: AC-02.
+  the walked leaf strings before JSON escaping, including an additional UTF-8
+  decoding of each base64 body, alongside existing serialized-output and latin1
+  decoded-body scans. Verified by: AC-02.
 - **BR-276 v2** (from v1) — Write-acceptance setup failures produce a failed run
   with exactly one fixed reason from `setup-input`, `setup-import`,
   `setup-start`, `setup-connect`, `setup-other`, without exception-derived text.
+  Codes are selected only at the following stage boundaries (session stages
+  apply to both phase 1 and phase 2):
+
+  - `setup-input`: token-file read, manifest-file read or `parseManifest` failure
+    after the existing folder-ID refusal has passed.
+  - `setup-import`: rejection of any dynamic import in `session` (`main`,
+    production dependencies or the SDK).
+  - `setup-start`: the imported server `main(deps)` throws/rejects or returns
+    no handle.
+  - `setup-connect`: SDK `Client` construction, `LineTransport` construction
+    or `client.connect` throws/rejects.
+  - `setup-other`: pre-session run preparation (`randomBytes`, run-name helper
+    initialization, `mkdtempSync`, base environment and fixture map creation),
+    or session protocol preparation (`PassThrough`/`EventEmitter` creation and
+    server dependency-object construction), throws outside the stages above.
+
+  Setup ends when that session's `client.connect` succeeds. A phase-2 setup
+  failure appends one failed run step with its code and retains all phase-1
+  steps and counts. Session close failures and other non-setup outer failures
+  keep the v1 failed run step with no `observed` code; per-step failures retain
+  their v1 handling. The existing `KDRIVE_WRITE_FOLDER` refusal is unchanged.
   Verified by: AC-04.
 - **BR-287 v3** (from v2) — An explicit in-process reset before an upload
   rehearsal restores all run accounting, steps, stop state and monotonic origin
-  to fresh-run values independently of preceding rehearsals. Verified by: AC-05.
+  to fresh-run values independently of preceding rehearsals. Stored-name
+  equality and off-set children remain observations under F-018 D-18-11,
+  with unchanged caps and asserted-step semantics. Verified by: AC-05, AC-06.
 - **BR-460 v2** (from v1) — The real-acceptance shell launcher admits run
   metadata only when run ID and attempt each match `^[0-9]+$` and SHA matches
-  `^[0-9a-f]{40}$`, before constructing any run-derived path or invoking Docker,
-  creating directories or materializing credential files. Verified by: AC-07.
+  `^[0-9a-f]{40}$`. In `admit` and `qualification`, validation precedes
+  `prepare_evidence`, every Docker call, directory creation and credential-file
+  materialization. In finalize's b-state branch, validation precedes
+  `prepare_evidence` and its evidence-dependent Docker call; invalid metadata
+  sets failure status and skips that branch's evidence work without exiting
+  before fixed private-file removal. Finalize's container kill/rm and fixed
+  private-file removal remain unconditional with respect to metadata, including
+  when b-state is absent. `publish` is excluded. Verified by: AC-07.
 - **BR-483 v1** (new) — The BR-217 timeout rehearsal stops advancing fake time
   at 200,000 ms and asserts settlement before awaiting its run result.
   Verified by: AC-03.
@@ -114,9 +146,6 @@ Unchanged rules are cited for corrections and regression coverage only.
   21 pages at 50 entries per page. Verified by: AC-08.
 - **BR-203 v3** (unchanged) — The committed received-descendant replay anchors
   on its share root. Verified by: AC-08.
-- **BR-287 v2 retained in v3** (unchanged observation contract) — Upload
-  acceptance records stored-name equality and off-set children as observations
-  under F-018 D-18-11. Verified by: AC-06.
 
 ## Acceptance criteria
 
@@ -124,24 +153,38 @@ All named new tests below are planned, not execution evidence. They run through
 the normal `tests/**/*.test.ts` discovery in `make check`, with synthetic
 credentials, clocks, files and transports only; no real service or Docker daemon
 is contacted by the rehearsals. Shell tests invoke the actual launcher with a
-fake Docker executable. No gate is run during this drafting phase.
+fake Docker executable.
 
 - **AC-01 (BR-215 v3, BR-216 v3 unchanged)** — Given distinct templates and
-  controlled monotonic times, When one lookup completes after its deadline,
-  another resolves to a refused address, and later valid attempts connect and
-  close in differing orders, Then each connected attempt contributes only its
-  own duration to its own template's maximum, the abandoned/refused attempts
-  contribute no socket duration, late completion cannot contaminate the next
-  attempt, and request-attempt counts remain unchanged. Verified by:
+  controlled monotonic times through an exported script-local
+  `createAcceptanceTiming({ now })` factory returning the actual `observe`,
+  `timedLookup` and `timedConnect` wrappers and timing state, When the production
+  adapter uses those wrappers, Then the matrix covers a lookup completing after
+  deadline, an address-refused resolution, a rejected lookup, a lookup refused
+  by the script's request budget, and valid attempts connecting and closing in
+  differing orders (including overlapping same-host lookups). Each connected
+  attempt contributes only its own duration to its own template's maximum;
+  abandoned, rejected, address-refused and budget-refused attempts contribute
+  no socket duration or stale attribution. Late completion cannot contaminate
+  another attempt, and request-attempt counts remain unchanged. The ordinary
+  runner uses the same factory with `now: () => performance.now()` and its
+  existing budget guard; no production dependency contract changes. Verified by:
   `tests/kdrive/acceptance-timing.test.ts`,
-  `TestBR215_v3_timing_is_correlated_per_attempt` (production adapter with the
-  actual script wrappers, including overlapping same-host lookups).
-- **AC-02 (BR-213 v4)** — Given eligible synthetic real names containing a quote
-  or backslash in nested JSON leaves, When leak checking and guarded writing
-  run, Then each fails with the fixed `real name` category and no write or
-  planted value in the error; Given names below four bytes, kept path components
-  or clean aliases, Then the existing eligibility/exemption behaviour remains;
-  ordinary names and decoded-body matches still fail. Verified by:
+  `TestBR215_v3_timing_is_correlated_per_attempt`.
+- **AC-02 (BR-213 v4)** — Given eligible synthetic real names containing a quote,
+  a backslash, each control character U+0000–U+001F, or a lone surrogate
+  (for example `\uD800`), each padded to at least four UTF-8 bytes, When leak
+  checking nested JSON leaves runs, Then each fails with the fixed `real name`
+  category without the planted value in the error. For guarded writing, plant
+  each name in a kept search exchange `query` array value (a `with` pair's
+  value, which is not alias-mapped, rather than the alias-mapped `query` pair
+  or any JSON `name` field). Collect each planted name from an input JSON
+  `name` field so it belongs to the real-name set; `writeSanitized` must refuse
+  before its write callback is called. Given a non-ASCII name such as `caf\u00e9` in a base64
+  UTF-8 body, Then the added UTF-8 decoded leaf also causes refusal before
+  writing. Names below four bytes, kept path components and clean aliases keep
+  existing eligibility/exemption behaviour; ordinary names, serialized-output
+  matches and latin1 decoded-body matches still fail. Verified by:
   `tests/kdrive/sanitize.test.ts`,
   `TestBR213_v4_escaped_names_are_refused_before_write` and
   `TestBR213_v4_existing_name_boundaries_and_scans_are_preserved`.
@@ -151,30 +194,54 @@ fake Docker executable. No gate is run during this drafting phase.
   `fakeElapsed < 200_000`, increments by 5,000 ms per advancement, and asserts
   `state.settled` before `await pending`; a deliberately nonsettling synthetic
   run fails that assertion at the cap rather than awaiting forever. Timer
-  restoration uses `finally`. Verified by:
+  restoration uses `finally`. Both BR-217 timeout rows and the deliberately
+  nonsettling case call the same test-local `advanceUntilSettled` loop helper.
+  The pre-await `state.settled` assertion applies only to the timeout rows;
+  the 401 rows retain their direct await and configuration-error checks.
+  Verified by:
   `tests/kdrive/adapter-refusal.test.ts`,
   `TestBR483_v1_timeout_harness_has_finite_fake_time_and_requires_settlement`
   and the existing BR-217 preflight rows (same configuration-error output).
-- **AC-04 (BR-276 v2)** — Given synthetic failures at input loading, dynamic
-  import, server startup (throw or absent handle), client construction/connect,
-  and other setup preparation, When the actual runner handles each failure,
-  Then it emits respectively `setup-input`, `setup-import`, `setup-start`,
-  `setup-connect`, `setup-other` as the failed run step's `observed` value and
-  returns failure;
-  request counts equal observed attempts, including zero when none occurred.
-  Exception messages/stacks/causes carrying canaries never reach either output
-  stream or the report; no error-message matching selects a code. A successful
-  synthetic setup has no failure code. Verified by:
+- **AC-04 (BR-276 v2)** — Given synthetic failures at every stage enumerated
+  in BR-276 v2, When the exported script-local `main(deps)` runs with injected
+  environment, input readers, dynamic module loaders, run/protocol preparation
+  factories, clock and output/exit sinks, Then one failed `write acceptance run` step has
+  the stage's fixed code as `observed`, and the runner returns failure.
+  The same default dependencies keep the existing entry-point guard, dist/SDK
+  imports, paths, request limits, sanitized report and exit behaviour unchanged
+  except for the specified setup classification. Include these explicit rows:
+
+  - phase-1 start throw, rejected start and absent handle: `setup-start`;
+  - phase-1 client construction, transport construction and connect failure:
+    `setup-connect`;
+  - phase-2 start throw/rejection/absent handle after recorded phase-1 steps:
+    `setup-start`, keeping those steps and counts;
+  - phase-2 connect failure after recorded phase-1 steps: `setup-connect`,
+    keeping those steps and counts;
+  - each input/import/other-setup operation: its code as defined in BR-276 v2;
+  - session close failures in either phase and a non-setup outer throw: the v1
+    failed run step without `observed`, preserving already recorded steps;
+  - invalid `KDRIVE_WRITE_FOLDER`: the existing fixed refusal text, failure
+    exit status and early return, without a setup code or setup work;
+  - successful setup: no setup-failure code.
+
+  Counts equal observed attempts, including zero when none occurred. Canary
+  exception messages/stacks/causes reach neither output stream nor report;
+  no error-message matching selects a code. Verified by:
   `tests/write-acceptance-script.test.ts`,
   `TestBR276_v2_setup_failures_have_closed_secret_free_reasons`.
 - **AC-05 (BR-287 v3)** — Given a completed or stopped upload rehearsal with
   populated accounting, When the explicit test-only reset runs before another
   rehearsal, Then steps/maps are empty, total/writes/uploaded are zero, stopped
   is false, and elapsed time starts at the reset; the second run's twelve steps
-  and counters contain only that run. Verified by:
+  and counters contain only that run. Extend the script-local
+  `uploadAcceptanceState()` snapshot with read-only `writes` and `stopped`
+  fields for direct assertions before and after reset; these fields are not
+  added to the sanitized report. Use a controlled monotonic clock to check the
+  reset origin. Verified by:
   `tests/upload-acceptance-script.test.ts`,
   `TestBR287_v3_reset_isolates_sequential_rehearsals`.
-- **AC-06 (BR-287 v3 retaining v2)** — Given the existing
+- **AC-06 (BR-287 v3)** — Given the existing
   no-rename double and a reset-isolated variant that stores U+FB01 under changed
   code points and renames a file colliding with a folder to another run-prefix
   child in the same parent, When the actual upload acceptance sequence runs,
@@ -188,28 +255,44 @@ fake Docker executable. No gate is run during this drafting phase.
   Verified by: `tests/upload-acceptance-script.test.ts`,
   `TestBR287_v3_renamed_ligature_and_collision_are_observed_safely` and the
   existing baseline rehearsal.
-- **AC-07 (BR-460 v2, BR-469 v2/BR-470 v2 unchanged)** — Given each launcher mode
-  (`admit`, `qualification`, `finalize`, `publish`) with unset/empty metadata,
+- **AC-07 (BR-460 v2, BR-469 v2/BR-470 v2 unchanged)** — Given `admit`,
+  `qualification` and finalize with b-state present, test unset/empty fields,
   `::`, letters in either numeric field, whitespace, separators, uppercase or
-  nonhex SHA, or SHA lengths 39/41, When the actual shell entry runs, Then it
-  refuses with its fixed message, no Docker call, no evidence/private directory
-  creation and no credential-file write; in particular no summary `---` path
-  appears. Given digits-only IDs and a 40-character lowercase hex SHA, Then
-  metadata validation admits the existing double-backed mode flow with the
-  exact expected evidence path where applicable. Verified by:
+  nonhex SHA, and SHA lengths 39/41. When the actual shell entry runs, Then it
+  refuses with its fixed message and creates no evidence directory, run-derived
+  path (including summary `---`) or credential file. `admit` and `qualification`
+  make no Docker call and create no private directory. Finalize still calls
+  container kill/rm and removes its fixed private files, records failure, and
+  skips only the b-state evidence work and its Docker call; cleanup assertions
+  cover invalid metadata both with and without b-state. With no b-state,
+  metadata is unused and finalize retains its existing cleanup/status behaviour.
+  Given valid digits-only IDs and a 40-character lowercase hex SHA, Then the
+  three flows use the exact expected evidence path where applicable and retain
+  existing cleanup behaviour. `publish` has no BR-460 v2 refusal; its existing
+  job and BR-469 provenance remain outside this change. Verified by:
   `tests/real-acceptance/rehearsal.test.ts`,
   `TestBR460_v2_launcher_metadata_matrix_precedes_side_effects`.
 - **AC-08 (BR-211 v3, BR-201 v3, BR-203 v3 unchanged)** — Given the scoped
-  sources and records, When a synthetic content check reads them, Then all
-  recorder rule comments cite v3 and its cap comment says 32; F-014 AC-11 and
+  sources and records, When a synthetic content check reads them, Then every
+  versioned `BR-211 v<N>` reference in `scripts/kdrive-record.ts` says v3 and
+  no recorder comment says `16 pages` or `at most 16 per folder` (the cap
+  comment says 32). Unversioned BR-211 references may remain. F-014 AC-11 and
   AC-21 name the existing v3 pagination tests alongside still-applicable older
-  tests; AC-13, the current ancestry explanation and BR-203 rationale cite
-  `20261109095250`, while the three historical references identified in Context
-  retain `20261109073932`. Verified by:
-  `tests/kdrive/acceptance-records.test.ts`,
+  tests. AC-13 cites `20261109095250` for the committed descendant replay,
+  supported by `TestBR203v3_a_recorded_received_descendant_anchors_on_its_share_root`
+  in `tests/kdrive/recordings.test.ts` (complete status, path, anchor and relative
+  parents). F-014's Normalized shapes placement claim and BR-203 rationale keep
+  `20261109073932` and add a note: the current replay uses `20261109095250`,
+  which does not establish the directly-under-owner-root placement. The three
+  historical references identified in Context remain unchanged. Record these
+  corrections with a dated F-061 editorial note in F-014 and a History line in
+  BR-203, without changing F-014's `done` v7 or BR-203's `active` v3: no rule
+  changes. These are editorial corrections only; rule meanings and acceptance
+  statuses remain unchanged.
+  Verified by: `tests/kdrive/acceptance-records.test.ts`,
   `TestBR211_v3_TestBR201_v3_TestBR203_v3_current_references_match_sources`,
-  plus the existing `TestBR201v3_*`, `TestBR211v3_*` cases and
-  `TestBR203v3_a_recorded_received_descendant_anchors_on_its_share_root`.
+  plus the existing `TestBR201v3_*`, `TestBR211v3_*` cases and the received
+  descendant replay test above.
 
 ## Decisions
 
@@ -217,10 +300,17 @@ fake Docker executable. No gate is run during this drafting phase.
   tested through the adapter/wrapper chain; reject FIFO pairing and host-only
   matching because abandoned or concurrent same-host lookups break them.
   Keep socket-close timing and existing report keys; add no production seam.
-- Keep both existing name scans and add walked strings; reject replacing the
-  body/serialized scans or changing the minimum length/exemptions.
+- Keep both existing name scans and add walked strings plus a UTF-8 decoded
+  body leaf; this small additional decode covers non-ASCII UTF-8 names that
+  latin1 misses. Reject replacing existing scans or changing eligibility.
 - Choose stage-owned fixed setup codes in the existing sanitized failed-step
   structure; reject exception text, stacks and exception-message classification.
+  Use exported script-local `main(deps)` with defaults and the unchanged
+  entry-point guard, so tests exercise the real runner without dist imports or
+  service calls. Keep non-setup outer and close failures uncoded as in v1:
+  classifying them would expand setup into execution/teardown. Keep the existing
+  folder-ID refusal unchanged because it is an explicit input policy response,
+  not an exception-driven setup failure.
 - Choose an explicit in-process reset used before each sequential rehearsal;
   reject module-cache tricks and a broad runner rewrite. Version BR-287 for
   isolation, preserving its observation contract and caps.
@@ -229,11 +319,45 @@ fake Docker executable. No gate is run during this drafting phase.
   operator events, not test-harness termination.
 - Version BR-460 for earlier, field-specific admission; reject relying solely
   on downstream admission after filesystem effects. Reuse the diagnostic
-  launcher's grammar without altering publisher provenance or cleanup policy.
+  launcher's grammar for the three evidence-building flows. Reject an early
+  finalize exit on bad metadata because it would bypass fixed-file cleanup;
+  preserve unconditional kill/rm. Exclude `publish`, which builds no evidence
+  path, preserving its job and provenance policy.
 - Correct current evidence and comments without versioning unchanged product
-  rules or rewriting historical measurements. Review and strongest-tier
-  security decision pass remain required before freeze; this file stays draft.
+  rules or rewriting historical measurements. Use editorial notes/History
+  without version bumps for F-014 and BR-203; retain historical placement
+  evidence where the current replay does not substantiate the same claim.
 
 ## Open questions
 
 ## Stress-test
+
+### Spec review 1 (78-spec-review-1-reviewer)
+
+- **Finding 1 — retained (major).** Restrict BR-460 v2 and AC-07 to `admit`,
+  `qualification` and finalize's b-state evidence branch; keep container
+  kill/rm and fixed-file removal unconditional. Exclude `publish` because it
+  builds no evidence path and its job is outside scope.
+- **Finding 2 — retained (major).** Define every setup code by operation and
+  session boundary; retain phase-1 evidence on phase-2 setup failure. Name the
+  default-preserving `main(deps)` seam and keep uncoded v1 execution/close
+  failures and the folder-ID refusal, avoiding an execution-policy expansion.
+- **Finding 3 — retained (minor).** Name the script-local timing factory and
+  clock; include rejected and budget-refused lookups because neither may leave
+  attribution for another socket.
+- **Finding 4 — retained (minor).** Cover all escaped controls and a lone
+  surrogate, name a kept search `query` array value for guarded writing, and add
+  a UTF-8 decoded body leaf because latin1 cannot detect non-ASCII UTF-8 names.
+- **Finding 5 — retained (minor).** Expose read-only `writes`/`stopped` through
+  the script-local snapshot, enabling direct reset assertions without changing
+  report fields.
+- **Finding 6 — retained (minor).** Require one shared loop helper for both
+  timeout rows and the nonsettling case; restrict pre-await settlement checks
+  to timeout rows because 401 rows do not advance fake time.
+- **Finding 7 — retained (minor).** Specify editorial recording without version
+  bumps and exact recorder-comment checks. Update only the supported AC-13
+  replay citation; retain historical placement evidence with a clarifying note
+  because the cited replay test does not prove that placement.
+- **Finding 8 — retained (minor).** Remove drafting/phase/process notes from
+  the contract (their home is the ticket) and fold the retained observation
+  contract into BR-287 v3, avoiding a pseudo-rule and stale freeze-time prose.
