@@ -34,6 +34,8 @@ There are two ways to get the runtime image:
   is
   `sha256:58a37c17549e8e161a112ea2b93d1d8cf7196bc926ed3e6d2032b310dac6b051`.
   `1.0.0` remains published and installable by its exact version.
+  `1.1.0` is prepared (publication pending); the examples below use it and
+  apply after publication.
 - **Build from source.** `make image` builds the image from a checkout of
   `main`, with every merged change ([Build](#build)). A local build loads the
   image into the local engine only; nothing is published to a registry by
@@ -310,7 +312,7 @@ to `compose.yaml`; they hold no secret value):
 
 | Variable                      | Role                                                                  | Required?                                             | Example                                                  |
 | ----------------------------- | --------------------------------------------------------------------- | ----------------------------------------------------- | -------------------------------------------------------- |
-| `KDRIVE_MCP_IMAGE`            | Runtime image: the release image pinned by digest, or your local tag. | Yes                                                   | `ghcr.io/sstolz/kdrive-mcp-server:1.0.1@sha256:<digest>` |
+| `KDRIVE_MCP_IMAGE`            | Runtime image: the release image pinned by digest, or your local tag. | Yes                                                   | `ghcr.io/sstolz/kdrive-mcp-server:1.1.0@sha256:<digest>` |
 | `MCP_PUBLIC_URL`              | Passed to the server (see above).                                     | Yes                                                   | `https://mcp.example.com/mcp`                            |
 | `MCP_HOSTNAME`                | Host name of the Traefik rule; the host of `MCP_PUBLIC_URL`.          | Yes                                                   | `mcp.example.com`                                        |
 | `KDRIVE_ID`                   | Passed to the server (see above).                                     | Yes                                                   | `123456`                                                 |
@@ -357,8 +359,8 @@ Pull the stable image, or build from source (see
 image, then pull it by that digest:
 
 ```sh
-docker buildx imagetools inspect ghcr.io/sstolz/kdrive-mcp-server:1.0.1
-docker pull 'ghcr.io/sstolz/kdrive-mcp-server:1.0.1@sha256:<digest>'
+docker buildx imagetools inspect ghcr.io/sstolz/kdrive-mcp-server:1.1.0
+docker pull 'ghcr.io/sstolz/kdrive-mcp-server:1.1.0@sha256:<digest>'
 ```
 
 `<digest>` is the hexadecimal value after `sha256:` on the `Digest:` line of
@@ -487,7 +489,7 @@ Protect access to that socket and keep the ACME storage private.
 
 This step explains the existing-Traefik example. Copy
 it into the deployment directory as `compose.yaml`, from your checkout or
-from the repository at the tag that matches your image (`v1.0.1` after
+from the repository at the tag that matches your image (`v1.1.0` after
 publication). What it contains:
 
 - **Service hardening.** UID/GID 1000, a read-only root file system, no
@@ -520,7 +522,7 @@ values below are fake; for the Infomaniak issuer, see the
 
 ```sh
 # Release image pinned by digest (step 1), or kdrive-mcp-server:runtime-amd64
-KDRIVE_MCP_IMAGE=ghcr.io/sstolz/kdrive-mcp-server:1.0.1@sha256:<digest>
+KDRIVE_MCP_IMAGE=ghcr.io/sstolz/kdrive-mcp-server:1.1.0@sha256:<digest>
 MCP_PUBLIC_URL=https://mcp.example.com/mcp
 MCP_HOSTNAME=mcp.example.com
 KDRIVE_ID=123456

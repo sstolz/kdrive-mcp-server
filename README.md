@@ -51,7 +51,9 @@ the gated release workflow: `@sstolz/kdrive-mcp-server` under npm `latest` and
 `sha256:58a37c17549e8e161a112ea2b93d1d8cf7196bc926ed3e6d2032b310dac6b051`.
 See the record under "1.0.1 publication" in
 [docs/publishing.md](docs/publishing.md). `1.0.0` remains published and
-installable by its exact version. Changes are listed in [CHANGELOG.md](CHANGELOG.md).
+installable by its exact version.
+Version `1.1.0` is prepared ([VERSION](VERSION)); its install examples below
+apply after publication. Changes are listed in [CHANGELOG.md](CHANGELOG.md).
 
 ## What it offers
 
@@ -97,7 +99,7 @@ KDRIVE_TOKEN_FILE=/home/you/.config/kdrive/token \
 KDRIVE_ID=123456 \
 KDRIVE_MCP_ROOTS=123456:/Private/Documents \
 KDRIVE_MCP_MODE=read \
-  npx -y @sstolz/kdrive-mcp-server@1.0.1
+  npx -y @sstolz/kdrive-mcp-server@1.1.0
 ```
 
 Your AI client launches this command itself and communicates over stdin and
@@ -108,15 +110,15 @@ need it ([Limits and risks](#limits-and-risks)).
 
 #### With Docker
 
-You can use the image `ghcr.io/sstolz/kdrive-mcp-server` instead.
+After publication, you can use the image `ghcr.io/sstolz/kdrive-mcp-server` instead.
 Docker must be running and accessible to the client.
 
-Read the image's digest, then pull it by digest. Both the version
+After publication, read the image's digest, then pull it by digest. Both the version
 tag and `latest` can be overwritten.
 
 ```sh
-docker buildx imagetools inspect ghcr.io/sstolz/kdrive-mcp-server:1.0.1
-docker pull 'ghcr.io/sstolz/kdrive-mcp-server:1.0.1@sha256:<digest>'
+docker buildx imagetools inspect ghcr.io/sstolz/kdrive-mcp-server:1.1.0
+docker pull 'ghcr.io/sstolz/kdrive-mcp-server:1.1.0@sha256:<digest>'
 ```
 
 Replace `<digest>` in the examples below with the manifest digest printed by
@@ -146,7 +148,7 @@ docker run -i --rm \
   -e KDRIVE_MCP_ROOTS=123456:/Private/Documents \
   -e KDRIVE_TOKEN_FILE=/run/secrets/kdrive-token \
   -v /home/you/.config/kdrive/token:/run/secrets/kdrive-token:ro \
-  'ghcr.io/sstolz/kdrive-mcp-server:1.0.1@sha256:<digest>'
+  'ghcr.io/sstolz/kdrive-mcp-server:1.1.0@sha256:<digest>'
 ```
 
 The image starts `node /app/dist/cli.js`; stdio is the default transport, so
@@ -302,7 +304,7 @@ claude mcp add kdrive --scope user \
   -e KDRIVE_ID=123456 \
   -e KDRIVE_MCP_ROOTS=123456:/Private/Documents \
   -e KDRIVE_MCP_MODE=read \
-  -- npx -y @sstolz/kdrive-mcp-server@1.0.1
+  -- npx -y @sstolz/kdrive-mcp-server@1.1.0
 ```
 
 **Claude Desktop** and most desktop clients (example): add the server under
@@ -315,7 +317,7 @@ then restart the client:
   "mcpServers": {
     "kdrive": {
       "command": "npx",
-      "args": ["-y", "@sstolz/kdrive-mcp-server@1.0.1"],
+      "args": ["-y", "@sstolz/kdrive-mcp-server@1.1.0"],
       "env": {
         "KDRIVE_TOKEN_FILE": "/home/you/.config/kdrive/token",
         "KDRIVE_ID": "123456",
@@ -342,7 +344,7 @@ claude mcp add kdrive --scope user -- docker run -i --rm \
   -e KDRIVE_MCP_ROOTS=123456:/Private/Documents \
   -e KDRIVE_TOKEN_FILE=/run/secrets/kdrive-token \
   -v /home/you/.config/kdrive/token:/run/secrets/kdrive-token:ro \
-  'ghcr.io/sstolz/kdrive-mcp-server:1.0.1@sha256:<digest>'
+  'ghcr.io/sstolz/kdrive-mcp-server:1.1.0@sha256:<digest>'
 ```
 
 **Claude Desktop** and most desktop clients (example): add the server under
@@ -369,7 +371,7 @@ then restart the client:
         "KDRIVE_TOKEN_FILE=/run/secrets/kdrive-token",
         "-v",
         "/home/you/.config/kdrive/token:/run/secrets/kdrive-token:ro",
-        "ghcr.io/sstolz/kdrive-mcp-server:1.0.1@sha256:<digest>"
+        "ghcr.io/sstolz/kdrive-mcp-server:1.1.0@sha256:<digest>"
       ]
     }
   }
@@ -465,7 +467,7 @@ npm install -g @sstolz/kdrive-mcp-server
 ```
 
 It provides the `kdrive-mcp-server` command. Pin an exact version for
-predictable updates, for example `npm install -g @sstolz/kdrive-mcp-server@1.0.1`.
+predictable updates, for example `npm install -g @sstolz/kdrive-mcp-server@1.1.0`.
 Betas remain available with `@beta` or an exact version
 ([publishing](docs/publishing.md)).
 
@@ -476,13 +478,13 @@ You need Docker with Compose and GNU Make 3.81 or later.
 ```sh
 make setup        # build the development container and install dependencies
 make image        # container image: kdrive-mcp-server:runtime-<arch>
-make pack         # npm package: ./artifacts/sstolz-kdrive-mcp-server-1.0.1.tgz
+make pack         # npm package: ./artifacts/sstolz-kdrive-mcp-server-1.1.0.tgz
 ```
 
 `make image IMAGE_PLATFORMS=linux/amd64` builds one architecture only. A
 local build pushes nothing to a registry. To use the CLI on your machine,
 install the package with
-`npm install -g ./artifacts/sstolz-kdrive-mcp-server-1.0.1.tgz` (keep
+`npm install -g ./artifacts/sstolz-kdrive-mcp-server-1.1.0.tgz` (keep
 the leading `./`, without which npm reads the argument as a GitHub shorthand); it
 provides the `kdrive-mcp-server` command. `kdrive-mcp-server --help` and
 `--version` need no configuration.
