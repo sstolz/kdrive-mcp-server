@@ -752,7 +752,9 @@ export async function main(
   }
   deps.stdout(report);
   return finish(
-    state.steps.every((step) => step.pass) && state.total() <= MAX_REQUESTS ? 0 : 1,
+    state.steps.every((step) => step.pass) && state.total() <= MAX_REQUESTS
+      ? 0
+      : 1,
   );
 }
 

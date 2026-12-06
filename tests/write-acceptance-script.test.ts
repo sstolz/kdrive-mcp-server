@@ -209,7 +209,9 @@ async function assertSessionFailure(phase: number, mode: string) {
     });
   expect(await main(f.deps)).toBe(1);
   const report = f.report();
-  const run = report.steps.filter((step) => step.step === "write acceptance run");
+  const run = report.steps.filter(
+    (step) => step.step === "write acceptance run",
+  );
   expect(run).toHaveLength(1);
   expect(run[0]?.observed).toBe(
     ["close", "server-close"].includes(mode)
@@ -279,7 +281,9 @@ async function assertRunIsolation() {
             request.name === "kdrive_create_folder"
               ? { result: "succeeded", value: { id: this.next++ } }
               : { result: "denied" };
-          return Promise.resolve({ content: [{ text: JSON.stringify(value) }] });
+          return Promise.resolve({
+            content: [{ text: JSON.stringify(value) }],
+          });
         }
         close() {
           return Promise.resolve();
@@ -329,7 +333,9 @@ async function assertUncodedExecutionFailure() {
 }
 
 it("TestBR276_v2_setup_failures_have_closed_secret_free_reasons", async () => {
-  const stderr = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+  const stderr = vi
+    .spyOn(process.stderr, "write")
+    .mockImplementation(() => true);
   await assertStageFailures();
   await assertSessionFailures();
   await assertInvalidFolder();

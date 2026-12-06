@@ -275,7 +275,9 @@ describe("BR-287 upload acceptance script on a synthetic kDrive", () => {
     expect(ligature?.type).toBe("file");
     expect(f.drive.nodes.filter((n) => n.name.endsWith("-D"))).toHaveLength(1);
     const report = formatUploadReport(state);
-    expect(report).toContain("9c result uncertain; stored name equals sent: no");
+    expect(report).toContain(
+      "9c result uncertain; stored name equals sent: no",
+    );
     expect(report).toContain("off-set children: 1");
     expect(
       leaks(report, {

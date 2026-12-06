@@ -31,13 +31,14 @@ const tick = () => new Promise<void>((r) => setImmediate(r));
 async function advanceUntilSettled(state: { settled: boolean }) {
   const started = Date.now();
   let fakeElapsed = 0;
+  const isSettled = (): boolean => state.settled;
   while (
     !state.settled &&
     Date.now() - started < 15_000 &&
     fakeElapsed < 200_000
   ) {
     for (let i = 0; i < 50; i++) await tick();
-    if (!state.settled && vi.getTimerCount() > 0) {
+    if (!isSettled() && vi.getTimerCount() > 0) {
       await vi.advanceTimersByTimeAsync(5_000);
       fakeElapsed += 5_000;
     }

@@ -56,16 +56,16 @@ export function createAcceptanceTiming({ now }: { now: () => number }) {
     counts.set(template, (counts.get(template) ?? 0) + 1);
     attempts.enterWith({ template, at: now() });
   };
-  const timedLookup = (
-    lookup: Production["productionLookup"],
-  ): Production["productionLookup"] =>
+  const timedLookup =
+    (lookup: Production["productionLookup"]): Production["productionLookup"] =>
     (hostname, options) =>
       total > MAX_REQUESTS
         ? Promise.reject(new Error("budget"))
         : lookup(hostname, options);
-  const timedConnect = (
-    connect: Production["productionConnect"],
-  ): Production["productionConnect"] =>
+  const timedConnect =
+    (
+      connect: Production["productionConnect"],
+    ): Production["productionConnect"] =>
     (options) => {
       const hop = attempts.getStore();
       const socket = connect(options);
@@ -151,7 +151,8 @@ export function formatReport(state: AcceptanceState): string {
   };
   return `${JSON.stringify(report, null, 1)}\n`;
 }
-const downloads = () => timing.counts.get("/2/drive/{d}/files/{f}/download") ?? 0;
+const downloads = () =>
+  timing.counts.get("/2/drive/{d}/files/{f}/download") ?? 0;
 const metadata = () => timing.counts.get("/3/drive/{d}/files/{f}") ?? 0;
 
 async function check(name: string, run: () => Promise<boolean>) {

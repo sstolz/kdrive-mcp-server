@@ -571,9 +571,9 @@ describe("F-061 escaped-name refusal", () => {
         query: [],
         hops: [{ status: 200, headers: {}, body: Buffer.from(name, "utf8") }],
       });
-    expect(() => writeSanitized({ ...input, exchanges: source }, write)).toThrow(
-      "(real name)",
-    );
+    expect(() =>
+      writeSanitized({ ...input, exchanges: source }, write),
+    ).toThrow("(real name)");
     expect(write).not.toHaveBeenCalled();
   };
   it("TestBR213_v4_escaped_names_are_refused_before_write", () => {
@@ -581,7 +581,10 @@ describe("F-061 escaped-name refusal", () => {
       'abc"def',
       "abc\\def",
       "abc\ud800",
-      ...Array.from({ length: 32 }, (_, i) => `abc${String.fromCodePoint(i)}def`),
+      ...Array.from(
+        { length: 32 },
+        (_, i) => `abc${String.fromCodePoint(i)}def`,
+      ),
     ];
     for (const name of names) {
       let message = "";
@@ -600,26 +603,31 @@ describe("F-061 escaped-name refusal", () => {
   });
   it("TestBR213_v4_existing_name_boundaries_and_scans_are_preserved", () => {
     for (const name of ["abc", "\u00e9", "\u20ac", "Shared", "Private"])
-      expect(() => leakCheck(recording({ name }), real(name))).not.toThrow();
-    expect(() =>
-      leakCheck(recording({ name: "n1", path: "/Shared/n1" }), real("ordinary")),
-    ).not.toThrow();
-    for (const name of ["abcd", "\u00e9\u00e9", "ordinary"])
-      expect(() => leakCheck(recording({ name }), real(name))).toThrow(
-        "(real name)",
+      expect(() => {
+        leakCheck(recording({ name }), real(name));
+      }).not.toThrow();
+    expect(() => {
+      leakCheck(
+        recording({ name: "n1", path: "/Shared/n1" }),
+        real("ordinary"),
       );
+    }).not.toThrow();
+    for (const name of ["abcd", "\u00e9\u00e9", "ordinary"])
+      expect(() => {
+        leakCheck(recording({ name }), real(name));
+      }).toThrow("(real name)");
     // The old whole-serialization scan includes numeric values omitted by the
     // walked real-ID exemptions; the latin1 scan still covers non-UTF8 bytes.
-    expect(() => leakCheck(recording({ size: 1234 }), real("1234"))).toThrow(
-      "(real name)",
-    );
+    expect(() => {
+      leakCheck(recording({ size: 1234 }), real("1234"));
+    }).toThrow("(real name)");
     const name = "caf\u00e9";
     for (const encoding of ["latin1", "utf8"] as const)
-      expect(() =>
+      expect(() => {
         leakCheck(
           recording({}, Buffer.from(name, encoding).toString("base64")),
           real(name),
-        ),
-      ).toThrow("(real name)");
+        );
+      }).toThrow("(real name)");
   });
 });
