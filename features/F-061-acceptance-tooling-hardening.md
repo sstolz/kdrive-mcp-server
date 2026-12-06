@@ -138,7 +138,11 @@ Unchanged rules are cited for corrections and regression coverage only.
   private-file removal remain unconditional with respect to metadata, including
   when b-state is absent. `publish` is excluded. Verified by: AC-07.
 - **BR-483 v1** (new) — The BR-217 timeout rehearsal stops advancing fake time
-  at 200,000 ms and asserts settlement before awaiting its run result.
+  at 200,000 ms of `fakeElapsed`, counting only 5,000 ms advancements made
+  while a fake timer is pending (`vi.getTimerCount() > 0`), and asserts
+  settlement before awaiting its run result. Idle rounds only yield real ticks
+  under the existing 15,000 ms real-time bound. The deliberately nonsettling
+  case uses a self-rearming fake timer to reach the fake-time cap quickly.
   Verified by: AC-03.
 - **BR-211 v3** (unchanged) — The recorder captures through the terminal page
   with a maximum of 32 children pages per folder. Verified by: AC-08.
@@ -169,8 +173,11 @@ fake Docker executable.
   abandoned, rejected, address-refused and budget-refused attempts contribute
   no socket duration or stale attribution. Late completion cannot contaminate
   another attempt, and request-attempt counts remain unchanged. The ordinary
-  runner uses the same factory with `now: () => performance.now()` and that
-  same guard; the budget-refused row exercises the factory's actual guard,
+  runner uses one factory instance per run with `now: () => performance.now()`
+  and that same guard, shared across all three composition sites (`session`,
+  `paths` and `simulated`) in `scripts/kdrive-acceptance.ts`. Assert that all
+  three sites share that instance's timing state, request counts and budget;
+  the budget-refused row exercises the factory's actual guard,
   not a test copy. No production dependency contract changes. Verified by:
   `tests/kdrive/acceptance-timing.test.ts`,
   `TestBR215_v3_timing_is_correlated_per_attempt`.
@@ -194,9 +201,12 @@ fake Docker executable.
 - **AC-03 (BR-483 v1, BR-217 v2 unchanged)** — Given the stdio and HTTP
   preflight-timeout rows, When fake time is advanced, Then the loop continues
   only while unsettled, real elapsed time is below 15,000 ms and
-  `fakeElapsed < 200_000`, increments by 5,000 ms per advancement, and asserts
-  `state.settled` before `await pending`; a deliberately nonsettling synthetic
-  run fails that assertion at the cap rather than awaiting forever. Timer
+  `fakeElapsed < 200_000`, advances by 5,000 ms and increments `fakeElapsed`
+  only when a fake timer is pending (`vi.getTimerCount() > 0`), and asserts
+  `state.settled` before `await pending`. Idle rounds only yield real ticks
+  under the existing 15,000 ms real-time bound. A deliberately nonsettling
+  synthetic run uses a self-rearming fake timer to reach the 200,000 ms cap
+  quickly and fails that assertion rather than awaiting forever. Timer
   restoration uses `finally`. Both BR-217 timeout rows and the deliberately
   nonsettling case call the same test-local `advanceUntilSettled` loop helper.
   The pre-await `state.settled` assertion applies only to the timeout rows;
@@ -269,7 +279,9 @@ fake Docker executable.
 - **AC-07 (BR-460 v2, BR-469 v2/BR-470 v2 unchanged)** — Given `admit`,
   `qualification` and finalize with b-state present, test unset/empty fields,
   `::`, letters in either numeric field, whitespace, separators, uppercase or
-  nonhex SHA, and SHA lengths 39/41. When the actual shell entry runs, Then it
+  nonhex SHA, and SHA lengths 39/41. Every negative metadata-matrix row mutates
+  exactly one field of an otherwise passing baseline. When the actual shell
+  entry runs, Then validation precedes `prepare_evidence`, and it
   refuses with its fixed message and creates no evidence directory, run-derived
   path (including summary `---`) or credential file. `admit` and `qualification`
   make no Docker call and create no private directory. Finalize still calls
@@ -280,9 +292,14 @@ fake Docker executable.
   Given valid digits-only IDs and a 40-character lowercase hex SHA, Then the
   three flows use the exact expected evidence path where applicable and retain
   existing cleanup behaviour. `publish` has no BR-460 v2 refusal; its existing
-  job and BR-469 provenance remain outside this change. Verified by:
+  job and BR-469 provenance remain outside this change. The existing BR-462
+  private-path refusal test supplies valid run metadata for all three refusal
+  rows and adds a positive control with a valid private path that reaches the
+  fake Docker, so metadata refusal cannot mask private-path coverage. Verified by:
   `tests/real-acceptance/rehearsal.test.ts`,
-  `TestBR460_v2_launcher_metadata_matrix_precedes_side_effects`.
+  `TestBR460_v2_launcher_metadata_matrix_precedes_side_effects`, and
+  `tests/real-acceptance/entry.test.ts`,
+  `BR-462 private path refusals precede credential reads and runtime dispatch`.
 - **AC-08 (BR-211 v3, BR-201 v3, BR-203 v3 unchanged)** — Given the scoped
   sources and records, When a synthetic content check reads them, Then every
   versioned `BR-211 v<N>` reference in `scripts/kdrive-record.ts` says v3 and
@@ -387,3 +404,18 @@ fake Docker executable.
   seam, consistent with BR-287 v3: reset captures the injected origin and
   upload timing/snapshots use the same clock, defaulting to `performance.now`.
   This makes origin assertions explicit without global clock faking.
+
+### Decision pass 1 (78-spec-decision-1-fable)
+
+- **Finding 1 — retained (major).** Count `fakeElapsed` only when advancing
+  a pending fake timer; idle rounds yield real ticks under the existing
+  15,000 ms bound. Use a self-rearming fake timer in the nonsettling case to
+  reach the cap quickly without imposing a fixed round limit on startup I/O.
+- **Finding 2 — retained (major).** Keep metadata validation before
+  `prepare_evidence`; require valid metadata and a fake-Docker positive control
+  in the existing BR-462 private-path test, and mutate exactly one field per
+  negative metadata row from an otherwise passing baseline. This preserves
+  private-path coverage despite the launcher's fixed refusal message.
+- **Finding 3 — retained (minor, non-blocking).** Require and assert one timing
+  factory instance per ordinary run shared across all three composition sites,
+  preserving the combined request budget and report totals.
