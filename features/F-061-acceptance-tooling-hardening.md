@@ -295,7 +295,11 @@ fake Docker executable.
   job and BR-469 provenance remain outside this change. The existing BR-462
   private-path refusal test supplies valid run metadata for all three refusal
   rows and adds a positive control with a valid private path that reaches the
-  fake Docker, so metadata refusal cannot mask private-path coverage. Verified by:
+  fake Docker, so metadata refusal cannot mask private-path coverage. The
+  positive control runs from a temporary checkout copy (as the rehearsal test
+  does), so the evidence directory created by `prepare_evidence` never lands in
+  the working tree, and it asserts that the fake Docker was reached through a
+  marker that the fake writes. Verified by:
   `tests/real-acceptance/rehearsal.test.ts`,
   `TestBR460_v2_launcher_metadata_matrix_precedes_side_effects`, and
   `tests/real-acceptance/entry.test.ts`,
@@ -419,3 +423,9 @@ fake Docker executable.
 - **Finding 3 — retained (minor, non-blocking).** Require and assert one timing
   factory instance per ordinary run shared across all three composition sites,
   preserving the combined request budget and report totals.
+
+Spec review 4 (78-spec-review-4-reviewer):
+
+- **Minor — retained.** The BR-462 positive control runs from a temporary
+  checkout copy and asserts a fake-Docker marker, so valid metadata cannot make
+  `prepare_evidence` write into the repository working tree.
