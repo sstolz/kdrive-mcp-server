@@ -2,7 +2,7 @@
 id: F-061
 title: Acceptance and sanitizer tooling hardening
 ticket: "#78"
-status: draft
+status: frozen
 version: 1
 ---
 
@@ -429,3 +429,9 @@ Spec review 4 (78-spec-review-4-reviewer):
 - **Minor — retained.** The BR-462 positive control runs from a temporary
   checkout copy and asserts a fake-Docker marker, so valid metadata cannot make
   `prepare_evidence` write into the repository working tree.
+
+Decision pass 2 (78-spec-decision-2-fable): approve. Its two non-blocking
+minors are carried into the implementation, without changing a rule: the
+BR-462 negative rows run from the same temporary checkout copy as the positive
+control; the timing factory's lookup wrapper carries the request-budget guard
+for every composition site, asserted behaviourally.
