@@ -1,5 +1,15 @@
 # Capability map
 
+## Accepted — Acceptance and sanitizer tooling hardening
+
+[F-061 v1](features/F-061-acceptance-tooling-hardening.md) (#78),
+[BR-213 v4](business-rules/BR-213.md), [BR-215 v3](business-rules/BR-215.md), [BR-276 v2](business-rules/BR-276.md), [BR-287 v3](business-rules/BR-287.md), [BR-460 v2](business-rules/BR-460.md), [BR-483 v1](business-rules/BR-483.md)
+are active: per-attempt timing correlation, pre-escape recording name-leak
+checks, closed setup-failure reasons, isolated upload rehearsals, launcher
+metadata validation before evidence preparation and bounded timeout rehearsals.
+BR-203 v3 retains its rule and active status with an editorial evidence clarification.
+Accepted on main `cda1b0e` on 2026-12-07 ([#78 acceptance](https://github.com/sstolz/kdrive-mcp-server/issues/78#issuecomment-7466642504)). F-061 v1 is done.
+
 ## Accepted — Read deadline retry
 
 [F-060 v1](features/F-060-read-deadline-retry.md) (#77),

@@ -99,6 +99,7 @@ override the current Docker-only development contract.
 | F-057 | #87       | `features/F-057-real-acceptance-in-ci.md`               | Done v3 (v2 at 093bcb2, v1 at 8281a01), accepted on main 57b3736 (2026-12-03); BR-464/466/471 v3, BR-472 v2 and BR-474 v1 active; share, timestamp and anchor qualified, B pending setup; other BR-460–BR-473 versions and BR-015 v9 remain active                                                                                                       |
 | F-058 | #87       | `features/F-058-b-setup-qualification.md`               | Done v5, accepted on main d6719b7 (2026-12-05); thirteen BR versions active; two actual-main B qualifications with clean cleanup                                                                                                                                                                                                                         |
 | F-059 | #75       | `features/F-059-info-real-acceptance.md`                | Done v1, accepted on main 992e141 (2026-12-05); BR-479–BR-481 v1, BR-464 v5, BR-467 v6 and BR-472 v7 active; file/folder/received qualified, cleanup clean                                                                                                                                                                                               |
+| F-061 | #78       | `features/F-061-acceptance-tooling-hardening.md`        | Done v1, accepted on main cda1b0e (2026-12-07); BR-213 v4, BR-215/287 v3, BR-276/460 v2 and BR-483 v1 active; BR-203 v3 unchanged                                                                                                                                                                                                                        |
 
 Version history: [v1 immutable snapshot](../features/history/F-001-v1.md),
 [v2 immutable snapshot](../features/history/F-001-v2.md),
@@ -402,3 +403,12 @@ BR-464 v5, BR-467 v6 and BR-472 v7 are active after acceptance on main
 with clean cleanup and file, folder and received info all `qualified`.
 F-050 v2's accepted procedure amendment preserves its product rules. No ADR.
 Next free IDs: **F-060, BR-482, ADR-013** (recheck on main before freeze/PR).
+
+## F-061 v1 — Acceptance and sanitizer tooling hardening (#78)
+
+[F-061 v1](../features/F-061-acceptance-tooling-hardening.md) is done.
+Accepted on main `cda1b0e` on 2026-12-07 ([#78 acceptance](https://github.com/sstolz/kdrive-mcp-server/issues/78#issuecomment-7466642504)).
+BR-213 v4, BR-215/287 v3, BR-276/460 v2 and BR-483 v1 are active;
+previous accepted versions are superseded history. BR-203 v3 remains active
+with an editorial evidence clarification only. No ADR is allocated.
+Next free IDs: **F-062, BR-484, ADR-013** (recheck on main before freeze/PR).
