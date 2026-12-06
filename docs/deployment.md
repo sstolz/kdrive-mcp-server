@@ -26,16 +26,14 @@ share tool yet (#20).
 
 There are two ways to get the runtime image:
 
-- **Stable release.** `1.0.1` is published on GHCR as
-  `ghcr.io/sstolz/kdrive-mcp-server:1.0.1`, for `linux/amd64` and
+- **Stable release.** `1.1.0` is published on GHCR as
+  `ghcr.io/sstolz/kdrive-mcp-server:1.1.0`, for `linux/amd64` and
   `linux/arm64`. Image tags, including `latest`, can be overwritten, so pin
   the image by the manifest digest printed by release read-back
-  ([publishing](publishing.md#versions), and step 1 below). The 1.0.1 digest
+  ([publishing](publishing.md#versions), and step 1 below). The 1.1.0 digest
   is
-  `sha256:58a37c17549e8e161a112ea2b93d1d8cf7196bc926ed3e6d2032b310dac6b051`.
-  `1.0.0` remains published and installable by its exact version.
-  `1.1.0` is prepared (publication pending); the examples below use it and
-  apply after publication.
+  `sha256:4c105d12852ff2505012c6be46ae0342c5fafd6f047fa50cd3f4c238a3faade6`.
+  `1.0.1` and `1.0.0` remain published and installable by their exact versions.
 - **Build from source.** `make image` builds the image from a checkout of
   `main`, with every merged change ([Build](#build)). A local build loads the
   image into the local engine only; nothing is published to a registry by
@@ -489,8 +487,8 @@ Protect access to that socket and keep the ACME storage private.
 
 This step explains the existing-Traefik example. Copy
 it into the deployment directory as `compose.yaml`, from your checkout or
-from the repository at the tag that matches your image (`v1.1.0` after
-publication). What it contains:
+from the repository at the tag that matches your image (`v1.1.0` for
+the stable release). What it contains:
 
 - **Service hardening.** UID/GID 1000, a read-only root file system, no
   capabilities, `no-new-privileges`, `init`, `restart: on-failure:3`, and
