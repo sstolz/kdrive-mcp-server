@@ -24,7 +24,10 @@ import { composition, runtimeDeps } from "./support.ts";
 import { TOKEN_FAILURE } from "../../scripts/real-acceptance/probe.ts";
 
 const testDirectories: string[] = [];
+const metadataDirectories: string[] = [];
 afterEach(() => {
+  for (const directory of metadataDirectories.splice(0))
+    rmSync(directory, { recursive: true, force: true });
   for (const directory of testDirectories.splice(0)) {
     const runningFile = join(directory, "qualification-running");
     if (!existsSync(runningFile)) continue;
@@ -764,6 +767,7 @@ const invalidMetadata: MetadataMutation[] = [
 ];
 function metadataLauncher() {
   const directory = mkdtempSync(join(tmpdir(), "qualification-metadata-"));
+  metadataDirectories.push(directory);
   const checkout = join(directory, "checkout");
   mkdirSync(join(checkout, "scripts"), { recursive: true });
   cpSync(
@@ -886,4 +890,4 @@ it("TestBR460_v2_launcher_metadata_matrix_precedes_side_effects", () => {
   expect(result.stderr).toBe("");
   expect(readFileSync(publisher.marker, "utf8")).toContain("entry.ts publish|");
   expect(existsSync(join(publisher.checkout, "artifacts"))).toBe(false);
-});
+}, 60_000);

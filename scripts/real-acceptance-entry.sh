@@ -40,6 +40,8 @@ valid_metadata() {
   case "${GITHUB_SHA-}" in ''|*[!0-9a-f]*) return 1 ;; esac
   test "${#GITHUB_SHA}" -eq 40
 }
+# Callers must run valid_metadata first (BR-460 v2); no fail here, so that
+# finalize cleanup without b-state stays unconditional.
 prepare_evidence() {
   RA_EVIDENCE_DIR=$checkout/artifacts/real-acceptance-summary-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}-${GITHUB_SHA}
   export RA_EVIDENCE_DIR
