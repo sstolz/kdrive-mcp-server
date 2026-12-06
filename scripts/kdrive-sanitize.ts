@@ -456,6 +456,10 @@ function walkHop(hop: SanitizedHop, at: string, out: Walk): void {
       at: `${at}.body`,
       text: Buffer.from(hop.body, "base64").toString("latin1"),
     });
+    out.leaves.push({
+      at: `${at}.body`,
+      text: Buffer.from(hop.body, "base64").toString("utf8"),
+    });
   }
 }
 
@@ -536,7 +540,7 @@ export function leakCheck(
     if (
       Buffer.byteLength(name) >= 4 &&
       !KEPT_PATH_COMPONENTS.has(name) &&
-      all.includes(name)
+      (all.includes(name) || leaves.some((leaf) => leaf.text.includes(name)))
     )
       throw new LeakError("real name");
   if (/\w@\w/u.test(all)) throw new LeakError("email");

@@ -87,11 +87,11 @@ export interface RouteTiming {
   requests: number;
   maxMs: number;
 }
-/** BR-211 v2: the most children pages recorded for one folder. */
+/** BR-211 v3: the most children pages recorded for one folder. */
 export const MAX_FOLDER_PAGES = 32;
 
 /**
- * BR-211 v2 success summary: per route template, the request count and the
+ * BR-211 v3 success summary: per route template, the request count and the
  * maximum request duration. Templates carry no ID; nothing else is printed.
  */
 export function formatSummary(
@@ -117,7 +117,7 @@ export async function recordSession(
   recorder: Recorder,
   routes: Routes,
   manifest: Manifest,
-  // A monotonic clock (BR-211 v2).
+  // A monotonic clock (BR-211 v3).
   now: () => number = () => performance.now(),
   timings: Map<string, RouteTiming> = new Map(),
 ): Promise<RawExchange[]> {
@@ -172,7 +172,7 @@ export async function recordSession(
       return {};
     }
   };
-  // BR-211 v2: every page through the terminal page, at most 16 per folder.
+  // BR-211 v3: every page through the terminal page, at most 32 per folder.
   async function pages(d: number, f: number) {
     let cursor: string | undefined;
     for (let i = 0; i < MAX_FOLDER_PAGES; i++) {

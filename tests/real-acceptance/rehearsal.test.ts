@@ -24,7 +24,10 @@ import { composition, runtimeDeps } from "./support.ts";
 import { TOKEN_FAILURE } from "../../scripts/real-acceptance/probe.ts";
 
 const testDirectories: string[] = [];
+const metadataDirectories: string[] = [];
 afterEach(() => {
+  for (const directory of metadataDirectories.splice(0))
+    rmSync(directory, { recursive: true, force: true });
   for (const directory of testDirectories.splice(0)) {
     const runningFile = join(directory, "qualification-running");
     if (!existsSync(runningFile)) continue;
@@ -735,3 +738,156 @@ it.each([
   },
   30_000,
 );
+
+// BR-460 v2: these rows invoke the real shell with only an inert Docker double.
+const metadataBaseline = {
+  GITHUB_RUN_ID: "123",
+  GITHUB_RUN_ATTEMPT: "1",
+  GITHUB_SHA: "a".repeat(40),
+};
+type MetadataField = keyof typeof metadataBaseline;
+type MetadataMutation = { field: MetadataField; value: string | undefined };
+const invalidMetadata: MetadataMutation[] = [
+  ...(["GITHUB_RUN_ID", "GITHUB_RUN_ATTEMPT"] as const).flatMap((field) =>
+    [undefined, "", "::", "a", "1a", " 1", "1 ", "1/2", "1:2", "1\n2"].map(
+      (value) => ({ field, value }),
+    ),
+  ),
+  ...[
+    undefined,
+    "",
+    "::",
+    " ",
+    "a/b",
+    "A".repeat(40),
+    "g".repeat(40),
+    "a".repeat(39),
+    "a".repeat(41),
+  ].map((value) => ({ field: "GITHUB_SHA" as const, value })),
+];
+function metadataLauncher() {
+  const directory = mkdtempSync(join(tmpdir(), "qualification-metadata-"));
+  metadataDirectories.push(directory);
+  const checkout = join(directory, "checkout");
+  mkdirSync(join(checkout, "scripts"), { recursive: true });
+  cpSync(
+    resolve("scripts/real-acceptance-entry.sh"),
+    join(checkout, "scripts/real-acceptance-entry.sh"),
+  );
+  const marker = join(directory, "docker-metadata");
+  const docker = join(directory, "docker");
+  writeFileSync(
+    docker,
+    '#!/bin/sh\nprintf "%s|%s\\n" "$*" "${RA_EVIDENCE_DIR-}" >> "$REHEARSAL_DIR/docker-metadata"\nexit 0\n',
+  );
+  chmodSync(docker, 0o700);
+  const environment: NodeJS.ProcessEnv = {
+    PATH: process.env.PATH,
+    ...metadataBaseline,
+    RUNNER_TEMP: directory,
+    REHEARSAL_DIR: directory,
+    ACCEPTANCE_A_TOKEN: "private-metadata-canary",
+    ACCEPTANCE_B_TOKEN: "private-B-metadata-canary",
+  };
+  return { directory, checkout, marker, docker, environment };
+}
+function prepareFinalizer(directory: string, bState: boolean) {
+  const root = join(directory, "real-acceptance-private");
+  const state = join(directory, "real-acceptance-state");
+  mkdirSync(root);
+  mkdirSync(state);
+  for (const name of ["a-token", "b-token"])
+    writeFileSync(join(root, name), "private-metadata-canary");
+  for (const name of ["b-state-next", "b-finalizer-journal"])
+    writeFileSync(join(state, name), "private-metadata-canary");
+  if (bState) writeFileSync(join(state, "b-state"), "{}");
+}
+function launchMetadata(
+  fixture: ReturnType<typeof metadataLauncher>,
+  mode: string,
+) {
+  return spawnSync(
+    "/bin/sh",
+    ["scripts/real-acceptance-entry.sh", mode, fixture.docker],
+    { cwd: fixture.checkout, env: fixture.environment, encoding: "utf8" },
+  );
+}
+function assertPrivateCleanup(directory: string) {
+  expect(existsSync(join(directory, "real-acceptance-private"))).toBe(false);
+  expect(existsSync(join(directory, "real-acceptance-state"))).toBe(false);
+}
+function mutateMetadata(
+  fixture: ReturnType<typeof metadataLauncher>,
+  row: MetadataMutation,
+) {
+  if (row.value === undefined) delete fixture.environment[row.field];
+  else fixture.environment[row.field] = row.value;
+}
+function assertFinalizerTeardown(marker: string) {
+  expect(readFileSync(marker, "utf8").trim().split("\n")).toEqual([
+    "compose -f compose.real-acceptance.yaml kill -s SIGKILL qualification|",
+    "compose -f compose.real-acceptance.yaml rm --force --stop qualification|",
+  ]);
+}
+function refusedMetadata(row: MetadataMutation, mode: string) {
+  const fixture = metadataLauncher();
+  mutateMetadata(fixture, row);
+  if (mode === "finalize") prepareFinalizer(fixture.directory, true);
+  const result = launchMetadata(fixture, mode);
+  expect(result.status, `${mode} ${row.field} ${String(row.value)}`).toBe(1);
+  expect(result.stderr).toBe("real-acceptance: refused or incomplete\n");
+  expect(result.stdout).toBe("");
+  expect(existsSync(join(fixture.checkout, "artifacts"))).toBe(false);
+  expect(
+    existsSync(join(fixture.checkout, "artifacts/real-acceptance-summary---")),
+  ).toBe(false);
+  assertPrivateCleanup(fixture.directory);
+  if (mode === "finalize") assertFinalizerTeardown(fixture.marker);
+  else expect(existsSync(fixture.marker)).toBe(false);
+}
+function finalizerWithoutBState(row: MetadataMutation) {
+  const fixture = metadataLauncher();
+  mutateMetadata(fixture, row);
+  prepareFinalizer(fixture.directory, false);
+  const result = launchMetadata(fixture, "finalize");
+  expect(result.status, result.stderr).toBe(0);
+  expect(result.stderr).toBe("");
+  assertPrivateCleanup(fixture.directory);
+  expect(existsSync(join(fixture.checkout, "artifacts"))).toBe(false);
+  assertFinalizerTeardown(fixture.marker);
+}
+function acceptedMetadata(mode: string) {
+  const fixture = metadataLauncher();
+  if (mode === "finalize") prepareFinalizer(fixture.directory, true);
+  const result = launchMetadata(fixture, mode);
+  expect(result.status, result.stderr).toBe(0);
+  expect(result.stderr).toBe("");
+  const expected = join(
+    fixture.checkout,
+    "artifacts",
+    `real-acceptance-summary-123-1-${"a".repeat(40)}`,
+  );
+  expect(existsSync(expected)).toBe(true);
+  const calls = readFileSync(fixture.marker, "utf8");
+  expect(calls).toContain(`|${expected}\n`);
+  for (const canary of ["private-metadata-canary", "private-B-metadata-canary"])
+    expect(result.stdout + result.stderr + calls).not.toContain(canary);
+  assertPrivateCleanup(fixture.directory);
+}
+it("TestBR460_v2_launcher_metadata_matrix_precedes_side_effects", () => {
+  for (const row of invalidMetadata) {
+    for (const mode of ["admit", "qualification", "finalize"])
+      refusedMetadata(row, mode);
+    // Without b-state metadata is unused, but fixed-file cleanup still runs.
+    finalizerWithoutBState(row);
+  }
+  for (const mode of ["admit", "qualification", "finalize"])
+    acceptedMetadata(mode);
+  const publisher = metadataLauncher();
+  delete publisher.environment.GITHUB_RUN_ID;
+  const result = launchMetadata(publisher, "publish");
+  expect(result.status, result.stderr).toBe(0);
+  expect(result.stderr).toBe("");
+  expect(readFileSync(publisher.marker, "utf8")).toContain("entry.ts publish|");
+  expect(existsSync(join(publisher.checkout, "artifacts"))).toBe(false);
+}, 60_000);

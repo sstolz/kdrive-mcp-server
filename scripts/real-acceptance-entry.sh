@@ -33,14 +33,22 @@ bounded_compose() {
   /usr/bin/timeout --signal=TERM --kill-after=5 25 \
     "$docker" compose -f compose.real-acceptance.yaml "$@"
 }
+# BR-460 v2: validate each field before constructing any run-derived path.
+valid_metadata() {
+  case "${GITHUB_RUN_ID-}" in ''|*[!0-9]*) return 1 ;; esac
+  case "${GITHUB_RUN_ATTEMPT-}" in ''|*[!0-9]*) return 1 ;; esac
+  case "${GITHUB_SHA-}" in ''|*[!0-9a-f]*) return 1 ;; esac
+  test "${#GITHUB_SHA}" -eq 40
+}
+# Callers must run valid_metadata first (BR-460 v2); no fail here, so that
+# finalize cleanup without b-state stays unconditional.
 prepare_evidence() {
-  case "${GITHUB_RUN_ID-}:${GITHUB_RUN_ATTEMPT-}:${GITHUB_SHA-}" in *[!0-9a-f:]*|'') fail ;; esac
   RA_EVIDENCE_DIR=$checkout/artifacts/real-acceptance-summary-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}-${GITHUB_SHA}
   export RA_EVIDENCE_DIR
   test ! -L "$checkout/artifacts" && test ! -L "$RA_EVIDENCE_DIR" && test ! -L "$RA_EVIDENCE_DIR/summary.json" || fail
   mkdir -p "$RA_EVIDENCE_DIR"
 }
-if test "$mode" = admit; then prepare_evidence; run_boundary; exit; fi
+if test "$mode" = admit; then valid_metadata || fail; prepare_evidence; run_boundary; exit; fi
 if test "$mode" = publish; then
   "$docker" compose -f compose.yaml build dev > /dev/null 2>&1 || fail
   exec "$docker" compose -f compose.real-acceptance.yaml run --rm -T \
@@ -65,13 +73,18 @@ if test "$mode" = finalize; then
   bounded_compose rm --force --stop qualification || finalizer_status=1
   test ! -L "$root" && test ! -L "$recovery" || fail
   if test -f "$recovery/b-state"; then
-    prepare_evidence
-    RA_SECRET_DIR=$root
-    RA_STATE_DIR=$recovery
-    export RA_SECRET_DIR RA_STATE_DIR
-    /usr/bin/timeout --signal=TERM --kill-after=5 200 "$docker" compose -f compose.real-acceptance.yaml run --rm -T \
-      -e GITHUB_SHA -e GITHUB_RUN_ID -e GITHUB_RUN_ATTEMPT \
-      qualification node scripts/real-acceptance/entry.ts finalize || finalizer_status=1
+    if valid_metadata; then
+      prepare_evidence
+      RA_SECRET_DIR=$root
+      RA_STATE_DIR=$recovery
+      export RA_SECRET_DIR RA_STATE_DIR
+      /usr/bin/timeout --signal=TERM --kill-after=5 200 "$docker" compose -f compose.real-acceptance.yaml run --rm -T \
+        -e GITHUB_SHA -e GITHUB_RUN_ID -e GITHUB_RUN_ATTEMPT \
+        qualification node scripts/real-acceptance/entry.ts finalize || finalizer_status=1
+    else
+      printf '%s\n' 'real-acceptance: refused or incomplete' >&2
+      finalizer_status=1
+    fi
   fi
   if test -d "$root"; then
     # Only this invocation's fixed private files; never broad provider cleanup.
@@ -84,6 +97,7 @@ if test "$mode" = finalize; then
   fi
   exit "$finalizer_status"
 fi
+valid_metadata || fail
 prepare_evidence
 run_boundary || fail
 umask 077
@@ -103,7 +117,6 @@ trap 'exit 1' HUP INT TERM
 printf '%s' "$account_a_token" > "$root/a-token"
 if test -n "$account_b_token"; then printf '%s' "$account_b_token" > "$root/b-token"; fi
 unset account_a_token account_a_identity account_a_drives account_probe account_b_token account_b_identity account_b_drives
-case "${GITHUB_RUN_ID-}:${GITHUB_RUN_ATTEMPT-}:${GITHUB_SHA-}" in *[!0-9a-f:]*|'') fail ;; esac
 RA_SECRET_DIR=$root
 RA_EVIDENCE_DIR=$checkout/artifacts/real-acceptance-summary-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}-${GITHUB_SHA}
 RA_STATE_DIR=$recovery

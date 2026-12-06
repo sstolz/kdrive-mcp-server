@@ -9,6 +9,7 @@
 // any REQUEST_TIMEOUT fails the check that met it.
 // BR-216 v3: requests, requestsWithinBound and byTemplate count/bound attempts,
 // including pre-send failures; counts may exceed requests sent.
+import { AsyncLocalStorage } from "node:async_hooks";
 import { spawn } from "node:child_process";
 import { EventEmitter } from "node:events";
 import { readFileSync } from "node:fs";
@@ -34,47 +35,66 @@ interface Client {
 }
 
 const started = performance.now();
-const counts = new Map<string, number>();
-let total = 0,
-  bytes = 0;
+let timing: ReturnType<typeof createAcceptanceTiming>;
+let bytes = 0;
 const summary: { check: string; pass: boolean; ms: number }[] = [];
-const maxRequestMs = new Map<string, number>();
 let maxInvocationMs = 0,
   timeouts = 0;
-// The observer runs synchronously just before the hop's lookup, so the lookup
-// wrapper takes the hop's template and start; connections are not reused
-// (keepAlive false), so each connect pairs, in lookup-completion order, with
-// one hop whose duration ends when its socket closes. No production seam.
-let last: { template: string; at: number } | undefined;
-const resolved: { template: string; at: number }[] = [];
-const observe = (_method: string, template: string) => {
-  total++;
-  counts.set(template, (counts.get(template) ?? 0) + 1);
-  last = { template, at: performance.now() };
-};
-type Production = typeof import("../src/kdrive/production.ts");
-function timedLookup(lookup: Production["productionLookup"]) {
-  return (async (hostname: string, options: never) => {
-    const hop = last;
-    const addresses: unknown = await lookup(hostname, options);
-    if (hop) resolved.push(hop);
-    return addresses;
-  }) as Production["productionLookup"];
-}
-function timedConnect(connect: Production["productionConnect"]) {
-  return ((options) => {
-    const socket = connect(options);
-    const hop = resolved.shift();
-    if (hop)
-      socket.once("close", () => {
-        const ms = performance.now() - hop.at;
-        maxRequestMs.set(
-          hop.template,
-          Math.max(maxRequestMs.get(hop.template) ?? 0, ms),
-        );
-      });
-    return socket;
-  }) as Production["productionConnect"];
+type Production = Pick<
+  typeof import("../src/kdrive/production.ts"),
+  "productionLookup" | "productionConnect"
+>;
+
+/** BR-215 v3: async context belongs to a hop, including its await continuation. */
+export function createAcceptanceTiming({ now }: { now: () => number }) {
+  const attempts = new AsyncLocalStorage<{ template: string; at: number }>();
+  const counts = new Map<string, number>();
+  const maxRequestMs = new Map<string, number>();
+  let total = 0;
+  const observe = (_method: string, template: string) => {
+    total++;
+    counts.set(template, (counts.get(template) ?? 0) + 1);
+    attempts.enterWith({ template, at: now() });
+  };
+  const timedLookup =
+    (lookup: Production["productionLookup"]): Production["productionLookup"] =>
+    (hostname, options) =>
+      total > MAX_REQUESTS
+        ? Promise.reject(new Error("budget"))
+        : lookup(hostname, options);
+  const timedConnect =
+    (
+      connect: Production["productionConnect"],
+    ): Production["productionConnect"] =>
+    (options) => {
+      const hop = attempts.getStore();
+      const socket = connect(options);
+      if (hop)
+        socket.once("close", () => {
+          maxRequestMs.set(
+            hop.template,
+            Math.max(maxRequestMs.get(hop.template) ?? 0, now() - hop.at),
+          );
+        });
+      return socket;
+    };
+  const compose = (production: Production) => ({
+    lookup: timedLookup(production.productionLookup),
+    connect: timedConnect(production.productionConnect),
+    onRequest: observe,
+  });
+  return {
+    observe,
+    timedLookup,
+    timedConnect,
+    counts,
+    maxRequestMs,
+    get total() {
+      return total;
+    },
+    // Every ordinary composition shares this factory's state and guard.
+    composition: { session: compose, paths: compose, simulated: compose },
+  };
 }
 
 /** BR-215 v2: a REQUEST_TIMEOUT result fails the check that met it. */
@@ -131,8 +151,9 @@ export function formatReport(state: AcceptanceState): string {
   };
   return `${JSON.stringify(report, null, 1)}\n`;
 }
-const downloads = () => counts.get("/2/drive/{d}/files/{f}/download") ?? 0;
-const metadata = () => counts.get("/3/drive/{d}/files/{f}") ?? 0;
+const downloads = () =>
+  timing.counts.get("/2/drive/{d}/files/{f}/download") ?? 0;
+const metadata = () => timing.counts.get("/3/drive/{d}/files/{f}") ?? 0;
 
 async function check(name: string, run: () => Promise<boolean>) {
   const at = performance.now();
@@ -247,12 +268,7 @@ async function session(env: Record<string, string>, http: boolean) {
     },
     exit: () => undefined,
     now: () => performance.now(),
-    lookup: (host, options) =>
-      total > MAX_REQUESTS
-        ? Promise.reject(new Error("budget"))
-        : timedLookup(production.productionLookup)(host, options),
-    connect: timedConnect(production.productionConnect),
-    onRequest: observe,
+    ...timing.composition.session(production),
   });
   if (!handle) throw new Error("start");
   const client = new sdk.Client({ name: "kdrive-acceptance", version: "1" });
@@ -297,9 +313,7 @@ async function paths(token: string, m: Manifest) {
   )) as typeof import("../src/kdrive/production.ts");
   const adapter = kdrive.createKdriveAdapter({
     token,
-    lookup: timedLookup(production.productionLookup),
-    connect: timedConnect(production.productionConnect),
-    onRequest: observe,
+    ...timing.composition.paths(production),
   });
   const own = (await adapter.dependencies.inspect(
     { driveId: m.driveId, id: m.denyChildId },
@@ -342,9 +356,7 @@ async function simulated(
   )) as typeof import("../src/kdrive/production.ts");
   const adapter = kdrive.createKdriveAdapter({
     token,
-    lookup: timedLookup(production.productionLookup),
-    connect: timedConnect(production.productionConnect),
-    onRequest: observe,
+    ...timing.composition.simulated(production),
   });
   const local = await config.loadConfiguration({
     argv: [],
@@ -420,6 +432,7 @@ async function packagedSmoke(env: Record<string, string>, m: Manifest) {
 }
 
 export async function acceptance(m: Manifest, token: string) {
+  timing = createAcceptanceTiming({ now: () => performance.now() });
   const d = m.driveId,
     r = m.received;
   const fixtures = await paths(token, m);
@@ -578,7 +591,7 @@ export async function acceptance(m: Manifest, token: string) {
       // F-014 v7: count upstream children pages (50 entries each), not
       // tool pages, which aggregate several upstream pages.
       const CHILDREN = "/3/drive/{d}/files/{f}/files";
-      const before = counts.get(CHILDREN) ?? 0;
+      const before = timing.counts.get(CHILDREN) ?? 0;
       let cursor: string | undefined,
         pages = 0;
       do {
@@ -591,7 +604,7 @@ export async function acceptance(m: Manifest, token: string) {
         pages++;
         cursor = page.ok.next_cursor as string | undefined;
       } while (cursor && pages < 10);
-      return !cursor && (counts.get(CHILDREN) ?? 0) - before >= 6;
+      return !cursor && (timing.counts.get(CHILDREN) ?? 0) - before >= 6;
     },
   );
   await check(
@@ -722,9 +735,9 @@ async function main() {
   process.stdout.write(
     formatReport({
       sha: process.env.KDRIVE_ACCEPTANCE_SHA,
-      total,
-      counts,
-      maxRequestMs,
+      total: timing.total,
+      counts: timing.counts,
+      maxRequestMs: timing.maxRequestMs,
       maxInvocationMs,
       bytes,
       ms: performance.now() - started,
@@ -732,7 +745,7 @@ async function main() {
     }),
   );
   process.exitCode =
-    summary.every((s) => s.pass) && total <= MAX_REQUESTS ? 0 : 1;
+    summary.every((s) => s.pass) && timing.total <= MAX_REQUESTS ? 0 : 1;
 }
 
 if (

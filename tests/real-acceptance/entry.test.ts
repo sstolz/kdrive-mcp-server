@@ -161,30 +161,70 @@ it("BR-462 every real transport hop keeps bearer API-only and refuses foreign st
 });
 
 it("BR-462 private path refusals precede credential reads and runtime dispatch", async () => {
-  const { mkdtempSync, symlinkSync, writeFileSync, chmodSync } =
-    await import("node:fs");
+  const {
+    mkdtempSync,
+    mkdirSync,
+    cpSync,
+    symlinkSync,
+    writeFileSync,
+    chmodSync,
+    existsSync,
+  } = await import("node:fs");
   const { tmpdir } = await import("node:os");
-  const { join } = await import("node:path");
+  const { join, resolve } = await import("node:path");
   const { spawnSync } = await import("node:child_process");
   const { loadSetup } = await import("../../scripts/real-acceptance/entry.ts");
   const dir = mkdtempSync(join(tmpdir(), "qualification-paths-"));
+  const checkout = join(dir, "checkout");
+  mkdirSync(join(checkout, "scripts"), { recursive: true });
+  cpSync(
+    resolve("scripts/real-acceptance-entry.sh"),
+    join(checkout, "scripts/real-acceptance-entry.sh"),
+  );
   const link = `${dir}-link`;
   symlinkSync(dir, link);
   expect(() => loadSetup(link)).toThrow();
   chmodSync(dir, 0o755);
   expect(() => loadSetup(dir)).toThrow();
   const docker = join(dir, "docker");
-  writeFileSync(docker, "#!/bin/sh\nprintf 'unexpected runtime'\nexit 99\n");
+  const marker = join(dir, "docker-reached");
+  writeFileSync(
+    docker,
+    '#!/bin/sh\nprintf reached > "$DOCKER_MARKER"\nexit 0\n',
+  );
   chmodSync(docker, 0o700);
-  for (const root of ["relative", process.cwd(), link]) {
+  const environment = {
+    PATH: process.env.PATH,
+    GITHUB_RUN_ID: "123",
+    GITHUB_RUN_ATTEMPT: "1",
+    GITHUB_SHA: "a".repeat(40),
+    DOCKER_MARKER: marker,
+  };
+  for (const root of ["relative", checkout, link]) {
     const run = spawnSync(
       "/bin/sh",
       ["scripts/real-acceptance-entry.sh", "qualification", docker],
-      { env: { ...process.env, RUNNER_TEMP: root }, encoding: "utf8" },
+      {
+        cwd: checkout,
+        env: { ...environment, RUNNER_TEMP: root },
+        encoding: "utf8",
+      },
     );
     expect(run.status).toBe(1);
-    expect(run.stdout).not.toContain("unexpected runtime");
+    expect(run.stderr).toBe("real-acceptance: refused or incomplete\n");
+    expect(existsSync(marker)).toBe(false);
   }
+  const control = spawnSync(
+    "/bin/sh",
+    ["scripts/real-acceptance-entry.sh", "qualification", docker],
+    {
+      cwd: checkout,
+      env: { ...environment, RUNNER_TEMP: dir },
+      encoding: "utf8",
+    },
+  );
+  expect(control.status, control.stderr).toBe(0);
+  expect(existsSync(marker)).toBe(true);
 });
 
 it("BR-466 unexpected qualification exception preserves unresolved checkpoint", async () => {

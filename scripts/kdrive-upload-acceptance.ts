@@ -42,22 +42,40 @@ export interface Step {
   ms: number;
 }
 
-const started = performance.now();
+let now = () => performance.now();
+let started = now();
 const counts = new Map<string, number>();
 let total = 0,
   writes = 0,
   uploaded = 0,
   stopped = false;
 const steps: Step[] = [];
+/** BR-287 v3: explicitly isolate sequential synthetic rehearsals. */
+export function reset(options: { readonly now?: () => number } = {}) {
+  now = options.now ?? (() => performance.now());
+  started = now();
+  counts.clear();
+  steps.length = 0;
+  total = 0;
+  writes = 0;
+  uploaded = 0;
+  stopped = false;
+}
+
 /** The run's counters and steps, read by the synthetic end-to-end test. */
-export function uploadAcceptanceState(): UploadAcceptanceState {
+export function uploadAcceptanceState(): UploadAcceptanceState & {
+  readonly writes: number;
+  readonly stopped: boolean;
+} {
   return {
     sha: undefined,
     total,
     uploaded,
-    counts,
-    ms: performance.now() - started,
-    steps,
+    writes,
+    stopped,
+    counts: new Map(counts),
+    ms: now() - started,
+    steps: [...steps],
   };
 }
 const observe = (method: Method, template: string) => {
@@ -178,7 +196,7 @@ async function session(
       off: (n, l) => signals.off(n, l),
     },
     exit: () => undefined,
-    now: () => performance.now(),
+    now: () => now(),
     lookup: (host, lookupOptions) =>
       total >= MAX_REQUESTS
         ? Promise.reject(new Error("budget"))
@@ -210,16 +228,16 @@ type Session = Awaited<ReturnType<typeof session>>;
 /** BR-287: a step after a stopping failure is reported `not run`. */
 async function step(name: string, run: (s: Step) => Promise<boolean>) {
   const s: Step = { step: name, pass: false, statuses: [], ms: 0 };
-  const at = performance.now();
+  const at = now();
   if (stopped) s.observed = "not run";
   else
     try {
-      if (performance.now() - started > MAX_MS) throw new Error("time");
+      if (now() - started > MAX_MS) throw new Error("time");
       s.pass = await run(s);
     } catch {
       s.pass = false;
     }
-  s.ms = performance.now() - at;
+  s.ms = now() - at;
   steps.push(s);
   return s;
 }
@@ -559,7 +577,7 @@ async function main() {
       step: "upload acceptance run",
       pass: false,
       statuses: [],
-      ms: performance.now() - started,
+      ms: now() - started,
     });
   } finally {
     clearTimeout(timer);
@@ -569,7 +587,7 @@ async function main() {
     total,
     uploaded,
     counts,
-    ms: performance.now() - started,
+    ms: now() - started,
     steps,
   });
   const leak = leaks(report, { token, ...secrets });

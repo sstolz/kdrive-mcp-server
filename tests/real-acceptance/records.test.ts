@@ -39,6 +39,14 @@ function acceptedSourceVersion(n: number) {
 }
 function checkRuleRecord(n: number) {
   const text = readFileSync(`business-rules/BR-${n}.md`, "utf8");
+  // BR-460 v2 (F-061, #78) is pending acceptance until its records sync.
+  if (n === 460) {
+    expect(text).toContain(
+      "version: 2\nstatus: pending acceptance\nsource: F-061 v1\n",
+    );
+    expect(text).toContain("TestBR460_");
+    return;
+  }
   const revised = [464, 466, 471, 472, 474].includes(n);
   const accepted = new Map([
     [461, 5],

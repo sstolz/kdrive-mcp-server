@@ -615,7 +615,9 @@ checks (`invocation`, `listing`, `driveId`, `id`, `location`, `treeRootId`,
 Received items carry `anchorId`, `role`, recipient path and capabilities as
 F-004 requires; the anchor rule of BR-203 v3 rests on the recorded descendant
 ancestry of run `20261109073932` (share root directly under the owner's root)
-and is qualified on other placements only by AC-25.
+and is qualified on other placements only by AC-25. The current descendant
+replay uses `20261109095250`; it does not establish the directly-under-owner-root
+placement measured by the historical run.
 
 ### Version binding (BR-205, BR-206)
 
@@ -767,7 +769,8 @@ in all cases (BR-190).
   same recordings with the third page truncated (`has_more` true without a
   cursor), When the adapter is composed with `createPolicy` in `write` mode and
   a spy `execute`, Then the simulated directory effect is denied and `execute`
-  is never called. Verified by: `adapter-pages.test.ts` (`TestBR201_*`).
+  is never called. Verified by: `adapter-pages.test.ts`
+  (`TestBR201_*`, `TestBR201v3_*`).
 - **AC-12 (BR-202 v3)** — Given recorded `search`, `recents` and `my_shared`
   responses containing entries inside and outside a scope folder, When
   `collection` runs with that scope and with scope `1`, Then only in-scope
@@ -786,11 +789,12 @@ in all cases (BR-190).
   P dropped; a descendant with path `/Shared/team/x` and chain `team` →
   `team` has the inner `team` as anchor; a root with path `/Shared/A` and a
   linked chain P → Q has `anchorId` its own ID and an empty relative chain; the
-  recorded received descendants of run `20261109073932` are `complete`; and a
+  recorded received descendants of run `20261109095250` are `complete`; and a
   descendant whose path is not under `/Shared` (`/Other/A/B`), has one component, whose last name
   differs from its own, whose chain is shorter than n−1 or whose last n−1
   chain names differ from c1 … c(n−1) is `incomplete`. Verified by: `adapter-received.test.ts`
-  (`TestBR203_*`, `TestBR204_*`).
+  (`TestBR203_*`, `TestBR204_*`) and `tests/kdrive/recordings.test.ts`
+  (`TestBR203v3_a_recorded_received_descendant_anchors_on_its_share_root`).
 - **AC-14 (BR-205)** — Given the recorded 16-byte binary (206,
   `bytes 0-0/16`), and variants (size 0, `Content-Range` total 15, missing or
   257-byte ETag, 200 ignoring the range, folder target), When `describe` runs,
@@ -881,7 +885,7 @@ in all cases (BR-190).
   lists, per route template (`shared_with_me` included), the request count and
   the maximum duration (1,879 ms for `children`) and contains none of the
   planted values. Verified by:
-  `tests/kdrive/recordings.test.ts` (`TestBR211_*`),
+  `tests/kdrive/recordings.test.ts` (`TestBR211_*`, `TestBR211v3_*`),
   `tests/kdrive/acceptance-entry.test.ts` (`TestBR212_*`),
   `tests/kdrive/sanitize.test.ts` (`TestBR213_*`), and the owner-run record
   report (private archive), which quotes the recorder's per-route
@@ -1583,3 +1587,11 @@ Opus 5.5 approved `f7d938d` (spec and script). Applied after approval
 reach its terminal tool page. Noted residual risk: retried or policy-evidence
 children hops can only raise the upstream count, which is a minimum. Frozen
 autonomously; owner go given for v7.
+
+
+### 2026-12-06 — F-061 editorial corrections
+
+Corrected AC-11/AC-21 citations to include the current v3 pagination tests and
+AC-13 to cite the committed `20261109095250` descendant replay. Retained
+`20261109073932` as historical placement evidence under Normalized shapes and
+in the version narratives. No rule, acceptance status or F-014 v7 change.
