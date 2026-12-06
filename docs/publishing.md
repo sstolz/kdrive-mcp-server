@@ -37,9 +37,12 @@ the day of the 1.0 publication.
 
 ## Versions
 
-`1.0.1` is the current stable release (#118), published on 2026-11-20 (see the
-record under [1.0.1 publication](#101-publication-118)). The image index digest
-is `sha256:58a37c17549e8e161a112ea2b93d1d8cf7196bc926ed3e6d2032b310dac6b051`.
+`1.1.0` is the current stable release (#178), published on 2026-12-06 (see the
+record under [1.1.0 publication](#110-publication-178)). The image index digest
+is `sha256:4c105d12852ff2505012c6be46ae0342c5fafd6f047fa50cd3f4c238a3faade6`.
+`1.0.1` (#118), published on 2026-11-20, stays installable by its exact version
+(see [1.0.1 publication](#101-publication-118)); its image index digest is
+`sha256:58a37c17549e8e161a112ea2b93d1d8cf7196bc926ed3e6d2032b310dac6b051`.
 `1.0.0` (#6), published on 2026-11-17, stays installable by its exact version
 (see [First stable publication](#first-stable-publication-f-024-v3-89)); its
 image index digest is
@@ -286,6 +289,29 @@ reported `release-verify: 0 of 14 checks failed`.
   (`linux/amd64`, `linux/arm64`). Tag `1.0.0` still resolves to
   `sha256:6f14301d4e9b0c4cd7c2f39b45f15c9b1222e92879ee10ea1131d06dac806708`.
 - Evidence: [#118 comment `118-release-1-orchestrator`](https://github.com/sstolz/kdrive-mcp-server/issues/118#issuecomment-7059295738).
+
+### 1.1.0 publication (#178)
+
+**Record (2026-12-06).** The owner created the tag `v1.1.0` on
+`e25125bcd3936f1cf609e4821342a44666495847` before dispatch; a first dry run
+(release run 47624552940) had failed only on the missing tag. After a
+successful dry run (release run 47624856289), release run 47625637826 ran with
+`dry_run=false`, version `1.1.0` and that SHA, the `release` environment
+approved by the owner. Jobs `verify`, `publish-image`, `publish-npm`,
+`read-back` and `publish-release` all succeeded; read-back reported
+`release-verify: 0 of 14 checks failed` and the GitHub Release step reported
+`release-github: created`.
+
+- npm `@sstolz/kdrive-mcp-server` dist-tags: `latest=1.1.0`,
+  `beta=0.6.0-beta.2`; `1.1.0` was published with provenance.
+- Public GHCR image `ghcr.io/sstolz/kdrive-mcp-server`: tags `1.1.0` and
+  `latest` both resolve to OCI index
+  `sha256:4c105d12852ff2505012c6be46ae0342c5fafd6f047fa50cd3f4c238a3faade6`
+  (`linux/amd64`, `linux/arm64`). Tags `1.0.1` and `1.0.0` still resolve to
+  `sha256:58a37c17549e8e161a112ea2b93d1d8cf7196bc926ed3e6d2032b310dac6b051` and
+  `sha256:6f14301d4e9b0c4cd7c2f39b45f15c9b1222e92879ee10ea1131d06dac806708`.
+- GitHub Release `v1.1.0`: published, not a draft or prerelease.
+- Evidence: [#178 comment `178-release-1-orchestrator`](https://github.com/sstolz/kdrive-mcp-server/issues/178#issuecomment-7454607399).
 
 ## Stable release lifecycle (F-024 v4, #91)
 

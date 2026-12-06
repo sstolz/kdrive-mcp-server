@@ -87,9 +87,8 @@ docker run … 'ghcr.io/sstolz/kdrive-mcp-server:1.1.0@sha256:<digest>' # image 
 
 Épingler une version exacte pour des mises à jour prévisibles. Épingler l'image
 par le digest de manifeste affiché par la relecture de release. La version
-1.0.1 est publiée, et la 1.0.0 reste installable ; leurs digests figurent dans
-`docs/publishing.md`.
-La version 1.1.0 est préparée ; ses exemples s'appliquent après publication.
+1.1.0 est publiée, et les 1.0.1 et 1.0.0 restent installables ; leurs digests
+figurent dans `docs/publishing.md`.
 
 | | stdio | HTTP |
 |---|---|---|
