@@ -18,6 +18,7 @@ help:
 		'  make setup         Build dev and install locked dependencies' \
 		'  make lockfile      Generate/update lockfile inside dev (explicit)' \
 		'  make share-diagnostic Measure disposable B-to-A share propagation (protected CI)' \
+		'  make real-acceptance-admit|real-acceptance|real-acceptance-finalize|real-acceptance-evidence  Real kDrive acceptance stages (protected CI only)' \
 		'  make check         Run all checks, build, tests and package verification' \
 		'  make lint          Check lint errors and warnings' \
 		'  make format-check  Check formatting without writing' \
