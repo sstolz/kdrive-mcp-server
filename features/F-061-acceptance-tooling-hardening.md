@@ -158,8 +158,10 @@ fake Docker executable.
 - **AC-01 (BR-215 v3, BR-216 v3 unchanged)** — Given distinct templates and
   controlled monotonic times through an exported script-local
   `createAcceptanceTiming({ now })` factory returning the actual `observe`,
-  `timedLookup` and `timedConnect` wrappers and timing state, When the production
-  adapter uses those wrappers, Then the matrix covers a lookup completing after
+  `timedLookup` and `timedConnect` wrappers and timing state, with fresh per-run
+  `total`/`counts` and the request-budget guard (`total > MAX_REQUESTS`) owned by
+  the factory, When the production adapter uses those wrappers, Then the matrix
+  covers a lookup completing after
   deadline, an address-refused resolution, a rejected lookup, a lookup refused
   by the script's request budget, and valid attempts connecting and closing in
   differing orders (including overlapping same-host lookups). Each connected
@@ -167,8 +169,9 @@ fake Docker executable.
   abandoned, rejected, address-refused and budget-refused attempts contribute
   no socket duration or stale attribution. Late completion cannot contaminate
   another attempt, and request-attempt counts remain unchanged. The ordinary
-  runner uses the same factory with `now: () => performance.now()` and its
-  existing budget guard; no production dependency contract changes. Verified by:
+  runner uses the same factory with `now: () => performance.now()` and that
+  same guard; the budget-refused row exercises the factory's actual guard,
+  not a test copy. No production dependency contract changes. Verified by:
   `tests/kdrive/acceptance-timing.test.ts`,
   `TestBR215_v3_timing_is_correlated_per_attempt`.
 - **AC-02 (BR-213 v4)** — Given eligible synthetic real names containing a quote,
@@ -205,7 +208,9 @@ fake Docker executable.
 - **AC-04 (BR-276 v2)** — Given synthetic failures at every stage enumerated
   in BR-276 v2, When the exported script-local `main(deps)` runs with injected
   environment, input readers, dynamic module loaders, run/protocol preparation
-  factories, clock and output/exit sinks, Then one failed `write acceptance run` step has
+  factories, clock and output/exit sinks, creating fresh run state (`steps`,
+  `counts`, `total`, `writes` and a start origin taken from the injected clock)
+  on each invocation, Then one failed `write acceptance run` step has
   the stage's fixed code as `observed`, and the runner returns failure.
   The same default dependencies keep the existing entry-point guard, dist/SDK
   imports, paths, request limits, sanitized report and exit behaviour unchanged
@@ -225,20 +230,26 @@ fake Docker executable.
     exit status and early return, without a setup code or setup work;
   - successful setup: no setup-failure code.
 
-  Counts equal observed attempts, including zero when none occurred. Canary
-  exception messages/stacks/causes reach neither output stream nor report;
+  Assert that two consecutive `main(deps)` invocations share no steps, counts,
+  totals or writes, and that each elapsed time uses its own injected-clock
+  start origin. Counts equal observed attempts, including zero when none
+  occurred. Canary exception messages/stacks/causes reach neither output stream
+  nor report;
   no error-message matching selects a code. Verified by:
   `tests/write-acceptance-script.test.ts`,
   `TestBR276_v2_setup_failures_have_closed_secret_free_reasons`.
 - **AC-05 (BR-287 v3)** — Given a completed or stopped upload rehearsal with
-  populated accounting, When the explicit test-only reset runs before another
-  rehearsal, Then steps/maps are empty, total/writes/uploaded are zero, stopped
+  populated accounting, When the explicit test-only `reset({ now })` runs before
+  another rehearsal, Then steps/maps are empty, total/writes/uploaded are zero, stopped
   is false, and elapsed time starts at the reset; the second run's twelve steps
   and counters contain only that run. Extend the script-local
   `uploadAcceptanceState()` snapshot with read-only `writes` and `stopped`
   fields for direct assertions before and after reset; these fields are not
-  added to the sanitized report. Use a controlled monotonic clock to check the
-  reset origin. Verified by:
+  added to the sanitized report. The reset stores the injected monotonic `now`
+  function and takes the new origin from it; upload run timing and
+  `uploadAcceptanceState()` use that same clock. Omitted `now` defaults to
+  `() => performance.now()`. Advance the controlled clock to check the reset
+  origin without faking global `performance`. Verified by:
   `tests/upload-acceptance-script.test.ts`,
   `TestBR287_v3_reset_isolates_sequential_rehearsals`.
 - **AC-06 (BR-287 v3)** — Given the existing
@@ -361,3 +372,18 @@ fake Docker executable.
 - **Finding 8 — retained (minor).** Remove drafting/phase/process notes from
   the contract (their home is the ticket) and fold the retained observation
   contract into BR-287 v3, avoiding a pseudo-rule and stale freeze-time prose.
+
+### Spec review 2 (78-spec-review-2-reviewer)
+
+- **Finding 1 — retained (major).** Require fresh write-run state and an
+  injected-clock start origin on every `main(deps)` call, with an AC-04
+  assertion that two consecutive invocations share no state. Preserve the
+  default entry-point behaviour while isolating matrix rows.
+- **Finding 2 — retained (minor).** Make the timing factory own per-run
+  counters and the `total > MAX_REQUESTS` guard. The runner and AC-01's
+  budget-refused row use that actual guard, preventing accumulated counts
+  and testing the real refusal path.
+- **Finding 3 — retained (minor).** Name `reset({ now })` as AC-05's clock
+  seam, consistent with BR-287 v3: reset captures the injected origin and
+  upload timing/snapshots use the same clock, defaulting to `performance.now`.
+  This makes origin assertions explicit without global clock faking.
