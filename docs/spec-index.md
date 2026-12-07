@@ -411,4 +411,22 @@ Accepted on main `cda1b0e` on 2026-12-07 ([#78 acceptance](https://github.com/ss
 BR-213 v4, BR-215/287 v3, BR-276/460 v2 and BR-483 v1 are active;
 previous accepted versions are superseded history. BR-203 v3 remains active
 with an editorial evidence clarification only. No ADR is allocated.
-Next free IDs: **F-062, BR-484, ADR-013** (recheck on main before freeze/PR).
+Next free IDs after F-061 were **F-062, BR-484, ADR-013**.
+
+## F-062 v1 — CI diagnostics hardening (#79)
+
+[F-062 v1](../features/F-062-ci-diagnostics-hardening.md) is frozen.
+Implementation records are pending actual-main acceptance: new
+[BR-485 v1](../business-rules/BR-485.md),
+[BR-015 v13](../business-rules/BR-015.md),
+[BR-151 v4](../business-rules/BR-151.md),
+[BR-233 v2](../business-rules/BR-233.md),
+[BR-341 v2](../business-rules/BR-341.md),
+[BR-347 v2](../business-rules/BR-347.md),
+[BR-352 v2](../business-rules/BR-352.md) and
+[BR-463 v4](../business-rules/BR-463.md).
+The scope is the measured checkout pin, PR event JSON on stdin, unconditional
+Git-metadata protection and accurate optional-runner check diagnostics.
+Preceding accepted versions remain in force until acceptance. No user-facing
+capability or ADR changes. The frozen spec is unchanged.
+Withdrawn BR-484; next free BR-486, F-063. ADR-013 remains free.

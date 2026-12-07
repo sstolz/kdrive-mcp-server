@@ -11,8 +11,9 @@ it("TestBR471_v3_records_and_result_status", () => {
   for (let n = 460; n <= 474; n++) checkRuleRecord(n);
   const docs = readFileSync("docs/real-acceptance.md", "utf8");
   const br015 = readFileSync("business-rules/BR-015.md", "utf8");
-  expect(br015).toContain("version: 12");
-  expect(br015).toContain("status: active");
+  expect(br015).toContain("version: 13");
+  expect(br015).toContain("status: pending acceptance");
+  expect(br015).toContain("source: F-062 v1");
   expect(br015).toContain("v12 accepted — 2026-12-05 — [#87 acceptance]");
   expect(
     readFileSync("features/F-058-b-setup-qualification.md", "utf8"),
@@ -49,6 +50,7 @@ function ruleSource(
   infoAccepted: Map<number, number>,
   revised: boolean,
 ) {
+  if (n === 463) return "source: F-062 v1";
   if (infoAccepted.has(n)) return "source: F-059 v1";
   if (n === 460) return "source: F-061 v1";
   if (accepted.has(n)) return `source: F-058 v${acceptedSourceVersion(n)}`;
@@ -73,7 +75,9 @@ function checkRuleRecord(n: number) {
     [467, 6],
     [472, 7],
   ]);
-  expect(text).toContain("status: active");
+  expect(text).toContain(
+    n === 463 ? "status: pending acceptance" : "status: active",
+  );
   if (infoAccepted.has(n))
     expect(text).toContain(
       `v${infoAccepted.get(n)} accepted — 2026-12-05 — [#75 acceptance]`,
@@ -83,7 +87,7 @@ function checkRuleRecord(n: number) {
   expect(text).toContain(ruleSource(n, accepted, infoAccepted, revised));
   expect(text).toContain(`TestBR${n}_`);
   expect(text).toContain(
-    `version: ${infoAccepted.get(n) ?? accepted.get(n) ?? ([464, 466, 471].includes(n) ? 3 : [460, 463, 468, 473, 474].includes(n) ? 1 : 2)}`,
+    `version: ${n === 463 ? 4 : (infoAccepted.get(n) ?? accepted.get(n) ?? ([464, 466, 471].includes(n) ? 3 : [460, 463, 468, 473, 474].includes(n) ? 1 : 2))}`,
   );
   if (![460, 463, 468, 472, 473, 474].includes(n))
     expect(text).toMatch(/## History[\s\S]*v2[\s\S]*F-057/u);

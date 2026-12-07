@@ -1,3 +1,4 @@
+import { exerciseCheckoutPin } from "./helpers/checkout-pin.js";
 // F-024 AC-02, AC-03, AC-04: release workflow policy and release documentation.
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
@@ -65,7 +66,7 @@ const JOBS = [
   "publish-release",
 ];
 const PUBLISHING = ["verify", "publish-image", "publish-npm"];
-const PIN = "11bd71901bbe5b1630ceea73d27597364c9af683";
+const PIN = "3d3c42e5aac5ba805825da76410c181273ba90b1";
 
 describe("F-024 AC-03 AC-04 release workflow policy", () => {
   it("BR-355 accepts the real release workflow", () => {
@@ -1011,4 +1012,8 @@ it("TestBR354_v4_automatic_release_guide", () => {
     expect(text).toContain(phrase);
   expect(raw).not.toContain("gh release create");
   expect(text).not.toContain("it creates no GitHub Release");
+});
+
+it("TestBR485_v1_verified_checkout_pin", () => {
+  exerciseCheckoutPin(real());
 });

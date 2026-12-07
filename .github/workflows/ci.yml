@@ -31,7 +31,7 @@
       },
       "steps": [
         {
-          "uses": "actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+          "uses": "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
           "with": {
             "fetch-depth": 2,
             "persist-credentials": false
@@ -50,7 +50,7 @@
       "timeout-minutes": 20,
       "steps": [
         {
-          "uses": "actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+          "uses": "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
           "with": {
             "persist-credentials": false
           }
@@ -70,7 +70,7 @@
       "timeout-minutes": 20,
       "steps": [
         {
-          "uses": "actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+          "uses": "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
           "with": {
             "persist-credentials": false
           }
@@ -90,7 +90,7 @@
       "timeout-minutes": 20,
       "steps": [
         {
-          "uses": "actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+          "uses": "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
           "with": {
             "persist-credentials": false
           }
@@ -110,7 +110,7 @@
       "timeout-minutes": 20,
       "steps": [
         {
-          "uses": "actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+          "uses": "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
           "with": {
             "persist-credentials": false
           }
@@ -130,7 +130,7 @@
       "timeout-minutes": 20,
       "steps": [
         {
-          "uses": "actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+          "uses": "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
           "with": {
             "persist-credentials": false
           }
@@ -159,7 +159,7 @@
       },
       "steps": [
         {
-          "uses": "actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+          "uses": "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
           "with": {
             "persist-credentials": false
           }
@@ -191,7 +191,7 @@
       "timeout-minutes": 20,
       "steps": [
         {
-          "uses": "actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+          "uses": "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
           "with": {
             "persist-credentials": false
           }
@@ -218,7 +218,7 @@
       },
       "steps": [
         {
-          "uses": "actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+          "uses": "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
           "with": {
             "ref": "main",
             "fetch-depth": 0,
@@ -245,7 +245,7 @@
         },
         {
           "if": "always()",
-          "run": "if ! test -d \"$RUNNER_TEMP/git-meta\"; then exit 0; fi\ngit_metadata_ok() {\n  if test -L .git || ! test -d .git; then return 1; fi\n  for name in commondir modules; do\n    if test -e \".git/$name\" || test -L \".git/$name\"; then return 1; fi\n  done\n  for name in config config.worktree hooks info; do\n    saved=\"$RUNNER_TEMP/git-meta/$name\"\n    if test -e \"$saved\" || test -L \"$saved\" || test -e \".git/$name\" || test -L \".git/$name\"; then\n      diff -r --no-dereference \"$saved\" \".git/$name\" > /dev/null 2>&1 || return 1\n    fi\n  done\n}\nif git_metadata_ok; then exit 0; fi\nmv -T -- .git .git.quarantine 2> /dev/null || mv -T -- .git \"$RUNNER_TEMP/git-quarantine\" 2> /dev/null || true\nprintf '%s\\n' 'Git metadata differs from the saved copy; .git was moved aside.' >&2\nexit 1"
+          "run": "if ! test -d \"$RUNNER_TEMP/git-meta\"; then exit 0; fi\ngit_metadata_ok() {\n  if test -L .git || ! test -d .git; then return 1; fi\n  for name in commondir modules; do\n    if test -e \".git/$name\" || test -L \".git/$name\"; then return 1; fi\n  done\n  for name in config config.worktree hooks info; do\n    saved=\"$RUNNER_TEMP/git-meta/$name\"\n    if test -e \"$saved\" || test -L \"$saved\" || test -e \".git/$name\" || test -L \".git/$name\"; then\n      diff -r --no-dereference \"$saved\" \".git/$name\" > /dev/null 2>&1 || return 1\n    fi\n  done\n}\nstatus=0\nif git_metadata_ok; then\n  printf '%s\\n' 'Git metadata is unchanged.' >&2\nelse\n  status=1\n  printf '%s\\n' 'Git metadata differs from the saved copy.' >&2\nfi\nchmod u+w -- . 2>/dev/null || printf '%s\\n' 'Checkout root chmod failed.' >&2\nif ! test -e .git && ! test -L .git; then\n  printf '%s\\n' 'Git metadata is missing.' >&2\n  exit 1\nfi\ndestination=.git.quarantine\nif mv -T -- .git \"$destination\" 2>/dev/null; then\n  printf '%s\\n' \"Git metadata was moved to $destination\" >&2\n  exit \"$status\"\nfi\nfallback=$(mktemp -d \"$RUNNER_TEMP/git-quarantine.XXXXXX\" 2>/dev/null) &&\n  destination=\"$fallback/.git\" &&\n  mv -T -- .git \"$destination\" 2>/dev/null && {\n    printf '%s\\n' \"Git metadata was moved to $destination\" >&2\n    exit \"$status\"\n  }\nif ! test -L .git && test -d .git && chmod a-rwx -- .git 2>/dev/null; then\n  printf '%s\\n' 'Git metadata quarantine failed; metadata was confined.' >&2\n  exit \"$status\"\nfi\nprintf '%s\\n' 'Git metadata quarantine and confinement failed.' >&2\nexit 1"
         }
       ]
     },
@@ -260,7 +260,7 @@
       },
       "steps": [
         {
-          "uses": "actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+          "uses": "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
           "with": {
             "fetch-depth": 0,
             "persist-credentials": false
@@ -301,7 +301,7 @@
         },
         {
           "if": "always()",
-          "run": "if ! test -d \"$RUNNER_TEMP/git-meta\"; then exit 0; fi\ngit_metadata_ok() {\n  if test -L .git || ! test -d .git; then return 1; fi\n  for name in commondir modules; do\n    if test -e \".git/$name\" || test -L \".git/$name\"; then return 1; fi\n  done\n  for name in config config.worktree hooks info; do\n    saved=\"$RUNNER_TEMP/git-meta/$name\"\n    if test -e \"$saved\" || test -L \"$saved\" || test -e \".git/$name\" || test -L \".git/$name\"; then\n      diff -r --no-dereference \"$saved\" \".git/$name\" > /dev/null 2>&1 || return 1\n    fi\n  done\n}\nif git_metadata_ok; then exit 0; fi\nmv -T -- .git .git.quarantine 2> /dev/null || mv -T -- .git \"$RUNNER_TEMP/git-quarantine\" 2> /dev/null || true\nprintf '%s\\n' 'Git metadata differs from the saved copy; .git was moved aside.' >&2\nexit 1"
+          "run": "if ! test -d \"$RUNNER_TEMP/git-meta\"; then exit 0; fi\ngit_metadata_ok() {\n  if test -L .git || ! test -d .git; then return 1; fi\n  for name in commondir modules; do\n    if test -e \".git/$name\" || test -L \".git/$name\"; then return 1; fi\n  done\n  for name in config config.worktree hooks info; do\n    saved=\"$RUNNER_TEMP/git-meta/$name\"\n    if test -e \"$saved\" || test -L \"$saved\" || test -e \".git/$name\" || test -L \".git/$name\"; then\n      diff -r --no-dereference \"$saved\" \".git/$name\" > /dev/null 2>&1 || return 1\n    fi\n  done\n}\nstatus=0\nif git_metadata_ok; then\n  printf '%s\\n' 'Git metadata is unchanged.' >&2\nelse\n  status=1\n  printf '%s\\n' 'Git metadata differs from the saved copy.' >&2\nfi\nchmod u+w -- . 2>/dev/null || printf '%s\\n' 'Checkout root chmod failed.' >&2\nif ! test -e .git && ! test -L .git; then\n  printf '%s\\n' 'Git metadata is missing.' >&2\n  exit 1\nfi\ndestination=.git.quarantine\nif mv -T -- .git \"$destination\" 2>/dev/null; then\n  printf '%s\\n' \"Git metadata was moved to $destination\" >&2\n  exit \"$status\"\nfi\nfallback=$(mktemp -d \"$RUNNER_TEMP/git-quarantine.XXXXXX\" 2>/dev/null) &&\n  destination=\"$fallback/.git\" &&\n  mv -T -- .git \"$destination\" 2>/dev/null && {\n    printf '%s\\n' \"Git metadata was moved to $destination\" >&2\n    exit \"$status\"\n  }\nif ! test -L .git && test -d .git && chmod a-rwx -- .git 2>/dev/null; then\n  printf '%s\\n' 'Git metadata quarantine failed; metadata was confined.' >&2\n  exit \"$status\"\nfi\nprintf '%s\\n' 'Git metadata quarantine and confinement failed.' >&2\nexit 1"
         }
       ]
     },
@@ -318,7 +318,7 @@
         },
         {
           "if": "github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository",
-          "uses": "actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+          "uses": "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
           "with": {
             "fetch-depth": 0,
             "persist-credentials": false
@@ -331,9 +331,7 @@
             "PRIVACY_DENY_PATTERNS": "${{ secrets.PRIVACY_DENY_PATTERNS }}",
             "PRIVACY_EVENT": "${{ github.event_name }}",
             "PRIVACY_RANGE_BASE": "${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}",
-            "PRIVACY_RANGE_HEAD": "${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.sha }}",
-            "PRIVACY_PR_TITLE": "${{ github.event.pull_request.title }}",
-            "PRIVACY_PR_BODY": "${{ github.event.pull_request.body }}"
+            "PRIVACY_RANGE_HEAD": "${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.sha }}"
           }
         }
       ]

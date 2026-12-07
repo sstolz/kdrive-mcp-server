@@ -6,6 +6,8 @@ User-facing changes follow Keep a Changelog and Semantic Versioning.
 
 ### Changed
 
+- #79 / F-062 v1 (pending acceptance): pin checkout to the verified revision, keep PR text out of workflow configuration through stdin event transport, unconditionally quarantine or confine Git metadata before checkout cleanup, and correct optional-runner check-mode diagnostics.
+
 - #78 / F-061 v1 (accepted 2026-12-07 on main `cda1b0e`; [#78 acceptance](https://github.com/sstolz/kdrive-mcp-server/issues/78#issuecomment-7466642504)): harden acceptance timing, recording name-leak checks, setup-failure reporting, isolated upload rehearsals and launcher metadata validation; bound timeout rehearsals and correct current evidence citations.
 
 ## [1.1.0] - 2026-12-06

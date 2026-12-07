@@ -1,3 +1,4 @@
+import { exerciseCheckoutPin } from "../helpers/checkout-pin.js";
 import { createHash } from "node:crypto";
 import { readFileSync, readdirSync } from "node:fs";
 import { expect, it, vi } from "vitest";
@@ -151,10 +152,11 @@ it("BR-460 qualified policy is recorded before absent-A refusal", async () => {
 });
 const workflow = (): unknown =>
   parse(readFileSync(".github/workflows/real-acceptance.yml", "utf8"));
-it("TestBR463_v3_closed_qualification_workflow", () => {
+it("TestBR463_v4_closed_qualification_workflow_and_pin_only_release_delta", () => {
   expect(() => {
     validateQualification(workflow());
   }).not.toThrow();
+  assertReleasePinDelta();
   const text = JSON.stringify(workflow());
   for (const [from, to] of [
     ["qualification", "baseline"],
@@ -170,7 +172,7 @@ it("TestBR463_v3_closed_qualification_workflow", () => {
     ['"permissions":{}', '"permissions":{"contents":"write"}'],
     ['"contents":"read"', '"contents":"write"'],
     [
-      "actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+      "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
       "actions/checkout@main",
     ],
     ['"ref":"${{ github.sha }}"', '"ref":"main"'],
@@ -235,11 +237,23 @@ it("TestBR015_v12_acceptance_secret_policy", () => {
   }).toThrow("secret policy");
 });
 
-it("BR-463 release workflow remains byte-for-byte unchanged", () => {
-  const release = readFileSync(".github/workflows/release.yml");
-  expect(createHash("sha256").update(release).digest("hex")).toBe(
+function assertReleasePinDelta(): void {
+  const release = readFileSync(".github/workflows/release.yml", "utf8");
+  const pin = "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1";
+  expect(release.split(pin)).toHaveLength(6);
+  const restored = release.replaceAll(
+    pin,
+    "actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+  );
+  expect(createHash("sha256").update(restored).digest("hex")).toBe(
     "1d9e7e028235ea6736a538d82a065748fe3b59f5831892dded5f4cc6a9d85fcf",
   );
+  expect(createHash("sha256").update(release).digest("hex")).toBe(
+    "b40769cfbde71e0286e22d2a5726e023627a13c9019c91a1c264208064f382f3",
+  );
+}
+it("BR-463 v4 release workflow admits only five checkout pin substitutions", () => {
+  assertReleasePinDelta();
 });
 
 it.each([
@@ -295,7 +309,7 @@ function canonicalDiagnostic(value: unknown): unknown {
     );
   return value;
 }
-it("TestBR015_v12_acceptance_secret_policy independent digest defeats simultaneous changes", async () => {
+it("TestBR015_v13_admits_only_checkout_pin_delta", async () => {
   const original: unknown = parse(
     readFileSync(".github/workflows/share-diagnostic.yml", "utf8"),
   );
@@ -303,8 +317,11 @@ it("TestBR015_v12_acceptance_secret_policy independent digest defeats simultaneo
     .update(JSON.stringify(canonicalDiagnostic(original)))
     .digest("hex");
   expect(digest).toBe(
-    "ed5d24165b0de5296f2f99feb5f8ea252da7580df3796e872e3ff78d0d78eac6",
+    "427a1c2be09b7392932db3e5c61631552a8d84c7945081fede0db783b1558dad",
   );
+  expect(() => {
+    validatePolicy({ "share-diagnostic.yml": original });
+  }).not.toThrow();
   const modified = { ...object(original), name: "Changed diagnostic" };
   vi.resetModules();
   vi.doMock("../../scripts/share-diagnostic/workflow.ts", () => ({
@@ -322,4 +339,8 @@ it("TestBR015_v12_acceptance_secret_policy independent digest defeats simultaneo
     vi.doUnmock("../../scripts/share-diagnostic/workflow.ts");
     vi.resetModules();
   }
+});
+
+it("TestBR485_v1_verified_checkout_pin", () => {
+  exerciseCheckoutPin(workflow(), validateQualification);
 });

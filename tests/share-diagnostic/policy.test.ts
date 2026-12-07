@@ -1,3 +1,4 @@
+import { exerciseCheckoutPin } from "../helpers/checkout-pin.js";
 import { readFileSync } from "node:fs";
 import { expect, it } from "vitest";
 import { parse } from "yaml";
@@ -58,4 +59,13 @@ it("limits routes to validated positive coordinates and encoded bounded cursors"
   expect(() =>
     diagnosticRoute("unscoped", { cursor: "x".repeat(1025) }),
   ).toThrow();
+});
+
+it("TestBR485_v1_verified_checkout_pin", () => {
+  exerciseCheckoutPin(
+    parse(readFileSync(".github/workflows/share-diagnostic.yml", "utf8")),
+    (value) => {
+      validatePolicy({ "share-diagnostic.yml": value });
+    },
+  );
 });

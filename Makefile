@@ -243,11 +243,19 @@ ci-changes:
 	printf '%s\n' "$$result"; \
 	printf '%s\n' "$$result" >> "$$GITHUB_OUTPUT"
 
-# F-023 BR-342, BR-352: the secret-fed privacy scan. Node built-ins only, so
+# BR-342, BR-347 v2, BR-352 v2: the secret-fed privacy scan. Node built-ins only, so
 # no make setup; every PRIVACY_* value is passed by name, never on the command
-# line.
+# line. Under dash, the event file goes to the container on stdin only for PR scans.
 privacy-scan: _require-container-config
-	$(COMPOSE) run --rm -T -e PRIVACY_DENY_PATTERNS -e PRIVACY_EVENT -e PRIVACY_RANGE_BASE -e PRIVACY_RANGE_HEAD -e PRIVACY_PR_TITLE -e PRIVACY_PR_BODY dev node scripts/privacy-scan.ts
+	@refuse() { printf '%s\n' 'privacy-scan: event file unavailable' >&2; exit 1; }; \
+	if test "$${PRIVACY_EVENT:-}" = pull_request; then \
+		test -n "$${GITHUB_EVENT_PATH:-}" || refuse; \
+		{ command exec 3<"$$GITHUB_EVENT_PATH"; } 2>/dev/null || refuse; \
+		test -f /dev/fd/3 || refuse; \
+	else \
+		command exec 3</dev/null; \
+	fi; \
+	$(COMPOSE) run --rm -T -e PRIVACY_DENY_PATTERNS -e PRIVACY_EVENT -e PRIVACY_RANGE_BASE -e PRIVACY_RANGE_HEAD dev node scripts/privacy-scan.ts <&3
 
 # F-015 BR-229–BR-231: owner-dispatched runner acceptance
 # (.github/workflows/runner-acceptance.yml). Self-hosted runner only: they use

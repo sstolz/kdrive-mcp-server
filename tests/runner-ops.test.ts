@@ -1,3 +1,4 @@
+import { exerciseCheckoutPin } from "./helpers/checkout-pin.js";
 import { spawnSync, type SpawnSyncReturns } from "node:child_process";
 import {
   chmodSync,
@@ -35,7 +36,7 @@ const OPS_FILES = [
   "probe.sh",
 ];
 const LABELS = ["self-hosted", "linux", "x64", "kdrive-ci"];
-const CHECKOUT = "actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683";
+const CHECKOUT = "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1";
 
 function text(path: string): string {
   return readFileSync(path, "utf8");
@@ -1643,7 +1644,7 @@ function isChanging(line: string): boolean {
   );
 }
 
-function installFixture() {
+function installFixture(downloadDoubles = false) {
   const root = temp("kdrive-install-");
   const src = join(root, "src/ops/runner");
   mkdirSync(src, { recursive: true });
@@ -1728,11 +1729,29 @@ function installFixture() {
     "shift",
     'HOME="$FAKE_HOME" FAKE_AS_USER=1 exec "$@"',
   ]);
+  if (downloadDoubles) {
+    const limaStub = join(root, "extracted-limactl");
+    writeFileSync(
+      limaStub,
+      read(join(root, "opt/kdrive-runner/lima/bin/limactl")) +
+        "# synthetic extracted Lima\n",
+    );
+    stub(bin, "sha256sum", [
+      record,
+      'case "${1:-}" in */lima.tar.gz) echo "b391ac7fcac2b2a5a1628107756463188ded4d18d3104a40a66a8bb6fec01bcb  $1" ;; *) exec /usr/bin/sha256sum "$@" ;; esac',
+    ]);
+    stub(bin, "tar", [
+      record,
+      'out=; while test "$#" -gt 0; do if test "$1" = -C; then shift; out=$1; fi; shift; done',
+      'test -n "$out" || exit 1',
+      'mkdir -p "$out/bin" && cp "$FAKE_ROOT/extracted-limactl" "$out/bin/limactl" && chmod 0755 "$out/bin/limactl"',
+    ]);
+  }
   const tokenPath = join(root, "token-source");
   writeFileSync(tokenPath, `${INSTALL_TOKEN}\n`, { mode: 0o600 });
   const storedToken = join(home, ".config/kdrive-runner/github-token");
   const run = (args: string[], env: Record<string, string> = {}) =>
-    spawnSync(join(src, "install.sh"), args, {
+    spawnSync("/bin/sh", [join(src, "install.sh"), ...args], {
       env: {
         PATH: `${bin}:/usr/bin:/bin`,
         FAKE_LOG: log,
@@ -2046,4 +2065,124 @@ describe("BR-233 install.sh", () => {
     expect(calls).toContain("nft delete table inet kdrive_runner");
     noToken(result, f.calls());
   });
+});
+
+it("TestBR485_v1_verified_checkout_pin", () => {
+  exerciseCheckoutPin(
+    json(text(".github/workflows/runner-acceptance.yml")),
+    (value) => {
+      validateAcceptance(value as Record<string, unknown>);
+    },
+  );
+});
+
+function installState(f: ReturnType<typeof installFixture>): string {
+  return readdirSync(join(f.root, "state"))
+    .sort()
+    .map(
+      (entry) =>
+        `${entry}:${statSync(join(f.root, "state", entry)).mode}:${read(join(f.root, "state", entry))}`,
+    )
+    .join("\n");
+}
+it("TestBR233_v2_missing_user_does_not_imply_missing_Lima", () => {
+  for (const limaPresent of [false, true]) {
+    const f = installFixture();
+    if (!limaPresent)
+      rmSync(join(f.root, "opt/kdrive-runner/lima"), { recursive: true });
+    const before = f.snapshot();
+    const state = installState(f);
+    const result = f.run(["--check"]);
+    expect(result.status).not.toBe(0);
+    expect(result.stderr).toContain(
+      "install.sh --check: the kdrive-runner user is missing.\n",
+    );
+    expect(result.stderr).not.toContain("the pinned Lima release");
+    expect(
+      f.calls().some((line) => /runuser .*limactl .*--version/u.test(line)),
+    ).toBe(false);
+    expect(result.stderr).toContain(
+      "the installed runner files differ from this checkout.",
+    );
+    expect(result.stderr).toContain(
+      "kdrive-ci-runner.service is not enabled and active.",
+    );
+    expect(f.changing()).toEqual([]);
+    expect(f.snapshot()).toBe(before);
+    expect(installState(f)).toBe(state);
+  }
+  const f = installFixture();
+  writeFileSync(join(f.root, "state/host-setup"), "");
+  rmSync(join(f.root, "opt/kdrive-runner/lima"), { recursive: true });
+  const before = f.snapshot();
+  const state = installState(f);
+  const result = f.run(["--check"]);
+  expect(result.status).not.toBe(0);
+  expect(result.stderr).toContain(
+    "install.sh --check: the pinned Lima release 2.2.1 is not installed.\n",
+  );
+  expect(result.stderr).not.toContain("the kdrive-runner user is missing");
+  expect(f.snapshot()).toBe(before);
+  expect(installState(f)).toBe(state);
+  expect(f.changing()).toEqual([]);
+});
+it("TestBR233_v2_Lima_version_mismatch_refuses_install_and_check", () => {
+  for (const version of ["0.0.0", "2.2.1"]) {
+    const f = installFixture(true);
+    // Force extraction even for the matching-version control.
+    rmSync(join(f.root, "opt/kdrive-runner/lima"), { recursive: true });
+    const result = f.run(["--token-file", f.tokenPath], {
+      FAKE_LIMA_VERSION: version,
+    });
+    const calls = f.calls();
+    expect(calls.some((line) => line.startsWith("curl "))).toBe(true);
+    expect(
+      calls.some((line) => /^sha256sum .*\/lima.tar.gz$/u.test(line)),
+    ).toBe(true);
+    expect(
+      calls.some((line) => line.startsWith("tar --no-same-owner -xzf ")),
+    ).toBe(true);
+    const extracted = join(f.root, "opt/kdrive-runner/lima/bin/limactl");
+    expect(read(extracted)).toContain("# synthetic extracted Lima");
+    expect(statSync(extracted).mode & 0o111).toBe(0o111);
+    if (version === "0.0.0") {
+      expect(result.status).not.toBe(0);
+      expect(result.stderr).toBe(
+        "install.sh: the installed Lima release does not report the pinned version.\n",
+      );
+      expect(existsSync(f.storedToken)).toBe(false);
+      expect(
+        calls.some(
+          (line) =>
+            line.includes("token-store") ||
+            line.includes("supervise.sh golden"),
+        ),
+      ).toBe(false);
+      expect(calls).not.toContain("systemctl start kdrive-ci-runner.service");
+      expect(
+        existsSync(join(f.root, "state/active-kdrive-ci-runner.service")),
+      ).toBe(false);
+    } else {
+      expect(result.status, result.stderr).toBe(0);
+      expect(f.run(["--check"]).status).toBe(0);
+      const before = f.snapshot();
+      const state = installState(f);
+      const count = f.calls().length;
+      const mismatch = f.run(["--check"], { FAKE_LIMA_VERSION: "0.0.0" });
+      expect(mismatch.status).not.toBe(0);
+      expect(mismatch.stderr).toBe(
+        "install.sh --check: the pinned Lima release 2.2.1 is not installed.\n",
+      );
+      expect(
+        f
+          .calls()
+          .slice(count)
+          .some((line) => /^(curl|tar|sha256sum) /u.test(line)),
+      ).toBe(false);
+      expect(f.changing(count)).toEqual([]);
+      expect(f.snapshot()).toBe(before);
+      expect(installState(f)).toBe(state);
+    }
+    noToken(result, calls);
+  }
 });

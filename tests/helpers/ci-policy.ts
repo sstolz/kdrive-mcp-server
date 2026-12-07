@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+
 export interface Step {
   id?: string;
   name?: string;
@@ -29,7 +31,7 @@ export interface Workflow {
 }
 
 const REPOSITORY = "sstolz/kdrive-mcp-server";
-const CHECKOUT = "actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683";
+const CHECKOUT = "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1";
 
 // BR-015 v3: the only admitted non-Make `run` texts (BR-151 v2 and BR-149).
 // BR-151 v3: the Git-metadata check shared by the comparison and the final
@@ -79,14 +81,11 @@ export const PRISTINE_COMPARISON = [
   ...GIT_METADATA_CHECK,
   "git_metadata_ok || fail 'Git metadata differs from the saved copy.'",
 ].join("\n");
-export const FINAL_GIT_CHECK = [
-  'if ! test -d "$RUNNER_TEMP/git-meta"; then exit 0; fi',
-  ...GIT_METADATA_CHECK,
-  "if git_metadata_ok; then exit 0; fi",
-  'mv -T -- .git .git.quarantine 2> /dev/null || mv -T -- .git "$RUNNER_TEMP/git-quarantine" 2> /dev/null || true',
-  "printf '%s\\n' 'Git metadata differs from the saved copy; .git was moved aside.' >&2",
-  "exit 1",
-].join("\n");
+// BR-015 v13 / BR-151 v4: independently pinned exact admitted shell form.
+export const FINAL_GIT_CHECK = readFileSync(
+  "tests/fixtures/ci/final-git-check.sh",
+  "utf8",
+).trimEnd();
 export const FORK_REFUSAL = [
   "printf '%s\\n' 'Fork pull requests do not run the PR Quality Gate; re-push the reviewed change to a same-repository branch.' >&2",
   "exit 1",
@@ -157,8 +156,6 @@ export const PRIVACY_ENV = {
     "${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}",
   PRIVACY_RANGE_HEAD:
     "${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.sha }}",
-  PRIVACY_PR_TITLE: "${{ github.event.pull_request.title }}",
-  PRIVACY_PR_BODY: "${{ github.event.pull_request.body }}",
 };
 // BR-228: the exact top-level concurrency.
 export const CONCURRENCY = {
@@ -589,8 +586,26 @@ function validateDependencies(workflow: Workflow): void {
   check(!workflow.jobs["fork-refusal"]?.needs, "fork-refusal has no needs");
 }
 
+// BR-341 v2: PR title/body fields (dot or bracket index; JSON serialization
+// escapes the double quote) or whole-event serialization in workflow text.
+const PR_TEXT_FIELD = /pull_request\s*(?:\.\s*|\[\s*\\?['"])(?:title|body)/iu;
+const EVENT_TO_JSON = /toJSON\s*\(\s*github/iu;
+export function embedsPrText(text: string): boolean {
+  return PR_TEXT_FIELD.test(text) || EVENT_TO_JSON.test(text);
+}
+
 export function validateWorkflow(workflow: Workflow): void {
   check(workflow.name === "CI", "CI name");
+  check(
+    !embedsPrText(JSON.stringify(workflow)),
+    "PR text never enters workflow configuration",
+  );
+  for (const name of ["sonar", "sonar-pr"]) {
+    check(
+      !Object.hasOwn(workflow.jobs[name] ?? {}, "container"),
+      "hosted Sonar jobs have no container",
+    );
+  }
   validateSecretPlacement(workflow);
   validateHeadRepositoryPlacement(workflow);
   check(
