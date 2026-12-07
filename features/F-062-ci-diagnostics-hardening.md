@@ -163,11 +163,17 @@ The implementation PR updates `business-rules/README.md:132` and
   `privacy-scan: event file unavailable` on stderr
   and empty stdout; the path is never echoed. Use
   a GNU Make 3.81-compatible recipe with echo suppressed: open descriptor 3
-  first using `{ exec 3<"$$GITHUB_EVENT_PATH"; } 2>/dev/null || refuse`, where
+  first using `{ command exec 3<"$$GITHUB_EVENT_PATH"; } 2>/dev/null || refuse`, where
   `refuse` emits that fixed refusal and exits nonzero. Then check the opened
   file with `test -f /dev/fd/3 || refuse` and use
   `$(COMPOSE) run --rm -T … <&3`. Grouping silences the open's path-bearing
-  diagnostic without suppressing the refusal. No readable-file precheck or
+  diagnostic without suppressing the refusal. Plain `exec` is rejected because
+  its special-built-in redirection failure exits non-interactive dash before
+  `|| refuse`; `command exec` allows that refusal to run.
+  The `refuse` definition, descriptor open, regular-file check and Compose
+  invocation run in one shell on one logical recipe line, joined with
+  `;`/`||`/`&&` and `\` continuations, with every shell `$` written as `$$`.
+  No readable-file precheck or
   reopening by path is used; no event-source host path is created.
   The remaining four `PRIVACY_*` variables pass by name only; no setup,
   new service or dependency is added. Non-PR invocations need no event file
@@ -281,10 +287,16 @@ in #79 and its PR, not per-run repository files.
   event paths on PR scans: Compose is never invoked, status is nonzero,
   stdout is empty and stderr is exactly `privacy-scan: event file unavailable`,
   without a path canary. Run the unreadable-file row with mode `000` as uid
-  1000 (`compose.yaml:60`) to exercise the descriptor-opening/redirection
-  failure itself, without a race or readable-file precheck. Check regular-file
+  1000 (`Dockerfile.dev:4-5,22`, dev user `node`), asserting a non-root euid
+  because root can read a mode-000 file, to exercise the descriptor-opening/
+  redirection failure itself, without a race or readable-file precheck. Check regular-file
   status on the opened descriptor and feed Compose with `<&3` in a GNU Make
-  3.81-compatible recipe. A valid-file control verifies stdin bytes and no
+  3.81-compatible recipe. `TestBR352_v2_Make_event_transport_rehearsal` runs
+  the real Makefile target so splitting the `refuse` definition, descriptor
+  open, regular-file check or Compose invocation across shells fails the test.
+  They must share one logical recipe line with `;`/`||`/`&&` and `\`
+  continuations, with every shell `$` written as `$$`.
+  A valid-file control verifies stdin bytes and no
   event-file mount. During implementation the orchestrator captures and
   commits the verbatim Compose v5.8.1 `docker compose run --help` output
   measured in `79-measure-5-orchestrator`, with its version line, as
@@ -411,8 +423,9 @@ in #79 and its PR, not per-run repository files.
   runner to this public repository.
 - **D-62-03 — Event-file transport end to end.** Use the runner-provided file
   on stdin for PR scans in the existing GNU Make 3.81-compatible recipe: open
-  descriptor 3 with silenced errors and fixed refusal, check the opened file
-  is regular, then pass `<&3`; do not precheck readability, reopen by path or
+  descriptor 3 using `{ command exec 3<"$$GITHUB_EVENT_PATH"; } 2>/dev/null || refuse`,
+  check the opened file is regular, then pass `<&3`, all in one shell with
+  the `refuse` definition on the same logical recipe line; do not precheck readability, reopen by path or
   mount the event file. `79-measure-5-orchestrator` measured
   Compose v5.8.1: `docker compose run` supports `-v, --volume` but has no
   `--mount`. Reject that unsupported flag, `-v …:ro` with its remaining
@@ -513,3 +526,7 @@ in #79 and its PR, not per-run repository files.
 
 - 79-spec-review-4-reviewer 1 (major) — retained — AC-05 names the verbatim Compose v5.8.1 run-help fixture, captured and committed with its version line by the orchestrator during implementation, and offline recipe-argv parsing against its usage/options; the PR's own same-repository pull_request privacy-scan CI run on the head SHA supplies real-Compose proof recorded in acceptance.
 - 79-spec-review-4-reviewer 2 (minor) — retained — BR-352 v2, AC-05 and D-62-03 open descriptor 3 with silenced errors and fixed refusal, check the opened file is regular and pass <&3 in a GNU Make 3.81-compatible recipe; mode 000 at uid 1000 deterministically exercises open failure without a readable-file precheck or reopening race.
+
+- 79-spec-review-5-reviewer A (major) — retained — BR-352 v2 and D-62-03 mandate `command exec` for the descriptor open; plain `exec` is rejected because its special-built-in redirection failure exits non-interactive dash before the fixed refusal runs.
+- 79-spec-review-5-reviewer B (minor) — retained — BR-352 v2, AC-05 and D-62-03 require the refusal definition, descriptor open, regular-file check and Compose invocation in one shell on one logical recipe line, joined with `;`/`||`/`&&` and `\` continuations with shell dollars doubled; AC-05 requires `TestBR352_v2_Make_event_transport_rehearsal` to run the real Makefile target so a split recipe fails.
+- 79-spec-review-5-reviewer C (minor) — retained — AC-05 cites `Dockerfile.dev:4-5,22` for dev user `node` at uid 1000 and requires the mode-000 row to assert a non-root euid, since root can read that file.
