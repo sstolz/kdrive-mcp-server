@@ -135,7 +135,7 @@ The author records each decision (retained or rejected, and why) under
 
 **Handoffs.** When a rule produces or transforms a value that another rule
 consumes, the spec names the producer, the transformation and the consumer. It
-states their joint invariant in the consumer's unit (bytes, encoding, order of
+states their joint invariant in the consumer's terms (bytes, encoding, order of
 state changes) and what happens when the invariant cannot hold. At least one AC
 sends the producer's real output through the real consumer at a boundary
 value. For an asynchronous handoff, the spec says which waiter receives a
