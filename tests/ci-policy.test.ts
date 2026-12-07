@@ -1735,7 +1735,7 @@ it("TestBR015_v13_exact_finalizer_contract", () => {
 });
 
 function postFixture(changed: boolean) {
-  expect(process.geteuid?.()).toBe(1000);
+  expect(process.geteuid?.()).toBeGreaterThan(0); // non-root; DEV_UID varies (1000 local, 1001 CI)
   const f = repository();
   const marker = join(f.runner, "synthetic-executed");
   const hook = join(f.runner, "synthetic-fsmonitor");

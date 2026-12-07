@@ -848,7 +848,7 @@ it("TestBR352_v2_recipe_argv_equals_fixed_contract", () => {
   ).toEqual(COMPOSE_ARGV);
 });
 it("TestBR352_v2_Make_event_transport_rehearsal", () => {
-  expect(process.geteuid?.()).toBe(1000);
+  expect(process.geteuid?.()).toBeGreaterThan(0); // non-root; DEV_UID varies (1000 local, 1001 CI)
   const f = makeTransport();
   const unreadable = join(f.dir, "unreadable-synthetic-canary");
   writeFileSync(unreadable, f.payload, { mode: 0 });
