@@ -211,7 +211,11 @@ The implementation PR updates `business-rules/README.md:132` and
   directory, or a non-symlink directory whose confinement chmod fails,
   retains residual risk R-62-01; a regular-file `.git`
   prevents post access through the `.git/config` guard. No `git` invocation
-  or metadata deletion is introduced in this finalizer. Verified by: AC-06, AC-07.
+  or metadata deletion is introduced in this finalizer. The implementation
+  records in BR-151's v4 History the unconditional protection change and the
+  revision, never removal, of the existing finalizer tests named in AC-06 and
+  AC-07, including their v4 renames and quarantine-destination byte checks.
+  Verified by: AC-06, AC-07.
 - **BR-233 v2** (from v1) — Check mode reports the fixed missing-pinned-Lima
   diagnostic only when `kdrive-runner` exists and its pinned Lima check fails;
   an absent user remains a failed check with the existing missing-user
@@ -350,7 +354,17 @@ in #79 and its PR, not per-run repository files.
   `TestBR151_v4_unchanged_comparison_still_quarantines_index_gitlink`,
   `TestBR015_v13_exact_finalizer_contract` (also rejecting a Sonar job runner
   other than hosted `ubuntu-24.04` or any job `container:`) and
-  the existing BR-151 finalizer tests.
+  the existing BR-151 finalizer tests, retained and revised, never removed.
+  Specifically, revise and rename
+  `BR-151 v2 export, comparison and final step accept an unchanged checkout`
+  to `BR-151 v4 export, comparison and final step accept an unchanged checkout`,
+  and `BR-151 v3 export, comparison and final step accept an unchanged config.worktree`
+  to `BR-151 v4 export, comparison and final step accept an unchanged config.worktree`.
+  Both require finalizer exit 0, an unchanged-metadata diagnostic, absence of
+  `.git` at the checkout root and its presence at the reported quarantine
+  destination. Compare the retained metadata bytes with the export at that
+  destination, including `config.worktree`, rather than reading `.git` in place.
+  Record these test revisions in BR-151's v4 History.
 - **AC-07 (BR-151 v4)** — Given an existing metadata export and controlled failures of
   the first rename, fallback rename, or root chmod, When the finalizer and then
   the checkout-post surrogate run with the `.git` shape named in each row, Then no
@@ -416,6 +430,22 @@ in #79 and its PR, not per-run repository files.
   never executes; R-62-01 does not apply. The fallback-success row verifies a
   fresh `mktemp -d` parent and actual `.git` child destination; include an
   allocation-failure row leading to directory confinement.
+  Revise, never remove, the existing
+  `BR-151 v2 final step falls back when .git.quarantine is occupied` test and
+  rename it to `BR-151 v4 final step falls back when .git.quarantine is occupied`:
+  replace its fixed `$RUNNER_TEMP/git-quarantine` expectation with the reported
+  fresh `git-quarantine.XXXXXX/.git` destination, verify retained bytes there
+  and preserve the occupied first destination unchanged.
+  Also revise, never remove, the parameterized tests
+  `BR-151 v2 final step quarantines .git after %s` and
+  `BR-151 v3 final step quarantines .git after config.worktree %s`, renaming
+  both to v4. Their finalizer `quiet(final, f)` assertions currently forbid
+  the runner-temp path; replace those assertions with checks allowing the
+  required actual-destination diagnostic while still rejecting disclosure of
+  `GITHUB_SHA`. Verify the reported destination and retained bytes for every
+  row, preserving the existing nonzero-status and root-absence assertions.
+  Keep the comparison-only quiet assertions unchanged. Record these test
+  revisions in BR-151's v4 History.
   Keep the no-`git` finalizer assertion. Verified by:
   `tests/ci-policy.test.ts`,
   `TestBR151_v4_failed_quarantine_cannot_reach_checkout_post` and
@@ -570,6 +600,8 @@ in #79 and its PR, not per-run repository files.
 ## Open questions
 
 ## Stress-test
+
+- 79-spec-review-7-reviewer (minor) — retained — AC-06 explicitly revises and renames both unchanged-metadata finalizer tests to v4, requiring exit 0, an unchanged-metadata diagnostic and byte comparisons at the reported quarantine destination. AC-07 also names the occupied-destination fallback test and both parameterized quarantine tests as revised, never removed, replacing the fixed fallback path and contradictory runner-temp silence assertions. BR-151's v4 History must record these revisions.
 
 - 79-spec-decision-1-reviewer 1 (major) — retained — Applied option (a) per `79-spec-decision-1-orchestrator`: BR-151 v4 and AC-06/AC-07 require unconditional quarantine or confinement when the export exists, with exit 0 for an unchanged comparison after successful protection and accurate diagnostics. D-62-04 records the measured index/gitlink bypass, auth cleanup in main and rejected option (b); R-62-01 now covers only failed confinement regardless of comparison.
 - 79-spec-decision-1-reviewer 2 (minor) — retained — AC-07 enumerates the pinned post sequence, config-derived deletion and stat-guard error handling, including EACCES and ENOTDIR warning paths.
