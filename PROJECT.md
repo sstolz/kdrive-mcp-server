@@ -138,5 +138,8 @@ quote anyone's words.
   the gate, commits, pushes, publishes evidence and merges; authors never
   push, merge or comment on the forge; reviews stay with the strong and
   strongest tiers, and a reviewer is at least as capable as the author.
+- **D-15 — 2026-12-07 — Handoff check.** Specs and reviews check cross-rule
+  handoffs (AGENTS.md §2, §5), after an external conformance audit found a
+  producer/consumer size mismatch (#191) and a lost asynchronous failure (#190).
 
 D-8 (Fable 5.2) is folded into D-3.

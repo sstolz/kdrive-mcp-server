@@ -133,6 +133,16 @@ finding is tagged critical, major or minor and comes with a concrete proposal.
 The author records each decision (retained or rejected, and why) under
 `## Stress-test`.
 
+**Handoffs.** When a rule produces or transforms a value that another rule
+consumes, the spec names the producer, the transformation and the consumer. It
+states their joint invariant in the consumer's unit (bytes, encoding, order of
+state changes) and what happens when the invariant cannot hold. At least one AC
+sends the producer's real output through the real consumer at a boundary
+value. For an asynchronous handoff, the spec says which waiter receives a
+failure and where the held resource is released. The spec review checks every
+such handoff, including rules outside the ticket that the change feeds or
+consumes.
+
 **Freeze.** `PROJECT.md` sets the freeze mode:
 
 - **human** (the default when unset): show the user the reviewed spec, the real
@@ -212,8 +222,8 @@ branch, go back to step 2, and review again if the code changed.
   `changes`. Each finding gives its severity, `file:line`, the problem and a
   fix.
 - What a review checks:
-  - full path: the frozen spec, AC → test mapping, BR coverage, scope, bugs,
-    security;
+  - full path: the frozen spec, AC → test mapping, BR coverage, cross-rule
+    handoffs (§2), scope, bugs, security;
   - short path: scope, accuracy, unchanged behaviour, evidence.
 - An approval from an independent sub-agent counts as the repository's review.
   A separate forge identity is needed only if forge enforcement demands one.
