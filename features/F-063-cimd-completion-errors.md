@@ -29,12 +29,20 @@ calls `release(outcomeToSettled(url, outcome))`. For a valid document,
 (`log("client_metadata_fetched", { status: 200, count })` in
 `src/auth/proxy/proxy.ts`). If that call throws:
 
-1. `release` never runs. The slot stays in `inflight` and the waiters stay
-   pending until the 5,000 ms timer fires, which aborts the signal and
-   settles them as a `timeout` transient failure: a 503 page (or a stale
-   client), not the 500 that BR-170 v1 requires.
-2. The detached `fetched.then(...)` promise rejects with no handler. Node's
-   default policy for an unhandled rejection ends the process.
+1. The detached `fetched.then(...)` promise rejects with no handler.
+   `src/` installs no `unhandledRejection` handler, the Dockerfile
+   entrypoint passes no flag and the engine is Node 26, so Node's default
+   policy ends the process as soon as the microtask queue drains, long
+   before the 5,000 ms timer, and drops every connection on the process. An
+   unauthenticated authorize request reaches this path.
+2. `release` never runs. The slot stays in `inflight` and the waiters stay
+   pending. Where the rejection does not end the process (the test runner
+   handles it), the 5,000 ms timer later aborts the signal and settles them
+   as a `timeout` transient failure: a 503 page (or a stale client), not the
+   500 that BR-170 v1 requires.
+
+The ticket stays classified as not security-sensitive: the throw needs a
+failure of the server's own logger, which a requester cannot cause.
 
 The authorize request never sees the error: `authorizeCimd` awaits
 `layer.resolve(clientId)`, which awaits the shared `flight.settled`, a
@@ -54,8 +62,8 @@ unauthenticated.
 - BR-486 v1 (new): the failure path of a flight's completion: waiter
   settlement, slot and timer release, cache disposition, classification, the
   late-completion races and the absence of unhandled rejections.
-- The resolver in `src/auth/proxy/client-metadata.ts` and, if needed, its
-  call site in `authorizeCimd`.
+- The resolver in `src/auth/proxy/client-metadata.ts`. `authorizeCimd` does
+  not change.
 - Tests in `tests/auth/proxy-cimd.test.ts`, plus test-only seams: an optional
   logger in `HarnessOptions` (`tests/helpers/proxy.ts`) and a spy on the
   resolver layer's `resolve` (a module mock in the style of the existing
@@ -90,8 +98,8 @@ unauthenticated.
   exception as neither a transient nor a terminal provider failure: no stale
   client is served for it, no 503 or 400 page, no `client_metadata_refused`
   or `authorization_refused` event and no pending consent result from it. A
-  port outcome that arrives after the deadline or `close()` has settled the
-  flight runs no validation, store or event. No promise created by a flight
+  port outcome that arrives after the deadline fires or `close()` runs (the
+  fetch signal is aborted) runs no validation, store or event. No promise created by a flight
   rejects without a handler, on any path (document, provider failure,
   internal exception, deadline, close). Verified by: AC-01–AC-09.
 
@@ -162,7 +170,8 @@ the scenario and removes it in `finally`.
   with a valid document, Then the request gets the 503 page with the
   `client_metadata_refused` `timeout` event, the logger is never called with
   `client_metadata_fetched`, a next authorize request for A calls the port
-  again (`meta.count(A) === 2`, nothing was stored), and the
+  again (`meta.count(A) === 2`, nothing was stored) and is left waiting on
+  its held fetch, `cancelFetches()` then ends it with the 503 page, and the
   `unhandledRejection` spy has no call after one macrotask turn. Verified by:
   `BR-486 AC-06 a completion after the deadline runs no store and no event`.
   Proxy level because the real port destroys its request on abort, so only a
@@ -179,20 +188,24 @@ the scenario and removes it in `finally`.
   `setTimeout`/`clearTimeout`, `FakeMetadata` with URL A `"pending"` and a
   one-shot throwing harness logger, When an authorize request for A is
   waiting, the held fetch is settled with a valid document, the request's
-  promise rejects, the fake clock then advances 5,000 ms and then
+  promise rejects, the fake timers then advance 5,000 ms and then
   `cancelFetches()` runs, Then the fetch signal is not aborted, no
-  `client_metadata_refused` event is logged, the rejection was observed once
-  by the test, and the `unhandledRejection` spy has no call. Verified by:
+  `client_metadata_refused` event is logged, no pending fake timer remains
+  (`vi.getTimerCount()` is 0, checked before the advance), the rejection was
+  observed once by the test, and the `unhandledRejection` spy has no call. Verified by:
   `BR-486 AC-08 a throwing completion settles once and leaves no timer`.
 - **AC-09** (BR-486 v1, no unhandled rejection) — Given the AC-02 scenario,
   When the last response has arrived, the HTTP server has closed and one
-  macrotask turn has passed, Then the `unhandledRejection` spy has no call
-  and the process is still running the test. Verified by: `BR-486 AC-09 a
+  macrotask turn has passed, Then the `unhandledRejection` spy has no call.
+  Verified by: `BR-486 AC-09 a
   throwing completion leaves no unhandled rejection`; the same spy assertion
   closes AC-01–AC-08.
 
-All AC-01–AC-05 and AC-09 fail on the base: the waiters get the `timeout`
-503 page after 5,000 ms, and the detached promise rejects unhandled.
+AC-01–AC-05, AC-08 and AC-09 fail on the base: the detached promise rejects
+unhandled and, under the test runner, the waiters get the `timeout` 503 page
+after 5,000 ms. AC-06 and AC-07 are regression guards that already pass on
+the base (the `signal.aborted` guard in `client-metadata.ts`); they keep
+that guard from regressing.
 
 ## Handoffs
 
@@ -219,7 +232,7 @@ All AC-01–AC-05 and AC-09 fail on the base: the waiters get the `timeout`
 - **Where the held resource is released:** in the completion's failure
   branch, through the same once-only `release` that the document, provider
   failure, deadline and `close()` paths use. If the invariant cannot hold
-  because the deadline or `close()` settled the flight first, the completion
+  because the deadline fired or `close()` ran (signal aborted) first, the completion
   does nothing (AC-06, AC-07).
 - **Boundary value through the real consumer:** AC-01–AC-05 send a real
   valid document from the TLS document server through the real port,
@@ -267,3 +280,33 @@ All AC-01–AC-05 and AC-09 fail on the base: the waiters get the `timeout`
 ## Open questions
 
 ## Stress-test
+
+Spec review 1 (190-spec-review-1-claude), finding 1: the order of the
+production failure was wrong — retained: Context now states that the
+unhandled rejection ends the process first (no handler, no flag, Node 26),
+the 503 after the deadline happening only under the test runner; an
+unauthenticated authorize request triggers it; the ticket stays not
+security-sensitive because a requester cannot make the logger fail.
+
+Spec review 1 (190-spec-review-1-claude), finding 2: the late-completion
+wording left out the window between the abort and the settlement — retained:
+BR-486 and the Handoffs say "after the deadline fires or `close()` runs
+(signal aborted)".
+
+Spec review 1 (190-spec-review-1-claude), finding 3: AC-06 and AC-07 pass on
+the base, so test-first was dishonest — retained: they are listed as
+regression guards that pass on the base; AC-08 is the failing one.
+
+Spec review 1 (190-spec-review-1-claude), finding 4: AC-06's second request
+for A had an undefined outcome — retained: it is left waiting on its held
+fetch, then `cancelFetches()` ends it and the test asserts the 503 page.
+
+Spec review 1 (190-spec-review-1-claude), finding 5: AC-08 mixed the harness
+clock with fake timers and asserted no timer — retained: "fake timers
+advance 5,000 ms" and "no pending fake timer remains (`vi.getTimerCount()`
+is 0)"; vitest 5.0.5 is pinned in `package.json` and the repo already uses
+`vi.getTimerCount()`.
+
+Spec review 1 (190-spec-review-1-claude), finding 6: open-ended call-site
+scope and an untestable "process still running" clause — retained: Scope
+states `authorizeCimd` does not change; AC-09 drops the clause.
