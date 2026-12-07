@@ -108,6 +108,9 @@ No rewrite of F-023, F-011 or F-022, and no migration of other actions' pins.
 ## Business rules
 
 Each version delta retains the preceding version's other provisions.
+BR-484 was withdrawn with the round-1 release-helper item and is never reused.
+The implementation PR updates `business-rules/README.md:132` and
+`docs/spec-index.md:414` to record: "Withdrawn BR-484; next free BR-486, F-063".
 
 - **BR-485 v1** (new) — Every `actions/checkout` use in `.github/workflows/`
   is `actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1`
@@ -118,8 +121,9 @@ Each version delta retains the preceding version's other provisions.
 - **BR-015 v13** (from v12) — The CI validator's exact admitted workflow form
   incorporates only BR-485's in-scope checkout pin, BR-341 v2's privacy
   environment and BR-151 v4's finalizer delta, retaining all other v12
-  restrictions, with the independent diagnostic-workflow digest refreshed
-  solely for its checkout-pin substitution.
+  restrictions, including hosted `ubuntu-24.04` Sonar jobs with no `container:`
+  so checkout post runs as the non-root checkout owner. The independent
+  diagnostic-workflow digest is refreshed solely for its checkout-pin substitution.
   Verified by: AC-02, AC-03, AC-06.
 - **BR-463 v4** (from active v3, `business-rules/BR-463.md`, source F-058 v5) —
   Retain v3's protected qualification contract, including its 55/35/5-minute
@@ -152,20 +156,34 @@ Each version delta retains the preceding version's other provisions.
   for PR scans through a read-only bind at `/tmp/privacy-event.json`, setting
   container `GITHUB_EVENT_PATH` to that fixed path, without materializing PR
   text in environment values, arguments, recipe output or a tracked copy.
+  Before invoking Compose for a PR scan, an unset or empty host
+  `GITHUB_EVENT_PATH`, or one that is not a readable regular file, causes
+  nonzero refusal with only `privacy-scan: event file unavailable` on stderr
+  and empty stdout; the path is never echoed. Use
+  `--mount type=bind,source=...,target=/tmp/privacy-event.json,readonly`,
+  not short `-v` syntax, so a missing source is not created as a directory.
   The remaining four `PRIVACY_*` variables pass by name only; no setup,
   new service or dependency is added. Non-PR invocations need no event file
   or bind. Verified by: AC-03, AC-05.
 - **BR-151 v4** (from v3) — On a detected Git-metadata mismatch the final
   `always()` step executes `chmod u+w -- .` before quarantine and finishes
-  nonzero; a failure is never reported as a successful move. If both renames
-  fail and `.git` is a non-symlink directory, execute `chmod a-rwx -- .git`
-  before checkout cleanup, retaining its bytes but denying post-step access.
-  If both renames fail and `.git` is a symlink or non-directory, do not chmod
-  it or follow its target; exit nonzero with an accurate quarantine/confinement
-  failure diagnostic. This exceptional path retains residual risk R-62-01:
-  modified metadata may remain accessible to checkout post; no confinement
-  claim is made for it. No `git` invocation or metadata deletion is introduced
-  in this finalizer. Verified by: AC-06, AC-07.
+  nonzero; a failure is never reported as a successful move. The fallback uses
+  a fresh `mktemp -d "$RUNNER_TEMP/git-quarantine.XXXXXX"` directory and
+  renames `.git` to its absent `.git` child; allocation failure counts as
+  fallback failure. If both renames fail and `.git` is a non-symlink directory,
+  execute `chmod a-rwx -- .git` before checkout cleanup, retaining its bytes
+  but denying post-step access only if chmod succeeds and checkout post runs
+  as the non-root checkout owner (root can bypass these permissions).
+  If confinement chmod fails, exit nonzero with
+  `quarantine and confinement failed`, never claiming a move or confinement.
+  If `.git` is absent, exit nonzero with `Git metadata is missing` and no
+  residual post-access risk: the action's `.git/config` guard skips cleanup.
+  If both renames fail and `.git` is a symlink or another non-directory, do
+  not chmod it or follow its target; exit nonzero with an accurate
+  quarantine/confinement failure diagnostic. Only a symlink to an external
+  metadata directory retains residual risk R-62-01; a regular-file `.git`
+  prevents post access through the `.git/config` guard. No `git` invocation
+  or metadata deletion is introduced in this finalizer. Verified by: AC-06, AC-07.
 - **BR-233 v2** (from v1) — Check mode reports the fixed missing-pinned-Lima
   diagnostic only when `kdrive-runner` exists and its pinned Lima check fails;
   an absent user remains a failed check with the existing missing-user
@@ -200,8 +218,12 @@ in #79 and its PR, not per-run repository files.
   tested. The diagnostic and real-acceptance policy expectations change only
   for the checkout pin and its corresponding diagnostic digest. Refresh the
   independent `release.yml` byte digest only for the five literal pin
-  substitutions: compare the candidate bytes with the original fixture after
-  only that replacement, and reject any unrelated byte change. Preserve the
+  substitutions: assert exactly five replacements of the new pin by the old
+  pin in the candidate `release.yml` bytes, then assert those restored bytes'
+  SHA-256 equals
+  `1d9e7e028235ea6736a538d82a065748fe3b59f5831892dded5f4cc6a9d85fcf`
+  (`tests/real-acceptance/policy.test.ts:238-242`). Assert the actual candidate
+  bytes hash to the new digest, rejecting any unrelated byte change. Preserve the
   qualification workflow's 55/35/5-minute timeouts and all other validations.
   Verified by: `tests/ci-policy.test.ts`, `tests/release-policy.test.ts`,
   `tests/runner-ops.test.ts`, `tests/real-acceptance/policy.test.ts` and
@@ -216,7 +238,7 @@ in #79 and its PR, not per-run repository files.
 - **AC-03 (BR-341 v2, BR-352 v2, BR-015 v13; BR-342 v1 unchanged)** — Given the
   actual privacy job and Make recipe, When policy tests inspect them and a
   fake Compose executable captures a PR invocation with canary title/body
-  only in a synthetic event file, Then the job environment has exactly the
+  only in a synthetic event file, Then the step environment has exactly the
   four retained v1 keys, both PR expressions are absent, and the invocation
   binds that file read-only and selects `/tmp/privacy-event.json` without
   forwarding either legacy variable. Captured command, environment and recipe
@@ -246,6 +268,10 @@ in #79 and its PR, not per-run repository files.
   Rehearse the Make recipe with fake Compose, translating the captured bind
   into the scanner's fixture path, to prove the host-to-container selection
   reaches the actual scanner rather than only testing two separate halves.
+  Fake-Compose rows cover unset, empty, missing, directory and unreadable host
+  event paths on PR scans: Compose is never invoked, status is nonzero,
+  stdout is empty and stderr is exactly `privacy-scan: event file unavailable`,
+  without a path canary. A valid-file control captures the read-only `--mount`.
   Verified by: `tests/privacy-scan.test.ts`,
   `TestBR347_v2_event_failures_are_closed_and_non_PR_events_ignore_file` and
   `TestBR352_v2_Make_event_transport_rehearsal`.
@@ -262,16 +288,18 @@ in #79 and its PR, not per-run repository files.
   privileged run bypassing permissions is not evidence. Verified by:
   `tests/ci-policy.test.ts`,
   `TestBR151_v4_nonwritable_root_is_quarantined_before_checkout_post`,
-  `TestBR015_v13_exact_finalizer_contract` and
+  `TestBR015_v13_exact_finalizer_contract` (also rejecting a Sonar job runner
+  other than hosted `ubuntu-24.04` or any job `container:`) and
   the existing BR-151 finalizer tests.
 - **AC-07 (BR-151 v4)** — Given modified metadata and controlled failures of
   the first rename, fallback rename, or root chmod, When the finalizer and then
   the checkout-post surrogate run with a non-symlink `.git` directory, Then no
-  modified config/hook is read or executed, finalization is nonzero, and output
-  does not claim a move unless it happened. In the both-renames-fail row assert
-  `chmod a-rwx -- .git` makes it unusable to the post step, retaining its bytes.
-  Assert denial and the absence of the synthetic execution marker, not merely
-  finalizer status. The surrogate uses the exact Git commands, arguments and
+  modified config/hook is read or executed when quarantine or confinement
+  succeeds, finalization is nonzero, and output does not claim a move unless
+  it happened. In the both-renames-fail rows where confinement chmod succeeds,
+  assert `chmod a-rwx -- .git` makes it unusable to the post step, retaining its
+  bytes. Assert denial and the absence of the synthetic execution marker for
+  those rows, not merely finalizer status. The surrogate uses the exact Git commands, arguments and
   order of `actions/checkout` v7.0.1 post cleanup at the D-62-02 SHA
   (`src/git-source-provider.ts:cleanup` →
   `src/git-auth-helper.ts:removeAuth`), including both
@@ -282,15 +310,17 @@ in #79 and its PR, not per-run repository files.
   Run this surrogate after each failure outcome for each job's extracted
   finalizer as the unprivileged checkout owner, including these rows:
 
-  | Failure outcome (non-symlink metadata directory) | Required diagnostic and post result |
+  | Failure outcome | Required diagnostic and post result |
   | --- | --- |
   | First rename fails; fallback succeeds | Accurately report the fallback move; marker never executed. |
   | Both renames fail; confinement succeeds | Report failed quarantine and successful confinement, never a move; marker never executed. |
+  | Both renames fail; non-symlink directory confinement chmod fails | Report `quarantine and confinement failed`, never a move or confinement; record post access and marker outcome without a denial claim. |
+  | `.git` is absent | Report `Git metadata is missing`, never a move; the `.git/config` guard skips post commands, marker never executed and no residual post-access risk. |
   | Root chmod fails; a rename succeeds | Report the chmod failure and actual move outcome accurately; marker never executed. |
   | Root chmod and both renames fail; confinement succeeds | Report failed chmod/quarantine and successful confinement, never a move; marker never executed. |
 
-  Every row exits nonzero and preserves the modified bytes in the actual
-  quarantine location or confined directory. For successful moves, also assert
+  Every row exits nonzero; where metadata exists, preserve its modified bytes
+  in the actual quarantine location or original directory. For successful moves, also assert
   the reported destination matches the actual destination; for confinement,
   assert the post cannot read the modified metadata. These corrected-behaviour
   assertions first fail against the original workflow after freeze, then pass
@@ -298,9 +328,13 @@ in #79 and its PR, not per-run repository files.
   Additional rows use both failed renames with (a) a symlink
   `.git` pointing to an external synthetic directory and (b) a regular-file
   `.git`: require nonzero status, an accurate quarantine/confinement failure
-  diagnostic, no move-success claim, no chmod of `.git` and unchanged external
-  target bytes/modes. Record whether the surrogate can still access metadata;
-  these exceptional rows demonstrate R-62-01 and do not assert confinement.
+  diagnostic, no move-success claim and no chmod of `.git`. For the symlink,
+  preserve external target bytes/modes and record remaining surrogate metadata
+  access under R-62-01 without asserting confinement. For the regular file,
+  assert the `.git/config` guard skips all post Git commands and the marker
+  never executes; R-62-01 does not apply. The fallback-success row verifies a
+  fresh `mktemp -d` parent and actual `.git` child destination; include an
+  allocation-failure row leading to directory confinement.
   Keep the no-`git` finalizer assertion. Verified by:
   `tests/ci-policy.test.ts`,
   `TestBR151_v4_failed_quarantine_cannot_reach_checkout_post` and
@@ -377,22 +411,34 @@ in #79 and its PR, not per-run repository files.
   These observations resolve the premise for BR-151 v4 and BR-015 v13;
   corrected behaviour remains for tests-first verification after freeze.
   Retain quarantine and add root chmod, accurate diagnostics and verified
-  confinement on rename failure.
+  confinement on rename failure. Allocate the fallback parent with
+  `mktemp -d "$RUNNER_TEMP/git-quarantine.XXXXXX"` and move into its absent
+  `.git` child, avoiding a destination occupied in advance.
   Use `chmod a-rwx -- .git` for an actual non-symlink metadata directory when
-  both moves fail. AC-06/AC-07 verify this correction after freeze, starting
+  both moves fail. Permission denial assumes checkout post runs as the non-root
+  checkout owner; root bypasses it. Keep both Sonar jobs on hosted
+  `ubuntu-24.04` without `container:`, enforced by BR-015 v13's exact-form check.
+  AC-06/AC-07 verify this correction after freeze, starting
   with failing tests against the original workflow. If both moves fail for
   non-directory or symlink metadata, return nonzero with an accurate failure
   diagnostic and never chmod it or follow an external target.
-  **R-62-01:** this exceptional path leaves possible checkout-post access to
-  modified metadata; a red finalizer does not suppress post actions. Retaining
-  this explicit residual risk avoids target traversal or metadata deletion
-  when quarantine itself is unavailable; it does not claim fail-closed
-  protection for that shape. AC-07 verifies the diagnostic and target safety
-  and records remaining post access separately from the directory guarantee.
+  **R-62-01:** only a symlink `.git` to an external metadata directory can
+  leave `.git/config` reachable on this atypical-metadata path after both moves
+  fail; a regular file yields no post access, and absent `.git` skips post.
+  Container code sees `.git` read-only (`compose.yaml:21-28`), and
+  `$RUNNER_TEMP` is not mounted. This risk therefore requires replacement by
+  host-side code (or another breach of those mount boundaries) plus failed
+  quarantine, including the fresh fallback allocation or move. A red finalizer
+  does not suppress post actions. Retaining this residual risk avoids target
+  traversal or metadata deletion; AC-07 verifies symlink target safety and
+  records remaining post access separately from successful directory confinement.
+  A directory confinement chmod failure reports `quarantine and confinement
+  failed` without a protection claim; absent `.git` reports
+  `Git metadata is missing` with no residual post-access risk.
   Reject `|| true` followed by a success claim and relying on a red step to
   suppress checkout's post action. Do not delete metadata or invoke host git
-  in the finalizer. If the required non-symlink-directory confinement fails
-  verification, implementation cannot be accepted; changing the frozen
+  in the finalizer. If a non-symlink directory remains accessible after
+  successful confinement chmod, implementation cannot be accepted; changing the frozen
   contract requires a new review and freeze.
 - **D-62-05 — Diagnose only an observable optional-runner state.** Gate the
   Lima diagnostic by user existence and preserve installation's exact version
@@ -412,3 +458,11 @@ in #79 and its PR, not per-run repository files.
 - 79-spec-review-1-reviewer #7 (minor) — retained (superseded: item removed after M-01) — The prior supplemental release-helper probe requirement was removed following `79-measure-3-orchestrator`; it imposes no remaining verification requirement.
 - 79-spec-review-1-reviewer #8 (minor) — retained — Removed the authoring-only instruction from implementation Scope.
 - 79-spec-review-1-reviewer #9 (minor) — retained — AC-09 explicitly requires invoking `/bin/sh <script>` without relying on the exec bit, matching the directly spawned fixture script and the documented Sonar snapshot limitation.
+
+- 79-spec-review-2-reviewer #1 (minor) — retained — BR-151 v4 and AC-07 define missing metadata and failed confinement chmod separately, with fixed diagnostics, nonzero exits and no false move claims.
+- 79-spec-review-2-reviewer #2 (minor) — retained — R-62-01 is limited to external-directory symlinks with host-side replacement or a mount-boundary breach and failed quarantine; regular files assert no post access. BR-151 v4 and AC-07 use a fresh mktemp fallback parent and absent child destination.
+- 79-spec-review-2-reviewer #3 (minor) — retained — BR-151 v4 and D-62-04 state the non-root-owner assumption; BR-015 v13 and AC-06 enforce hosted ubuntu-24.04 Sonar jobs without container configuration.
+- 79-spec-review-2-reviewer #4 (minor) — retained — BR-352 v2 refuses unavailable host event files with a fixed path-free message before Compose and requires read-only --mount transport; AC-05 adds fake-Compose refusal rows.
+- 79-spec-review-2-reviewer #5 (minor) — retained — Recorded withdrawn, never-reused BR-484 and required the implementation PR to update both allocation indexes to BR-486 and F-063.
+- 79-spec-review-2-reviewer #6 (minor) — retained — AC-02 verifies exactly five reverse pin substitutions against the existing release SHA-256 digest and checks actual bytes against the new digest, replacing the nonexistent fixture comparison.
+- 79-spec-review-2-reviewer #7 (minor) — retained — AC-03 now says step environment, matching BR-341 v2 and ci.yml:329-336.
