@@ -10,6 +10,10 @@ User-facing changes follow Keep a Changelog and Semantic Versioning.
 
 - #78 / F-061 v1 (accepted 2026-12-07 on main `cda1b0e`; [#78 acceptance](https://github.com/sstolz/kdrive-mcp-server/issues/78#issuecomment-7466642504)): harden acceptance timing, recording name-leak checks, setup-failure reporting, isolated upload rehearsals and launcher metadata validation; bound timeout rehearsals and correct current evidence citations.
 
+### Fixed
+
+- #190 / F-063 v1 (pending acceptance): in `proxy` mode, an error while completing a CIMD document fetch (such as a failing logger) now answers every waiting authorize request with 500 `server_error`, frees the fetch slot and deadline timer at once, and no longer leaves an unhandled rejection that could end the process.
+
 ## [1.1.0] - 2026-12-06
 
 ### Added

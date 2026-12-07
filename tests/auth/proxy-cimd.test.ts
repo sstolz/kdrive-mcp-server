@@ -24,6 +24,7 @@ import {
   exchange,
   HOST,
   listening,
+  type RawResponse,
 } from "../helpers/http.js";
 import { navigationFixture } from "../helpers/navigation.js";
 import { TEXTS } from "../helpers/page-texts.js";
@@ -63,6 +64,37 @@ vi.mock("../../src/auth/proxy/index.js", async (importOriginal) => {
   };
 });
 
+// F-063: a spy on the resolver layer's `resolve` (calls started and pending).
+const resolves = vi.hoisted(() => ({ started: 0, pending: 0 }));
+vi.mock("../../src/auth/proxy/client-metadata.js", async (importOriginal) => {
+  const actual =
+    await importOriginal<
+      typeof import("../../src/auth/proxy/client-metadata.js")
+    >();
+  return {
+    ...actual,
+    createClientMetadataResolver: (
+      options: Parameters<typeof actual.createClientMetadataResolver>[0],
+    ) => {
+      const layer = actual.createClientMetadataResolver(options);
+      return {
+        close: () => {
+          layer.close();
+        },
+        resolve: async (url: string) => {
+          resolves.started += 1;
+          resolves.pending += 1;
+          try {
+            return await layer.resolve(url);
+          } finally {
+            resolves.pending -= 1;
+          }
+        },
+      };
+    },
+  };
+});
+
 let documentServers: DocumentServer[] = [];
 afterEach(async () => {
   vi.useRealTimers();
@@ -71,6 +103,8 @@ afterEach(async () => {
   await Promise.all(documentServers.map((server) => server.close()));
   documentServers = [];
   created.proxies = [];
+  resolves.started = 0;
+  resolves.pending = 0;
 });
 
 const VERIFIER = `synthetic-cimd-verifier-${"v".repeat(24)}`;
@@ -1133,4 +1167,351 @@ describe("F-052 CIMD upgrade lifecycle", () => {
       await Promise.allSettled(pending);
     }
   });
+});
+
+// ---- F-063: CIMD completion errors reach the authorize request ---------------
+
+const CANARY = "CANARY-CIMD-LOGGER";
+
+/** One macrotask turn: every pending microtask and rejection check has run. */
+function macrotask(): Promise<void> {
+  return new Promise((resolve) => {
+    setImmediate(resolve);
+  });
+}
+
+/** BR-486: every F-063 scenario runs under an `unhandledRejection` spy. */
+async function watchingRejections(
+  scenario: (spy: ReturnType<typeof vi.fn>) => Promise<void>,
+): Promise<void> {
+  const spy = vi.fn();
+  process.on("unhandledRejection", spy);
+  try {
+    await scenario(spy);
+    await macrotask();
+    expect(spy).not.toHaveBeenCalled();
+  } finally {
+    process.off("unhandledRejection", spy);
+  }
+}
+
+type Event = { name: string; fields: Record<string, unknown> };
+
+/** A recording logger that throws on the first `client_metadata_fetched` only. */
+function oneShotThrowingLogger(logs: Event[]) {
+  let thrown = false;
+  return {
+    event: (name: string, fields: Record<string, unknown>) => {
+      logs.push({ name, fields });
+      if (name === "client_metadata_fetched" && !thrown) {
+        thrown = true;
+        throw new Error(CANARY);
+      }
+    },
+  };
+}
+
+/** The HTTP composition: real port, resolver, proxy and router (F-063). */
+async function composition(
+  handler: (path: string, respond: () => void) => void,
+) {
+  let origin = "";
+  const server = await startDocumentServer((request, response) => {
+    const path = request.url ?? "";
+    handler(path, () => {
+      reply(response, 200, JSON.stringify(cimdDocument(`${origin}${path}`)));
+    });
+  });
+  documentServers.push(server);
+  origin = `https://${CIMD_HOST}:${String(server.port)}`;
+  const resolver = scriptedResolver({ v4: ["127.0.0.1"] });
+  const logs: Event[] = [];
+  const navigation = await navigationFixture();
+  const configuration = await configurationFor({
+    env: { OAUTH_ALLOWED_CLIENT_ID_ORIGINS: origin },
+  });
+  const listened = await listening({
+    handlerOptions: {
+      configuration,
+      dependencies: navigation.dependencies,
+      upstream: new FakeUpstream(),
+      clock: new Clock().now,
+      randomBytes: counterRandom(),
+      logger: oneShotThrowingLogger(logs),
+      clientMetadataSeam: {
+        resolver: resolver.factory,
+        addressPolicy: allowEveryAddress,
+        ca: [cimdCertificates().ca],
+      },
+    },
+  });
+  const authorize = (path: string) => {
+    const query = new URLSearchParams({
+      response_type: "code",
+      client_id: `${origin}${path}`,
+      redirect_uri: CLAUDE,
+      state: "s",
+      code_challenge: s256(VERIFIER),
+      code_challenge_method: "S256",
+      resource: PUBLIC_URL,
+    });
+    return exchange(listened.port, {
+      method: "GET",
+      target: `/mcp/oauth/authorize?${query.toString()}`,
+      headers: [["Host", HOST]],
+    });
+  };
+  const requestsFor = (path: string) =>
+    server.requests.filter((request) => request.url === path).length;
+  return { server, logs, listened, authorize, requestsFor };
+}
+
+function expectServerError(response: RawResponse | undefined): void {
+  expect(response?.status).toBe(500);
+  expect(response?.body).toBe('{"error":"server_error"}');
+  expect(JSON.stringify(response?.headers)).not.toContain("CANARY");
+  expect(response?.body).not.toContain("CANARY");
+}
+
+function named(logs: Event[], name: string): Event[] {
+  return logs.filter((entry) => entry.name === name);
+}
+
+/** AC-02: three waiters on one held flight whose completion throws. */
+async function threeWaitersOnAThrowingFlight() {
+  const held: Array<() => void> = [];
+  const c = await composition((_path, respond) => {
+    held.push(respond);
+  });
+  const answers = [
+    c.authorize("/a.json"),
+    c.authorize("/a.json"),
+    c.authorize("/a.json"),
+  ];
+  await vi.waitFor(() => {
+    expect(resolves.pending).toBe(3);
+    expect(c.server.requests).toHaveLength(1);
+  });
+  held[0]?.();
+  const responses = await Promise.all(answers);
+  return { c, responses };
+}
+
+describe("F-063 BR-486 CIMD completion errors reach the authorize request", () => {
+  it("BR-486 AC-01 a throwing completion answers the authorize request with 500 server_error", async () => {
+    await watchingRejections(async () => {
+      const c = await composition((_path, respond) => {
+        respond();
+      });
+      try {
+        expectServerError(await c.authorize("/a.json"));
+        expect(named(c.logs, "client_metadata_refused")).toEqual([]);
+        expect(named(c.logs, "authorization_refused")).toEqual([]);
+        expect(consents(created.proxies.at(-1) as OAuthProxy)).toEqual([]);
+      } finally {
+        await c.listened.close();
+      }
+    });
+  }, 15_000);
+
+  it("BR-486 AC-02 every waiter of a throwing flight gets 500 before the deadline", async () => {
+    await watchingRejections(async () => {
+      const { c, responses } = await threeWaitersOnAThrowingFlight();
+      try {
+        for (const response of responses) expectServerError(response);
+        expect(named(c.logs, "request_refused")).toEqual(
+          Array(3).fill({
+            name: "request_refused",
+            fields: { route: "authorize", status: 500, error: "server_error" },
+          }),
+        );
+        expect(
+          named(c.logs, "client_metadata_refused").filter(
+            (entry) => entry.fields.reason === "timeout",
+          ),
+        ).toEqual([]);
+      } finally {
+        await c.listened.close();
+      }
+    });
+  }, 15_000);
+
+  it("BR-486 AC-03 a throwing flight frees its slot", async () => {
+    await watchingRejections(async () => {
+      const held: Array<() => void> = [];
+      const c = await composition((path, respond) => {
+        if (["/b.json", "/c.json", "/d.json"].includes(path))
+          held.push(respond);
+        else respond();
+      });
+      try {
+        const others = ["/b.json", "/c.json", "/d.json"].map((path) =>
+          c.authorize(path),
+        );
+        await vi.waitFor(() => {
+          expect(held).toHaveLength(3);
+        });
+        expectServerError(await c.authorize("/a.json"));
+        const fifth = await c.authorize("/e.json");
+        expect(c.requestsFor("/e.json")).toBe(1);
+        expect(fifth?.status).toBe(200);
+        for (const respond of held) respond();
+        expect(
+          (await Promise.all(others)).map((response) => response?.status),
+        ).toEqual([200, 200, 200]);
+      } finally {
+        await c.listened.close();
+      }
+    });
+  }, 15_000);
+
+  it("BR-486 AC-04 a throwing flight clears its deadline timer", async () => {
+    await watchingRejections(async () => {
+      const c = await composition((_path, respond) => {
+        respond();
+      });
+      try {
+        const setSpy = vi.spyOn(globalThis, "setTimeout");
+        const clearSpy = vi.spyOn(globalThis, "clearTimeout");
+        const response = await c.authorize("/a.json");
+        const cleared = clearSpy.mock.calls.map((call) => call[0]);
+        expectServerError(response);
+        const deadlines: unknown[] = setSpy.mock.calls.flatMap(
+          (call, index): unknown[] =>
+            call[1] === 5000 ? [setSpy.mock.results[index]?.value] : [],
+        );
+        expect(deadlines.length).toBeGreaterThanOrEqual(1);
+        for (const handle of deadlines) expect(cleared).toContain(handle);
+      } finally {
+        await c.listened.close();
+      }
+    });
+  }, 15_000);
+
+  it("BR-486 AC-05 the next requests succeed and the validated entry is kept", async () => {
+    await watchingRejections(async () => {
+      const c = await composition((_path, respond) => {
+        respond();
+      });
+      try {
+        expectServerError(await c.authorize("/a.json"));
+        expect(c.requestsFor("/a.json")).toBe(1);
+        expect((await c.authorize("/a.json"))?.status).toBe(200);
+        expect(c.requestsFor("/a.json")).toBe(1);
+        const logged = c.logs.length;
+        expect((await c.authorize("/b.json"))?.status).toBe(200);
+        expect(c.requestsFor("/b.json")).toBe(1);
+        expect(named(c.logs.slice(logged), "client_metadata_fetched")).toEqual([
+          {
+            name: "client_metadata_fetched",
+            fields: { status: 200, count: 2 },
+          },
+        ]);
+      } finally {
+        await c.listened.close();
+      }
+    });
+  }, 15_000);
+
+  it("BR-486 AC-06 a completion after the deadline runs no store and no event", async () => {
+    await watchingRejections(async () => {
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      const logger = {
+        event: vi.fn((name: string) => {
+          if (name === "client_metadata_fetched") throw new Error(CANARY);
+        }),
+      };
+      const { h, meta, authorize } = await setup({ logger });
+      meta.serve.set(CIMD_URL, "pending");
+      const first = authorize();
+      await vi.advanceTimersByTimeAsync(5000);
+      expectPage(await first, 503);
+      expect(h.logs).toContainEqual({
+        name: "client_metadata_refused",
+        fields: { handler: "authorize", reason: "timeout", status: 0 },
+      });
+      meta.held[0]?.settle({ body: cimdDocument(CIMD_URL) });
+      await macrotask();
+      const second = authorize();
+      await vi.waitFor(() => {
+        expect(meta.held).toHaveLength(2);
+      });
+      expect(meta.count(CIMD_URL)).toBe(2);
+      h.proxy.cancelFetches();
+      expectPage(await second, 503);
+      expect(
+        logger.event.mock.calls.filter(
+          (call) => call[0] === "client_metadata_fetched",
+        ),
+      ).toEqual([]);
+    });
+  });
+
+  it("BR-486 AC-07 a completion after close runs no store and no event", async () => {
+    await watchingRejections(async () => {
+      const logger = {
+        event: vi.fn((name: string) => {
+          if (name === "client_metadata_fetched") throw new Error(CANARY);
+        }),
+      };
+      const { h, meta, authorize } = await setup({ logger });
+      meta.serve.set(CIMD_URL, "pending");
+      const pending = authorize();
+      await vi.waitFor(() => {
+        expect(meta.held).toHaveLength(1);
+      });
+      h.proxy.cancelFetches();
+      expectPage(await pending, 503);
+      expect(consents(h.proxy)).toEqual([]);
+      meta.held[0]?.settle({ body: cimdDocument(CIMD_URL) });
+      await macrotask();
+      expect(
+        logger.event.mock.calls.filter(
+          (call) => call[0] === "client_metadata_fetched",
+        ),
+      ).toEqual([]);
+    });
+  });
+
+  it("BR-486 AC-08 a throwing completion settles once and leaves no timer", async () => {
+    await watchingRejections(async () => {
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      const logs: Event[] = [];
+      const { h, meta, authorize } = await setup({
+        logger: oneShotThrowingLogger(logs),
+      });
+      meta.serve.set(CIMD_URL, "pending");
+      const rejections: unknown[] = [];
+      const resolutions: unknown[] = [];
+      const pending = authorize().then(
+        (response) => {
+          resolutions.push(response);
+        },
+        (error: unknown) => {
+          rejections.push(error);
+        },
+      );
+      await vi.waitFor(() => {
+        expect(meta.held).toHaveLength(1);
+      });
+      meta.held[0]?.settle({ body: cimdDocument(CIMD_URL) });
+      await macrotask();
+      expect(rejections).toHaveLength(1);
+      expect(resolutions).toEqual([]);
+      expect(vi.getTimerCount()).toBe(0);
+      await vi.advanceTimersByTimeAsync(5000);
+      h.proxy.cancelFetches();
+      await pending;
+      expect(meta.signals[0]?.aborted).toBe(false);
+      expect(named(h.logs, "client_metadata_refused")).toEqual([]);
+      expect(rejections).toHaveLength(1);
+    });
+  });
+
+  it("BR-486 AC-09 a throwing completion leaves no unhandled rejection", async () => {
+    await watchingRejections(async () => {
+      const { c } = await threeWaitersOnAThrowingFlight();
+      await c.listened.close();
+    });
+  }, 15_000);
 });
