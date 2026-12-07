@@ -64,9 +64,9 @@ file. F-011 v3 and F-022 v2 remain the source contracts for unchanged clauses.
   `scripts/real-acceptance/policy.ts` (checkout constant and diagnostic digest)
   and `scripts/share-diagnostic/workflow.ts` (closed workflow checkout pin),
   plus every consumer inventoried in Context.
-- Remove PR title/body step environment transport, read the event JSON through
-  `GITHUB_EVENT_PATH`, and adapt the `Makefile` privacy recipe to expose that
-  file read-only inside the existing dev service.
+- Remove PR title/body step environment transport, and adapt the `Makefile`
+  privacy recipe to feed the file selected by `GITHUB_EVENT_PATH` to the
+  existing dev service on stdin; the scanner reads PR event JSON from stdin.
 - Make the checkout root owner-writable before quarantine, and prove that
   failed quarantine of a non-symlink metadata directory confines it before
   checkout cleanup; report atypical metadata under residual risk R-62-01.
@@ -142,29 +142,32 @@ The implementation PR updates `business-rules/README.md:132` and
   PR title/body expressions absent from all step definitions in that job.
   Verified by: AC-03.
 - **BR-347 v2** (from v1; F-023 v2 delta) — On `PRIVACY_EVENT=pull_request`,
-  PR text is scanned exclusively from the UTF-8 JSON event file selected by
-  `GITHUB_EVENT_PATH`, using `pull_request.title` (string) and
+  PR text is scanned exclusively from UTF-8 JSON on stdin, fed by the Make
+  recipe from the event file selected by `GITHUB_EVENT_PATH`, using
+  `pull_request.title` (string) and
   `pull_request.body` (string or null, null meaning empty), with existing
   BR-345 views and `pr-title`/`pr-body` locations; other events do not read
-  the file or scan PR text. Missing/unreadable files, invalid JSON, missing or
+  stdin or scan PR text. Unreadable/empty stdin, invalid JSON, missing or
   invalid `pull_request`, missing/non-string title, and missing or invalid body
   fail through unchanged BR-349 v1: exit 2, empty stdout and only
   `privacy-scan: internal error` on stderr. Legacy PR-text environment values
   are ignored on every event. Verified by: AC-04, AC-05.
 - **BR-352 v2** (from v1; F-023 v2 delta) — The existing dependency-free
-  `make privacy-scan` invocation makes the selected event file available only
-  for PR scans through a read-only bind at `/tmp/privacy-event.json`, setting
-  container `GITHUB_EVENT_PATH` to that fixed path, without materializing PR
-  text in environment values, arguments, recipe output or a tracked copy.
+  `make privacy-scan` invocation feeds the selected event file on stdin only
+  for PR scans, without mounting it or forwarding `GITHUB_EVENT_PATH` into
+  the container, and without materializing PR text in environment values,
+  arguments, recipe output or a tracked copy.
   Before invoking Compose for a PR scan, an unset or empty host
   `GITHUB_EVENT_PATH`, or one that is not a readable regular file, causes
   nonzero refusal with only `privacy-scan: event file unavailable` on stderr
   and empty stdout; the path is never echoed. Use
-  `--mount type=bind,source=...,target=/tmp/privacy-event.json,readonly`,
-  not short `-v` syntax, so a missing source is not created as a directory.
+  `$(COMPOSE) run --rm -T … < "$$GITHUB_EVENT_PATH"`, with recipe echo
+  suppressed; an opening/redirection failure also uses the fixed refusal
+  without exposing the shell's path-bearing diagnostic. No event-source host
+  path is created.
   The remaining four `PRIVACY_*` variables pass by name only; no setup,
   new service or dependency is added. Non-PR invocations need no event file
-  or bind. Verified by: AC-03, AC-05.
+  or stdin read. Verified by: AC-03, AC-05.
 - **BR-151 v4** (from v3) — On a detected Git-metadata mismatch the final
   `always()` step executes `chmod u+w -- .` before quarantine and finishes
   nonzero; a failure is never reported as a successful move. The fallback uses
@@ -176,12 +179,14 @@ The implementation PR updates `business-rules/README.md:132` and
   as the non-root checkout owner (root can bypass these permissions).
   If confinement chmod fails, exit nonzero with
   `quarantine and confinement failed`, never claiming a move or confinement.
-  If `.git` is absent, exit nonzero with `Git metadata is missing` and no
+  If `.git` is absent (`! test -e .git && ! test -L .git`), exit nonzero
+  with `Git metadata is missing` and no
   residual post-access risk: the action's `.git/config` guard skips cleanup.
   If both renames fail and `.git` is a symlink or another non-directory, do
   not chmod it or follow its target; exit nonzero with an accurate
-  quarantine/confinement failure diagnostic. Only a symlink to an external
-  metadata directory retains residual risk R-62-01; a regular-file `.git`
+  quarantine/confinement failure diagnostic. A symlink to an external metadata
+  directory, or a non-symlink directory whose confinement chmod fails,
+  retains residual risk R-62-01; a regular-file `.git`
   prevents post access through the `.git/config` guard. No `git` invocation
   or metadata deletion is introduced in this finalizer. Verified by: AC-06, AC-07.
 - **BR-233 v2** (from v1) — Check mode reports the fixed missing-pinned-Lima
@@ -240,15 +245,15 @@ in #79 and its PR, not per-run repository files.
   fake Compose executable captures a PR invocation with canary title/body
   only in a synthetic event file, Then the step environment has exactly the
   four retained v1 keys, both PR expressions are absent, and the invocation
-  binds that file read-only and selects `/tmp/privacy-event.json` without
-  forwarding either legacy variable. Captured command, environment and recipe
+  feeds that file on stdin without an event-file mount or forwarding
+  `GITHUB_EVENT_PATH` or either legacy variable. Captured command, environment and recipe
   output contain no canary text, pattern value or event content. Mutation rows
   reject reintroducing either PR field through `env`, `run` or `with`.
   Verified by: `tests/ci-policy.test.ts`,
   `TestBR341_v2_PR_text_never_enters_step_configuration`,
   `TestBR015_v13_exact_privacy_environment`, and
   `tests/privacy-scan.test.ts`,
-  `TestBR352_v2_event_file_crosses_container_boundary_read_only`.
+  `TestBR352_v2_event_file_crosses_container_boundary_on_stdin`.
 - **AC-04 (BR-347 v2; BR-348 v1, BR-349 v1 unchanged)** — Given clean tracked
   content and event JSON containing a deny canary in title line 1 and body
   line 3, When the scanner runs on a PR, Then it exits 1 and reports
@@ -259,22 +264,28 @@ in #79 and its PR, not per-run repository files.
   values cannot replace or add to event text. Verified by:
   `tests/privacy-scan.test.ts`, `TestBR347_v2_scans_event_PR_text_only`.
 - **AC-05 (BR-347 v2, BR-352 v2; BR-349 v1 unchanged)** — Given each invalid
-  event-file/input case enumerated in BR-347 v2 with otherwise valid scan
+  stdin-input case enumerated in BR-347 v2 with otherwise valid scan
   configuration, When a PR scan runs, Then it exits 2 with empty stdout and
-  exactly the fixed internal-error line, even when the file/path/error has a
-  canary. Given push or dispatch with that same missing/malformed file and
-  planted legacy PR variables, When scanning runs, Then no event read or PR
+  exactly the fixed internal-error line, even when the input/error has a
+  canary. Given push or dispatch with malformed stdin, an unavailable event
+  path and planted legacy PR variables, When scanning runs, Then no stdin read or PR
   scan occurs and ordinary repository scanning still determines the result.
-  Rehearse the Make recipe with fake Compose, translating the captured bind
-  into the scanner's fixture path, to prove the host-to-container selection
+  Rehearse the Make recipe with fake Compose, forwarding its actual stdin
+  to the scanner, to prove the host-to-container selection
   reaches the actual scanner rather than only testing two separate halves.
   Fake-Compose rows cover unset, empty, missing, directory and unreadable host
   event paths on PR scans: Compose is never invoked, status is nonzero,
   stdout is empty and stderr is exactly `privacy-scan: event file unavailable`,
-  without a path canary. A valid-file control captures the read-only `--mount`.
+  without a path canary. Include opening/redirection failure with the same
+  fixed refusal. A valid-file control verifies stdin bytes and no event-file
+  mount. Check the actual Compose argv built by the recipe against the pinned
+  Compose's real `docker compose run --help` option grammar, including
+  `--rm`, `-T` and by-name `-e`, service and command placement; fake Compose
+  accepting arbitrary argv alone is insufficient.
   Verified by: `tests/privacy-scan.test.ts`,
-  `TestBR347_v2_event_failures_are_closed_and_non_PR_events_ignore_file` and
-  `TestBR352_v2_Make_event_transport_rehearsal`.
+  `TestBR347_v2_event_failures_are_closed_and_non_PR_events_ignore_stdin`,
+  `TestBR352_v2_Make_event_transport_rehearsal` and
+  `TestBR352_v2_real_Compose_accepts_recipe_argv`.
 - **AC-06 (BR-151 v4, BR-015 v13)** — Given a pristine metadata export, then
   a synthetic fsmonitor change and checkout-root mode `0555`, When each Sonar
   job's actual extracted final step runs as the checkout's unprivileged owner,
@@ -293,7 +304,7 @@ in #79 and its PR, not per-run repository files.
   the existing BR-151 finalizer tests.
 - **AC-07 (BR-151 v4)** — Given modified metadata and controlled failures of
   the first rename, fallback rename, or root chmod, When the finalizer and then
-  the checkout-post surrogate run with a non-symlink `.git` directory, Then no
+  the checkout-post surrogate run with the `.git` shape named in each row, Then no
   modified config/hook is read or executed when quarantine or confinement
   succeeds, finalization is nonzero, and output does not claim a move unless
   it happened. In the both-renames-fail rows where confinement chmod succeeds,
@@ -314,8 +325,8 @@ in #79 and its PR, not per-run repository files.
   | --- | --- |
   | First rename fails; fallback succeeds | Accurately report the fallback move; marker never executed. |
   | Both renames fail; confinement succeeds | Report failed quarantine and successful confinement, never a move; marker never executed. |
-  | Both renames fail; non-symlink directory confinement chmod fails | Report `quarantine and confinement failed`, never a move or confinement; record post access and marker outcome without a denial claim. |
-  | `.git` is absent | Report `Git metadata is missing`, never a move; the `.git/config` guard skips post commands, marker never executed and no residual post-access risk. |
+  | Both renames fail; non-symlink directory confinement chmod fails | Report `quarantine and confinement failed`, never a move or confinement; record post access and marker outcome under R-62-01 without a denial claim. |
+  | `.git` is absent (`! test -e .git && ! test -L .git`) | Report `Git metadata is missing`, never a move; the `.git/config` guard skips post commands, marker never executed and no residual post-access risk. |
   | Root chmod fails; a rename succeeds | Report the chmod failure and actual move outcome accurately; marker never executed. |
   | Root chmod and both renames fail; confinement succeeds | Report failed chmod/quarantine and successful confinement, never a move; marker never executed. |
 
@@ -326,7 +337,8 @@ in #79 and its PR, not per-run repository files.
   assertions first fail against the original workflow after freeze, then pass
   against the correction; M-04 does not establish them.
   Additional rows use both failed renames with (a) a symlink
-  `.git` pointing to an external synthetic directory and (b) a regular-file
+  `.git` pointing to an external synthetic directory (including a dangling
+  symlink, which is not absent) and (b) a regular-file
   `.git`: require nonzero status, an accurate quarantine/confinement failure
   diagnostic, no move-success claim and no chmod of `.git`. For the symlink,
   preserve external target bytes/modes and record remaining surrogate metadata
@@ -383,8 +395,15 @@ in #79 and its PR, not per-run repository files.
   loosening to arbitrary full pins. This ticket never attaches the optional
   runner to this public repository.
 - **D-62-03 — Event-file transport end to end.** Use the runner-provided file
-  and a read-only PR-only bind in the existing Make recipe. Require a present
-  body field, permitting JSON null as empty. Reject legacy environment fallback,
+  on stdin for PR scans in the existing Make recipe, after a readable-regular-file
+  precheck; do not mount the event file. `79-measure-5-orchestrator` measured
+  Compose v5.8.1: `docker compose run` supports `-v, --volume` but has no
+  `--mount`. Reject that unsupported flag, `-v …:ro` with its remaining
+  precheck-to-mount TOCTOU, and a long-syntax Compose override requiring extra
+  configuration. Stdin avoids host-path creation and path exposure in Compose
+  argv/logs; suppress recipe echo and path-bearing redirection errors.
+  AC-05 checks the real Compose option grammar as well as end-to-end stdin.
+  Require a present body field, permitting JSON null as empty. Reject legacy environment fallback,
   logging JSON parse errors, copying text into shell expressions, and assuming
   a host path is already mounted. BR-352 needs v2 because its exact invocation
   changes; BR-342's by-name secret rule and BR-349's failure policy remain v1.
@@ -422,16 +441,18 @@ in #79 and its PR, not per-run repository files.
   with failing tests against the original workflow. If both moves fail for
   non-directory or symlink metadata, return nonzero with an accurate failure
   diagnostic and never chmod it or follow an external target.
-  **R-62-01:** only a symlink `.git` to an external metadata directory can
-  leave `.git/config` reachable on this atypical-metadata path after both moves
-  fail; a regular file yields no post access, and absent `.git` skips post.
+  **R-62-01:** a symlink `.git` to an external metadata directory, or a
+  non-symlink directory whose confinement chmod fails, can leave `.git/config`
+  reachable after both moves fail; a regular file yields no post access, and
+  absent `.git` (`! test -e .git && ! test -L .git`) skips post.
   Container code sees `.git` read-only (`compose.yaml:21-28`), and
   `$RUNNER_TEMP` is not mounted. This risk therefore requires replacement by
   host-side code (or another breach of those mount boundaries) plus failed
   quarantine, including the fresh fallback allocation or move. A red finalizer
   does not suppress post actions. Retaining this residual risk avoids target
   traversal or metadata deletion; AC-07 verifies symlink target safety and
-  records remaining post access separately from successful directory confinement.
+  records remaining post access for both risk cases separately from successful
+  directory confinement.
   A directory confinement chmod failure reports `quarantine and confinement
   failed` without a protection claim; absent `.git` reports
   `Git metadata is missing` with no residual post-access risk.
@@ -466,3 +487,7 @@ in #79 and its PR, not per-run repository files.
 - 79-spec-review-2-reviewer #5 (minor) — retained — Recorded withdrawn, never-reused BR-484 and required the implementation PR to update both allocation indexes to BR-486 and F-063.
 - 79-spec-review-2-reviewer #6 (minor) — retained — AC-02 verifies exactly five reverse pin substitutions against the existing release SHA-256 digest and checks actual bytes against the new digest, replacing the nonexistent fixture comparison.
 - 79-spec-review-2-reviewer #7 (minor) — retained — AC-03 now says step environment, matching BR-341 v2 and ci.yml:329-336.
+
+- 79-spec-review-3-reviewer A (major) — retained — BR-151 v4 and R-62-01 include failed non-symlink directory confinement chmod alongside external-directory symlinks, with the same host-side replacement or mount-boundary breach plus failed-quarantine preconditions; AC-07 cites the residual risk in that failure row.
+- 79-spec-review-3-reviewer B (major) — retained — Measurement 79-measure-5-orchestrator disproves Compose run --mount support. BR-347 v2, BR-352 v2, AC-03/AC-05 and D-62-03 now require prechecked event-file transport on stdin, fixed path-free refusal and no mount; D-62-03 rejects -v with remaining TOCTOU and a long-syntax override, and AC-05 names a real-Compose argv compatibility check.
+- 79-spec-review-3-reviewer C (minor) — retained — Defined absent metadata as ! test -e .git && ! test -L .git; AC-07 uses each row's metadata shape and explicitly includes dangling symlinks in the symlink row.
