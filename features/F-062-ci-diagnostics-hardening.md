@@ -158,13 +158,17 @@ The implementation PR updates `business-rules/README.md:132` and
   the container, and without materializing PR text in environment values,
   arguments, recipe output or a tracked copy.
   Before invoking Compose for a PR scan, an unset or empty host
-  `GITHUB_EVENT_PATH`, or one that is not a readable regular file, causes
-  nonzero refusal with only `privacy-scan: event file unavailable` on stderr
+  `GITHUB_EVENT_PATH`, a failed descriptor open, or an opened file that is not
+  regular, causes nonzero refusal with only
+  `privacy-scan: event file unavailable` on stderr
   and empty stdout; the path is never echoed. Use
-  `$(COMPOSE) run --rm -T … < "$$GITHUB_EVENT_PATH"`, with recipe echo
-  suppressed; an opening/redirection failure also uses the fixed refusal
-  without exposing the shell's path-bearing diagnostic. No event-source host
-  path is created.
+  a GNU Make 3.81-compatible recipe with echo suppressed: open descriptor 3
+  first using `{ exec 3<"$$GITHUB_EVENT_PATH"; } 2>/dev/null || refuse`, where
+  `refuse` emits that fixed refusal and exits nonzero. Then check the opened
+  file with `test -f /dev/fd/3 || refuse` and use
+  `$(COMPOSE) run --rm -T … <&3`. Grouping silences the open's path-bearing
+  diagnostic without suppressing the refusal. No readable-file precheck or
+  reopening by path is used; no event-source host path is created.
   The remaining four `PRIVACY_*` variables pass by name only; no setup,
   new service or dependency is added. Non-PR invocations need no event file
   or stdin read. Verified by: AC-03, AC-05.
@@ -276,16 +280,27 @@ in #79 and its PR, not per-run repository files.
   Fake-Compose rows cover unset, empty, missing, directory and unreadable host
   event paths on PR scans: Compose is never invoked, status is nonzero,
   stdout is empty and stderr is exactly `privacy-scan: event file unavailable`,
-  without a path canary. Include opening/redirection failure with the same
-  fixed refusal. A valid-file control verifies stdin bytes and no event-file
-  mount. Check the actual Compose argv built by the recipe against the pinned
-  Compose's real `docker compose run --help` option grammar, including
-  `--rm`, `-T` and by-name `-e`, service and command placement; fake Compose
-  accepting arbitrary argv alone is insufficient.
+  without a path canary. Run the unreadable-file row with mode `000` as uid
+  1000 (`compose.yaml:60`) to exercise the descriptor-opening/redirection
+  failure itself, without a race or readable-file precheck. Check regular-file
+  status on the opened descriptor and feed Compose with `<&3` in a GNU Make
+  3.81-compatible recipe. A valid-file control verifies stdin bytes and no
+  event-file mount. During implementation the orchestrator captures and
+  commits the verbatim Compose v5.8.1 `docker compose run --help` output
+  measured in `79-measure-5-orchestrator`, with its version line, as
+  `tests/fixtures/docker-compose-v5.8.1-run-help.txt`. The unit test reads that
+  fixture offline, parses its usage and option declarations, and validates
+  the recipe's captured argv against them, including `--rm`, `-T`, by-name
+  `-e` with its argument, and service/command placement. It invokes no Docker
+  or Compose CLI; fake Compose accepting arbitrary argv alone is insufficient.
+  The real-Compose proof is this PR's own same-repository `pull_request`
+  privacy-scan CI run on the head SHA; record its run, result and head SHA in
+  acceptance evidence.
   Verified by: `tests/privacy-scan.test.ts`,
   `TestBR347_v2_event_failures_are_closed_and_non_PR_events_ignore_stdin`,
-  `TestBR352_v2_Make_event_transport_rehearsal` and
-  `TestBR352_v2_real_Compose_accepts_recipe_argv`.
+  `TestBR352_v2_Make_event_transport_rehearsal`,
+  `TestBR352_v2_Compose_help_fixture_accepts_recipe_argv` and the PR CI run
+  specified above.
 - **AC-06 (BR-151 v4, BR-015 v13)** — Given a pristine metadata export, then
   a synthetic fsmonitor change and checkout-root mode `0555`, When each Sonar
   job's actual extracted final step runs as the checkout's unprivileged owner,
@@ -395,14 +410,18 @@ in #79 and its PR, not per-run repository files.
   loosening to arbitrary full pins. This ticket never attaches the optional
   runner to this public repository.
 - **D-62-03 — Event-file transport end to end.** Use the runner-provided file
-  on stdin for PR scans in the existing Make recipe, after a readable-regular-file
-  precheck; do not mount the event file. `79-measure-5-orchestrator` measured
+  on stdin for PR scans in the existing GNU Make 3.81-compatible recipe: open
+  descriptor 3 with silenced errors and fixed refusal, check the opened file
+  is regular, then pass `<&3`; do not precheck readability, reopen by path or
+  mount the event file. `79-measure-5-orchestrator` measured
   Compose v5.8.1: `docker compose run` supports `-v, --volume` but has no
   `--mount`. Reject that unsupported flag, `-v …:ro` with its remaining
   precheck-to-mount TOCTOU, and a long-syntax Compose override requiring extra
   configuration. Stdin avoids host-path creation and path exposure in Compose
   argv/logs; suppress recipe echo and path-bearing redirection errors.
-  AC-05 checks the real Compose option grammar as well as end-to-end stdin.
+  AC-05 checks argv offline against the committed v5.8.1 help fixture and
+  end-to-end stdin; the PR's own same-repository `pull_request` privacy-scan
+  CI run on the head SHA supplies real-Compose proof recorded in acceptance.
   Require a present body field, permitting JSON null as empty. Reject legacy environment fallback,
   logging JSON parse errors, copying text into shell expressions, and assuming
   a host path is already mounted. BR-352 needs v2 because its exact invocation
@@ -491,3 +510,6 @@ in #79 and its PR, not per-run repository files.
 - 79-spec-review-3-reviewer A (major) — retained — BR-151 v4 and R-62-01 include failed non-symlink directory confinement chmod alongside external-directory symlinks, with the same host-side replacement or mount-boundary breach plus failed-quarantine preconditions; AC-07 cites the residual risk in that failure row.
 - 79-spec-review-3-reviewer B (major) — retained — Measurement 79-measure-5-orchestrator disproves Compose run --mount support. BR-347 v2, BR-352 v2, AC-03/AC-05 and D-62-03 now require prechecked event-file transport on stdin, fixed path-free refusal and no mount; D-62-03 rejects -v with remaining TOCTOU and a long-syntax override, and AC-05 names a real-Compose argv compatibility check.
 - 79-spec-review-3-reviewer C (minor) — retained — Defined absent metadata as ! test -e .git && ! test -L .git; AC-07 uses each row's metadata shape and explicitly includes dangling symlinks in the symlink row.
+
+- 79-spec-review-4-reviewer 1 (major) — retained — AC-05 names the verbatim Compose v5.8.1 run-help fixture, captured and committed with its version line by the orchestrator during implementation, and offline recipe-argv parsing against its usage/options; the PR's own same-repository pull_request privacy-scan CI run on the head SHA supplies real-Compose proof recorded in acceptance.
+- 79-spec-review-4-reviewer 2 (minor) — retained — BR-352 v2, AC-05 and D-62-03 open descriptor 3 with silenced errors and fixed refusal, check the opened file is regular and pass <&3 in a GNU Make 3.81-compatible recipe; mode 000 at uid 1000 deterministically exercises open failure without a readable-file precheck or reopening race.
