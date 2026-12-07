@@ -67,7 +67,8 @@ file. F-011 v3 and F-022 v2 remain the source contracts for unchanged clauses.
 - Remove PR title/body step environment transport, and adapt the `Makefile`
   privacy recipe to feed the file selected by `GITHUB_EVENT_PATH` to the
   existing dev service on stdin; the scanner reads PR event JSON from stdin.
-- Make the checkout root owner-writable before quarantine, and prove that
+- Unconditionally quarantine or confine `.git` whenever the metadata export
+  exists, making the checkout root owner-writable before quarantine; prove that
   failed quarantine of a non-symlink metadata directory confines it before
   checkout cleanup; report atypical metadata under residual risk R-62-01.
 - Correct optional-runner check-mode reporting and exercise both version
@@ -140,6 +141,9 @@ The implementation PR updates `business-rules/README.md:132` and
 - **BR-341 v2** (from v1; F-023 v2 delta) — Privacy-scan step 3's environment
   is exactly the v1 set minus `PRIVACY_PR_TITLE` and `PRIVACY_PR_BODY`, with
   PR title/body expressions absent from all step definitions in that job.
+  A directory-wide assertion over `.github/workflows/` rejects
+  `pull_request.title`, `pull_request.body` and `toJSON(github…)` expressions
+  anywhere, including `run-name`, `env` and `if`.
   Verified by: AC-03.
 - **BR-347 v2** (from v1; F-023 v2 delta) — On `PRIVACY_EVENT=pull_request`,
   PR text is scanned exclusively from UTF-8 JSON on stdin, fed by the Make
@@ -173,14 +177,23 @@ The implementation PR updates `business-rules/README.md:132` and
   The `refuse` definition, descriptor open, regular-file check and Compose
   invocation run in one shell on one logical recipe line, joined with
   `;`/`||`/`&&` and `\` continuations, with every shell `$` written as `$$`.
+  This PR-scan recipe path is supported under dash only: the hosted runner
+  and dev container use dash for `/bin/sh`. macOS bash 3.2 is unsupported for
+  this path, including when invoked as `/bin/sh`.
   No readable-file precheck or
   reopening by path is used; no event-source host path is created.
   The remaining four `PRIVACY_*` variables pass by name only; no setup,
   new service or dependency is added. Non-PR invocations need no event file
   or stdin read. Verified by: AC-03, AC-05.
-- **BR-151 v4** (from v3) — On a detected Git-metadata mismatch the final
-  `always()` step executes `chmod u+w -- .` before quarantine and finishes
-  nonzero; a failure is never reported as a successful move. The fallback uses
+- **BR-151 v4** (from v3) — Whenever `$RUNNER_TEMP/git-meta` exists, the final
+  `always()` step unconditionally quarantines or confines `.git`, executing
+  `chmod u+w -- .` before quarantine. Metadata comparison decides only the
+  exit status and comparison diagnostic: unchanged metadata exits 0 on
+  successful quarantine or confinement, changed metadata exits nonzero.
+  Diagnostics accurately distinguish unchanged from changed metadata and
+  report the actual protection outcome; any protection failure exits nonzero
+  and is never reported as a successful move or confinement. An absent export
+  retains v3's no-op behaviour. The fallback uses
   a fresh `mktemp -d "$RUNNER_TEMP/git-quarantine.XXXXXX"` directory and
   renames `.git` to its absent `.git` child; allocation failure counts as
   fallback failure. If both renames fail and `.git` is a non-symlink directory,
@@ -226,7 +239,8 @@ in #79 and its PR, not per-run repository files.
   and retains its previous `with`, event, permissions, environment, job and
   step contracts, including explicit `persist-credentials: false`.
   Mutation rows reject the old pin, a different full
-  SHA, short SHA, release tag and branch reference. Retain existing rejection
+  SHA, short SHA, release tag and branch reference. Add a mutation rejecting
+  the v7 input `allow-unsafe-pr-checkout`. Retain existing rejection
   rows for unknown keys, credentials, permissions and checkout refs; do not
   normalize arbitrary new full pins into acceptance in the new BR-485 check.
   The release validator's existing generic pin handling remains independently
@@ -259,8 +273,12 @@ in #79 and its PR, not per-run repository files.
   `GITHUB_EVENT_PATH` or either legacy variable. Captured command, environment and recipe
   output contain no canary text, pattern value or event content. Mutation rows
   reject reintroducing either PR field through `env`, `run` or `with`.
+  A directory-wide assertion over `.github/workflows/` rejects PR title/body
+  and `toJSON(github…)` expressions in any location, with mutation rows in
+  `run-name`, `env` and `if`, including outside the privacy job.
   Verified by: `tests/ci-policy.test.ts`,
   `TestBR341_v2_PR_text_never_enters_step_configuration`,
+  `TestBR341_v2_workflows_never_embed_PR_text_expressions`,
   `TestBR015_v13_exact_privacy_environment`, and
   `tests/privacy-scan.test.ts`,
   `TestBR352_v2_event_file_crosses_container_boundary_on_stdin`.
@@ -296,22 +314,20 @@ in #79 and its PR, not per-run repository files.
   open, regular-file check or Compose invocation across shells fails the test.
   They must share one logical recipe line with `;`/`||`/`&&` and `\`
   continuations, with every shell `$` written as `$$`.
-  A valid-file control verifies stdin bytes and no
-  event-file mount. During implementation the orchestrator captures and
-  commits the verbatim Compose v5.8.1 `docker compose run --help` output
-  measured in `79-measure-5-orchestrator`, with its version line, as
-  `tests/fixtures/docker-compose-v5.8.1-run-help.txt`. The unit test reads that
-  fixture offline, parses its usage and option declarations, and validates
-  the recipe's captured argv against them, including `--rm`, `-T`, by-name
-  `-e` with its argument, and service/command placement. It invokes no Docker
-  or Compose CLI; fake Compose accepting arbitrary argv alone is insufficient.
+  Run this PR-scan recipe rehearsal under dash, the supported `/bin/sh` on
+  the hosted runner and in the dev container; macOS bash 3.2 is unsupported
+  for this path. A valid-file control verifies stdin bytes and no event-file
+  mount. Assert the captured argv equals exactly `compose run --rm -T
+  -e PRIVACY_DENY_PATTERNS -e PRIVACY_EVENT -e PRIVACY_RANGE_BASE
+  -e PRIVACY_RANGE_HEAD dev node scripts/privacy-scan.ts` after the Docker
+  executable. Use fixed-argv equality, with no Compose-help parser or fixture.
   The real-Compose proof is this PR's own same-repository `pull_request`
   privacy-scan CI run on the head SHA; record its run, result and head SHA in
   acceptance evidence.
   Verified by: `tests/privacy-scan.test.ts`,
   `TestBR347_v2_event_failures_are_closed_and_non_PR_events_ignore_stdin`,
   `TestBR352_v2_Make_event_transport_rehearsal`,
-  `TestBR352_v2_Compose_help_fixture_accepts_recipe_argv` and the PR CI run
+  `TestBR352_v2_recipe_argv_equals_fixed_contract` and the PR CI run
   specified above.
 - **AC-06 (BR-151 v4, BR-015 v13)** — Given a pristine metadata export, then
   a synthetic fsmonitor change and checkout-root mode `0555`, When each Sonar
@@ -321,35 +337,57 @@ in #79 and its PR, not per-run repository files.
   execute the planted marker command. Use the exact ordered post-cleanup
   surrogate specified in AC-07 after every finalizer outcome, with accurate
   diagnostics for the actual move or confinement result. Include writable-root,
-  unchanged metadata, absent-export and occupied-first-destination rows, preserving v3
-  results. Assert the fixture cannot create a root entry before chmod; a
+  unchanged metadata, absent-export and occupied-first-destination rows.
+  With an export and unchanged metadata, require quarantine, exit 0 and an
+  accurate unchanged-metadata and actual-move diagnostic, with no post access.
+  Also exercise the comparison-unchanged index/gitlink bypass in D-62-04:
+  quarantine still occurs, exit is 0, and the nested fsmonitor marker never
+  executes. The absent-export row retains v3's no-op result. Assert the
+  fixture cannot create a root entry before chmod; a
   privileged run bypassing permissions is not evidence. Verified by:
   `tests/ci-policy.test.ts`,
   `TestBR151_v4_nonwritable_root_is_quarantined_before_checkout_post`,
+  `TestBR151_v4_unchanged_comparison_still_quarantines_index_gitlink`,
   `TestBR015_v13_exact_finalizer_contract` (also rejecting a Sonar job runner
   other than hosted `ubuntu-24.04` or any job `container:`) and
   the existing BR-151 finalizer tests.
-- **AC-07 (BR-151 v4)** — Given modified metadata and controlled failures of
+- **AC-07 (BR-151 v4)** — Given an existing metadata export and controlled failures of
   the first rename, fallback rename, or root chmod, When the finalizer and then
   the checkout-post surrogate run with the `.git` shape named in each row, Then no
   modified config/hook is read or executed when quarantine or confinement
-  succeeds, finalization is nonzero, and output does not claim a move unless
-  it happened. In the both-renames-fail rows where confinement chmod succeeds,
+  succeeds, output does not claim a move unless it happened, and the comparison
+  diagnostic matches its result. Modified metadata exits nonzero; unchanged
+  metadata exits 0 if protection succeeds. Protection failures exit nonzero
+  regardless of comparison. In the both-renames-fail rows where confinement chmod succeeds,
   assert `chmod a-rwx -- .git` makes it unusable to the post step, retaining its
   bytes. Assert denial and the absence of the synthetic execution marker for
   those rows, not merely finalizer status. The surrogate uses the exact Git commands, arguments and
   order of `actions/checkout` v7.0.1 post cleanup at the D-62-02 SHA
   (`src/git-source-provider.ts:cleanup` →
-  `src/git-auth-helper.ts:removeAuth`), including both
-  `git config --get-regexp` calls and `git submodule foreach --recursive`;
-  a generic `git status` alone is not a substitute. Retain the action's
-  `.git/config` existence guard and command-failure handling, checking the
-  marker after each command.
+  `src/git-auth-helper.ts:removeAuth`), in this sequence:
+
+  1. `git version`; `git config --global --add safe.directory <path>` under
+     a temporary HOME.
+  2. For `core\.sshCommand`, then the extraheader key:
+     `git config --local --name-only --get-regexp <pattern>`, then
+     `git submodule foreach --recursive sh -c "…"`.
+  3. `git config --local --name-only --get-regexp` for `includeIf` keys,
+     then `git submodule foreach --recursive git config --local --show-origin --name-only --get-regexp remote.origin.url`.
+  4. `io.rmRF` of config-derived paths that pass a
+     `startsWith(RUNNER_TEMP)` string check.
+
+  Expand the patterns and shell bodies verbatim from the pinned source in
+  the surrogate; a generic `git status` alone is not a substitute. Retain
+  the `.git/config` stat guard: ENOENT skips; any other stat error throws
+  and `main.ts` turns it into a warning. EACCES (confined `.git`) and ENOTDIR
+  (regular-file `.git`) follow that warning path without post Git access.
+  Retain command-failure handling and check the marker after each command.
   Run this surrogate after each failure outcome for each job's extracted
   finalizer as the unprivileged checkout owner, including these rows:
 
   | Failure outcome | Required diagnostic and post result |
   | --- | --- |
+  | Unchanged metadata; quarantine succeeds | Exit 0; accurately report unchanged metadata and the actual quarantine destination; marker never executed. |
   | First rename fails; fallback succeeds | Accurately report the fallback move; marker never executed. |
   | Both renames fail; confinement succeeds | Report failed quarantine and successful confinement, never a move; marker never executed. |
   | Both renames fail; non-symlink directory confinement chmod fails | Report `quarantine and confinement failed`, never a move or confinement; record post access and marker outcome under R-62-01 without a denial claim. |
@@ -357,7 +395,11 @@ in #79 and its PR, not per-run repository files.
   | Root chmod fails; a rename succeeds | Report the chmod failure and actual move outcome accurately; marker never executed. |
   | Root chmod and both renames fail; confinement succeeds | Report failed chmod/quarantine and successful confinement, never a move; marker never executed. |
 
-  Every row exits nonzero; where metadata exists, preserve its modified bytes
+  The six failure rows exit nonzero with modified metadata. Repeat those
+  rows with a comparison-unchanged result: successful quarantine or confinement
+  exits 0, including when root chmod failed but protection succeeded;
+  missing metadata and failed protection
+  exit nonzero, with accurate diagnostics. Where metadata exists, preserve its bytes
   in the actual quarantine location or original directory. For successful moves, also assert
   the reported destination matches the actual destination; for confinement,
   assert the post cannot read the modified metadata. These corrected-behaviour
@@ -432,8 +474,15 @@ in #79 and its PR, not per-run repository files.
   precheck-to-mount TOCTOU, and a long-syntax Compose override requiring extra
   configuration. Stdin avoids host-path creation and path exposure in Compose
   argv/logs; suppress recipe echo and path-bearing redirection errors.
-  AC-05 checks argv offline against the committed v5.8.1 help fixture and
-  end-to-end stdin; the PR's own same-repository `pull_request` privacy-scan
+  `79-measure-6-orchestrator` resolved stdin delivery: a synthetic 68-byte
+  payload passed via `docker compose run --rm -T dev node -e … <&3` was fully
+  read in the container. This is measured transport evidence, not execution
+  of the future scanner recipe. The PR-scan recipe is supported under dash
+  only (hosted runner and dev container `/bin/sh`); macOS bash 3.2 is
+  unsupported for this path because an explicit exit after successful
+  descriptor opening can hang there.
+  AC-05 checks fixed-argv equality and end-to-end stdin without a help parser
+  or fixture; the PR's own same-repository `pull_request` privacy-scan
   CI run on the head SHA supplies real-Compose proof recorded in acceptance.
   Require a present body field, permitting JSON null as empty. Reject legacy environment fallback,
   logging JSON parse errors, copying text into shell expressions, and assuming
@@ -461,8 +510,25 @@ in #79 and its PR, not per-run repository files.
   the marker key was not isolated between `core.fsmonitor` and `core.pager`.
   These observations resolve the premise for BR-151 v4 and BR-015 v13;
   corrected behaviour remains for tests-first verification after freeze.
-  Retain quarantine and add root chmod, accurate diagnostics and verified
-  confinement on rename failure. Allocate the fallback parent with
+  `79-spec-decision-1-reviewer` measured an additional command-level bypass
+  with Git 2.56.1: adding a gitlink only to `.git/index`, a worktree
+  `.gitmodules` and a nested repository leaves `config`, `hooks` and `info`
+  byte-identical and creates no `commondir` or `modules`. The comparison
+  passes, but the first post `git submodule foreach --recursive sh -c "…"`
+  executes the nested repository's `core.fsmonitor` marker.
+  Per `79-spec-decision-1-orchestrator`, choose option (a): unconditionally
+  quarantine or confine `.git` whenever `$RUNNER_TEMP/git-meta` exists;
+  comparison controls only its status (0 unchanged, nonzero changed) and
+  accurate comparison diagnostic, while protection failures remain nonzero.
+  With `persist-credentials: false`, checkout v7.0.1 removes auth in the
+  main step's `finally` (`src/git-source-provider.ts:316-324` at the
+  D-62-02 SHA), so post has nothing left to clean; an absent `.git/config`
+  makes it return silently. Reject option (b), retaining conditional
+  quarantine with an undetected-index/gitlink residual risk and a follow-up
+  ticket: the measured bypass requires no rename failure, and unconditional
+  protection closes it without preventing necessary credential cleanup.
+  Add root chmod, accurate diagnostics and verified confinement on rename
+  failure. Allocate the fallback parent with
   `mktemp -d "$RUNNER_TEMP/git-quarantine.XXXXXX"` and move into its absent
   `.git` child, avoiding a destination occupied in advance.
   Use `chmod a-rwx -- .git` for an actual non-symlink metadata directory when
@@ -475,7 +541,10 @@ in #79 and its PR, not per-run repository files.
   diagnostic and never chmod it or follow an external target.
   **R-62-01:** a symlink `.git` to an external metadata directory, or a
   non-symlink directory whose confinement chmod fails, can leave `.git/config`
-  reachable after both moves fail; a regular file yields no post access, and
+  reachable after both moves fail, whatever the metadata-comparison result;
+  this risk covers only failed-confinement cases, not comparison-unchanged
+  metadata that was successfully quarantined or confined. A regular file
+  yields no post access, and
   absent `.git` (`! test -e .git && ! test -L .git`) skips post.
   Container code sees `.git` read-only (`compose.yaml:21-28`), and
   `$RUNNER_TEMP` is not mounted. This risk therefore requires replacement by
@@ -501,6 +570,13 @@ in #79 and its PR, not per-run repository files.
 ## Open questions
 
 ## Stress-test
+
+- 79-spec-decision-1-reviewer 1 (major) — retained — Applied option (a) per `79-spec-decision-1-orchestrator`: BR-151 v4 and AC-06/AC-07 require unconditional quarantine or confinement when the export exists, with exit 0 for an unchanged comparison after successful protection and accurate diagnostics. D-62-04 records the measured index/gitlink bypass, auth cleanup in main and rejected option (b); R-62-01 now covers only failed confinement regardless of comparison.
+- 79-spec-decision-1-reviewer 2 (minor) — retained — AC-07 enumerates the pinned post sequence, config-derived deletion and stat-guard error handling, including EACCES and ENOTDIR warning paths.
+- 79-spec-decision-1-reviewer 3 (minor) — retained — D-62-03 cites `79-measure-6-orchestrator`: all 68 synthetic payload bytes reached the container through descriptor 3 and Compose stdin.
+- 79-spec-decision-1-reviewer 4 (minor) — retained — BR-341 v2 and AC-03 add a directory-wide workflow expression ban, including run-name, env and if, verified by `TestBR341_v2_workflows_never_embed_PR_text_expressions`.
+- 79-spec-decision-1-reviewer 5 (minor) — retained — BR-352 v2, AC-05 and D-62-03 limit the PR-scan recipe path to dash on the hosted runner and dev container; macOS bash 3.2 is unsupported for that path.
+- 79-spec-decision-1-reviewer 6 (minor) — retained — AC-05 replaces the Compose-help parser and fixture with `TestBR352_v2_recipe_argv_equals_fixed_contract` plus the PR's own CI run as real-Compose proof; AC-02 rejects the v7 input `allow-unsafe-pr-checkout`.
 
 - 79-spec-review-1-reviewer #1 (major) — retained — Added BR-463 v4 from active v3, replacing the inherited checkout literal and release-change prohibition only for BR-485's pin substitution; AC-02 names the v4 test and confines the release digest refresh to those bytes. The implementation must version the BR record and History; this draft edit leaves that file intact.
 - 79-spec-review-1-reviewer #2 (major) — retained (superseded: item removed after M-01) — The prior release-helper error-ownership proposal was removed following `79-measure-3-orchestrator`; it imposes no remaining contract or verification requirement.
