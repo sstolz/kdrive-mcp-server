@@ -80,13 +80,15 @@ interface Result {
   stdout: string;
   stderr: string;
 }
-function scan(cwd: string, env: Record<string, string | undefined>): Result {
+function scan(cwd: string, env: Record<string, string | undefined>, input: string | Buffer = ""): Result {
   const clean: Record<string, string> = baseEnv();
   for (const [key, value] of Object.entries(env))
     if (value !== undefined) clean[key] = value;
   const result = spawnSync(process.execPath, [SCRIPT], {
     cwd,
     env: clean,
+    input,
+    timeout: 5000,
     encoding: "utf8",
   });
   return {
@@ -100,6 +102,7 @@ function scanAt(
   base: string,
   head: string,
   extra: Record<string, string> = {},
+  input: string | Buffer = "",
 ): Result {
   return scan(fixture.root, {
     PRIVACY_DENY_PATTERNS: PATTERNS,
@@ -107,7 +110,7 @@ function scanAt(
     PRIVACY_RANGE_BASE: base,
     PRIVACY_RANGE_HEAD: head,
     ...extra,
-  });
+  }, input);
 }
 function hits(result: Result): string[] {
   return result.stdout
@@ -419,16 +422,19 @@ describe("BR-347 pull-request text", () => {
     PRIVACY_PR_TITLE: `Add ${TOKEN}`,
     PRIVACY_PR_BODY: `line one\nline two\nsee ${TOKEN}\n`,
   };
-  it("BR-347 scans the title and body on pull_request", () => {
+  it("TestBR347_v2_scans_event_PR_text_only", () => {
     const result = scanAt(fixture, head, head, {
-      ...pr,
+      PRIVACY_PR_TITLE: "clean legacy title",
+      PRIVACY_PR_BODY: "clean legacy body",
       PRIVACY_EVENT: "pull_request",
-    });
+    }, JSON.stringify({ pull_request: { title: pr.PRIVACY_PR_TITLE, body: pr.PRIVACY_PR_BODY } }));
     expect(hits(result)).toEqual([
       "privacy-scan: hit pr-title:1 pattern 1",
       "privacy-scan: hit pr-body:3 pattern 1",
     ]);
     expect(result.status).toBe(1);
+    expect(lastLine(result)).toBe("privacy-scan: 2 hits, 1 files, 0 binary skipped, 0 gitlinks skipped, 0 commits, 2 patterns");
+    expect(result.stderr).toBe("");
     expectNoLeak(result);
   });
   it("BR-347 ignores the title and body on push", () => {
@@ -516,13 +522,10 @@ describe("BR-352 Makefile and imports", () => {
       "PRIVACY_EVENT",
       "PRIVACY_RANGE_BASE",
       "PRIVACY_RANGE_HEAD",
-      "PRIVACY_PR_TITLE",
-      "PRIVACY_PR_BODY",
     ];
     const flags = names.map((name) => "-e " + name).join(" ");
-    expect(block?.[2]).toBe(
-      `\t$(COMPOSE) run --rm -T ${flags} dev node scripts/privacy-scan.ts\n`,
-    );
+    expect(block?.[2]).toContain(`$(COMPOSE) run --rm -T ${flags} dev node scripts/privacy-scan.ts`);
+    expect(block?.[2]).not.toMatch(/PRIVACY_PR_(TITLE|BODY)/u);
     expect(block?.[2]).not.toMatch(/-e PRIVACY_\w+=/u);
     expect(block?.[0]).not.toContain("_require-setup");
     const phony = makefile.slice(
@@ -542,4 +545,179 @@ describe("BR-352 Makefile and imports", () => {
     for (const specifier of specifiers) expect(specifier).toMatch(/^node:/u);
     expect(source).not.toMatch(/\brequire\s*\(/u);
   });
+});
+
+it("TestBR347_v2_scans_event_PR_text_only", () => {
+  const f = repository();
+  f.write("plain.txt", "clean\n");
+  const head = f.commit("clean");
+  const legacy = { PRIVACY_EVENT: "pull_request", PRIVACY_PR_TITLE: TOKEN, PRIVACY_PR_BODY: TOKEN };
+  for (const body of ["", null, "clean"]) {
+    const result = scanAt(f, head, head, legacy,
+      JSON.stringify({ pull_request: { title: "clean", body } }));
+    expect(result.status).toBe(0);
+    expect(hits(result)).toEqual([]);
+    expect(result.stderr).toBe("");
+  }
+  const encoded = scanAt(f, head, head, { PRIVACY_EVENT: "pull_request" },
+    JSON.stringify({ pull_request: {
+      title: "synthetic%2Ddeny%2D1234",
+      body: "clean\nsynthetic&#45;deny&#45;1234\nsynthetic deny\n1234",
+    } }));
+  expect(encoded.status).toBe(1);
+  expect(hits(encoded)).toEqual([
+    "privacy-scan: hit pr-title:1 pattern 1",
+    "privacy-scan: hit pr-body:2 pattern 1",
+    "privacy-scan: hit pr-body:3 pattern 2",
+  ]);
+  expect(lastLine(encoded)).toBe("privacy-scan: 3 hits, 1 files, 0 binary skipped, 0 gitlinks skipped, 0 commits, 2 patterns");
+  expect(encoded.stderr).toBe("");
+  expectNoLeak(encoded);
+});
+
+it("TestBR347_v2_event_failures_are_closed_and_non_PR_events_ignore_stdin", () => {
+  const f = repository();
+  f.write("plain.txt", "clean\n");
+  const head = f.commit("clean");
+  const invalid = ["", TOKEN, `{\"${TOKEN}\":`, "null", "[]", "{}", "1", "true",
+    JSON.stringify({ pull_request: null }), JSON.stringify({ pull_request: [] }), JSON.stringify({ pull_request: 1 }), JSON.stringify({ pull_request: "invalid" }),
+    ...[{}, { title: 1, body: "" }, { title: null, body: "" }, { title: {}, body: "" }, { title: [], body: "" }, { title: false, body: "" },
+      { title: "clean" }, { title: "clean", body: 1 }, { title: "clean", body: {} },
+      { title: "clean", body: [] }, { title: "clean", body: false }].map((pull_request) => JSON.stringify({ pull_request })),
+    Buffer.from([0xff, 0xfe, 0x7b]),
+  ];
+  for (const input of invalid) {
+    const result = scanAt(f, head, head, { PRIVACY_EVENT: "pull_request" }, input);
+    expect(result).toEqual({ status: 2, stdout: "", stderr: "privacy-scan: internal error\n" });
+    expectNoLeak(result);
+  }
+  // An inherited directory descriptor gives an actual read error, not EOF.
+  const unreadable = spawnSync("/bin/sh", ["-c", 'exec "$SCAN_NODE" "$SCAN_SCRIPT" < "$SCAN_DIRECTORY"'], {
+    cwd: f.root, encoding: "utf8", timeout: 5000,
+    env: { ...baseEnv(), SCAN_NODE: process.execPath, SCAN_SCRIPT: SCRIPT,
+      SCAN_DIRECTORY: f.root, PRIVACY_DENY_PATTERNS: PATTERNS,
+      PRIVACY_EVENT: "pull_request", PRIVACY_RANGE_BASE: head, PRIVACY_RANGE_HEAD: head },
+  });
+  expect(unreadable.status).toBe(2);
+  expect(unreadable.stdout).toBe("");
+  expect(unreadable.stderr).toBe("privacy-scan: internal error\n");
+  for (const event of ["push", "workflow_dispatch"]) {
+    for (const dirty of [false, true]) {
+      if (dirty) { f.write("plain.txt", TOKEN); f.commit("ordinary repository scan"); }
+      const current = f.git(["rev-parse", "HEAD"]);
+      const result = scanAt(f, current, current, {
+        PRIVACY_EVENT: event, GITHUB_EVENT_PATH: "/missing-synthetic-event",
+        PRIVACY_PR_TITLE: TOKEN, PRIVACY_PR_BODY: TOKEN,
+      }, TOKEN);
+      expect(result.status).toBe(dirty ? 1 : 0);
+      expect(hits(result).some((line) => /pr-(title|body)/u.test(line))).toBe(false);
+      expect(result.stderr).toBe("");
+      expectNoLeak(result);
+    }
+    f.write("plain.txt", "clean\n"); f.commit("restore clean");
+  }
+});
+
+const COMPOSE_ARGV = ["compose", "run", "--rm", "-T",
+  ...["PRIVACY_DENY_PATTERNS", "PRIVACY_EVENT", "PRIVACY_RANGE_BASE", "PRIVACY_RANGE_HEAD"].flatMap((key) => ["-e", key]),
+  "dev", "node", "scripts/privacy-scan.ts"];
+function makeTransport() {
+  const f = repository();
+  f.write("plain.txt", "clean\n");
+  const head = f.commit("clean");
+  const dir = temporary("privacy-compose-double-");
+  const trace = join(dir, "trace.json");
+  const bytes = join(dir, "stdin");
+  const docker = join(dir, "docker");
+  const double = join(dir, "compose.cjs");
+  writeFileSync(double, `const fs = require('node:fs');
+const {spawnSync} = require('node:child_process');
+const args = process.argv.slice(2);
+const input = fs.readFileSync(0);
+const names = args.flatMap((arg, i) => arg === '-e' ? [args[i+1]] : []);
+const env = {PATH: process.env.PATH, HOME: process.env.HOME, GIT_CONFIG_NOSYSTEM: '1'};
+for (const name of names) if (process.env[name] !== undefined) env[name] = process.env[name];
+fs.writeFileSync(process.env.TRACE, JSON.stringify({args, names}));
+fs.writeFileSync(process.env.BYTES, input);
+const result = spawnSync(process.execPath, [process.env.SCAN_SCRIPT], {cwd: process.env.SCAN_ROOT, env, input, encoding:'utf8', timeout:5000});
+process.stdout.write(result.stdout || ''); process.stderr.write(result.stderr || '');
+process.exit(result.status === null ? 99 : result.status);
+`);
+  writeFileSync(docker, '#!/bin/sh\nexec "$SCAN_NODE" "$COMPOSE_DOUBLE" "$@"\n');
+  chmodSync(docker, 0o755);
+  const event = join(dir, "synthetic-event-canary.json");
+  const payload = JSON.stringify({ pull_request: { title: TOKEN, body: `clean\nclean\n${TOKEN}` } });
+  writeFileSync(event, payload);
+  const run = (eventPath: string | undefined, eventName = "pull_request") => {
+    rmSync(trace, { force: true }); rmSync(bytes, { force: true });
+    const env: Record<string, string> = { ...baseEnv(), PRIVACY_DENY_PATTERNS: PATTERNS,
+      PRIVACY_EVENT: eventName, PRIVACY_RANGE_BASE: head, PRIVACY_RANGE_HEAD: head,
+      TRACE: trace, BYTES: bytes, SCAN_NODE: process.execPath,
+      COMPOSE_DOUBLE: double, SCAN_SCRIPT: SCRIPT, SCAN_ROOT: f.root };
+    if (eventPath !== undefined) env.GITHUB_EVENT_PATH = eventPath;
+    return spawnSync("make", ["--no-print-directory", "SHELL=/bin/dash", `DOCKER=${docker}`, "privacy-scan"], {
+      cwd: process.cwd(), env, encoding: "utf8", input: "", timeout: 10000,
+    });
+  };
+  return { run, event, payload, trace, bytes, dir };
+}
+it("TestBR352_v2_event_file_crosses_container_boundary_on_stdin", () => {
+  const f = makeTransport();
+  const result = f.run(f.event);
+  expect(result.status).not.toBe(0); // Scanner found the two event canaries.
+  expect(hits(result)).toEqual(["privacy-scan: hit pr-title:1 pattern 1", "privacy-scan: hit pr-body:3 pattern 1"]);
+  expect(readFileSync(f.bytes, "utf8")).toBe(f.payload);
+  const trace = readFileSync(f.trace, "utf8");
+  for (const forbidden of [TOKEN, PATTERN_1, PATTERN_2, f.payload, f.event, "GITHUB_EVENT_PATH", "PRIVACY_PR_TITLE", "PRIVACY_PR_BODY"])
+    expect(trace + result.stdout + result.stderr).not.toContain(forbidden);
+});
+it("TestBR352_v2_recipe_argv_equals_fixed_contract", () => {
+  const f = makeTransport();
+  f.run(f.event);
+  expect((JSON.parse(readFileSync(f.trace, "utf8")) as { args: string[] }).args).toEqual(COMPOSE_ARGV);
+});
+it("TestBR352_v2_Make_event_transport_rehearsal", () => {
+  expect(process.geteuid?.()).toBe(1000);
+  const f = makeTransport();
+  const unreadable = join(f.dir, "unreadable-synthetic-canary");
+  writeFileSync(unreadable, f.payload, { mode: 0 });
+  for (const path of [undefined, "", join(f.dir, "missing-synthetic-canary"), f.dir, unreadable]) {
+    const result = f.run(path);
+    expect(result.status).not.toBe(0);
+    expect(result.stdout).toBe("");
+    // GNU Make adds its own failure line after the recipe's fixed stderr.
+    expect(result.stderr.split("\n").filter((line) => line && !/^make(?:\[\d+\])?: \*\*\*/u.test(line))).toEqual(["privacy-scan: event file unavailable"]);
+    expect(() => readFileSync(f.trace)).toThrow();
+    if (path) expect(result.stderr).not.toContain(path);
+  }
+  chmodSync(unreadable, 0o600);
+  const source = readFileSync("Makefile", "utf8");
+  const recipe = /^privacy-scan:[^\n]*\n([\s\S]*?)(?=\n[^\t\n])/mu.exec(source)?.[1] ?? "";
+  expect(recipe).toContain('{ command exec 3<"$$GITHUB_EVENT_PATH"; } 2>/dev/null || refuse');
+  expect(recipe).toContain("test -f /dev/fd/3 || refuse");
+  expect(recipe).toContain("<&3");
+  expect(recipe).not.toMatch(/test -r|--mount|--volume| -v |PRIVACY_PR_/u);
+  for (const event of ["push", "workflow_dispatch"]) {
+    const result = f.run(join(f.dir, "unavailable"), event);
+    expect(result.status, result.stderr).toBe(0);
+    expect(readFileSync(f.bytes, "utf8")).toBe("");
+  }
+});
+it("TestBR347_v2_event_failures_are_closed_and_non_PR_events_ignore_stdin directory descriptor", () => {
+  const f = repository();
+  f.write("plain.txt", "clean\n");
+  const head = f.commit("clean");
+  for (const event of ["push", "workflow_dispatch"]) {
+    const result = spawnSync("/bin/sh", ["-c", 'exec "$SCAN_NODE" "$SCAN_SCRIPT" < "$SCAN_DIRECTORY"'], {
+      cwd: f.root, encoding: "utf8", timeout: 5000,
+      env: { ...baseEnv(), SCAN_NODE: process.execPath, SCAN_SCRIPT: SCRIPT,
+        SCAN_DIRECTORY: f.root, PRIVACY_DENY_PATTERNS: PATTERNS,
+        PRIVACY_EVENT: event, PRIVACY_RANGE_BASE: head, PRIVACY_RANGE_HEAD: head,
+        GITHUB_EVENT_PATH: "/missing-synthetic-event", PRIVACY_PR_TITLE: TOKEN, PRIVACY_PR_BODY: TOKEN },
+    });
+    expect(result.status).toBe(0);
+    expect(result.stderr).toBe("");
+    expect(hits(result)).toEqual([]);
+    expectNoLeak(result);
+  }
 });
