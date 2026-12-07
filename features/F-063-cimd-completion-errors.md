@@ -2,7 +2,7 @@
 id: F-063
 title: CIMD completion errors reach the authorize request
 ticket: "#190"
-status: draft
+status: frozen
 version: 1
 ---
 
