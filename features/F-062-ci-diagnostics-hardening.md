@@ -2,7 +2,7 @@
 id: F-062
 title: CI diagnostics hardening
 ticket: "#79"
-status: draft
+status: frozen
 version: 1
 ---
 
