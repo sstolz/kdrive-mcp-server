@@ -100,6 +100,7 @@ override the current Docker-only development contract.
 | F-058 | #87       | `features/F-058-b-setup-qualification.md`               | Done v5, accepted on main d6719b7 (2026-12-05); thirteen BR versions active; two actual-main B qualifications with clean cleanup                                                                                                                                                                                                                         |
 | F-059 | #75       | `features/F-059-info-real-acceptance.md`                | Done v1, accepted on main 992e141 (2026-12-05); BR-479–BR-481 v1, BR-464 v5, BR-467 v6 and BR-472 v7 active; file/folder/received qualified, cleanup clean                                                                                                                                                                                               |
 | F-061 | #78       | `features/F-061-acceptance-tooling-hardening.md`        | Done v1, accepted on main cda1b0e (2026-12-07); BR-213 v4, BR-215/287 v3, BR-276/460 v2 and BR-483 v1 active; BR-203 v3 unchanged                                                                                                                                                                                                                        |
+| F-062 | #79       | `features/F-062-ci-diagnostics-hardening.md`            | Done v1, accepted on main c3e7760 (2026-12-07); BR-485 v1, BR-015 v13, BR-151/463 v4 and BR-233/341/347/352 v2 active                                                                                                                                                                                                                                    |
 
 Version history: [v1 immutable snapshot](../features/history/F-001-v1.md),
 [v2 immutable snapshot](../features/history/F-001-v2.md),
@@ -415,8 +416,9 @@ Next free IDs after F-061 were **F-062, BR-484, ADR-013**.
 
 ## F-062 v1 — CI diagnostics hardening (#79)
 
-[F-062 v1](../features/F-062-ci-diagnostics-hardening.md) is frozen.
-Implementation records are pending actual-main acceptance: new
+[F-062 v1](../features/F-062-ci-diagnostics-hardening.md) is done.
+Accepted on main `c3e7760` on 2026-12-07 ([#79 acceptance](https://github.com/sstolz/kdrive-mcp-server/issues/79#issuecomment-7477178229)).
+All eight rule versions are active:
 [BR-485 v1](../business-rules/BR-485.md),
 [BR-015 v13](../business-rules/BR-015.md),
 [BR-151 v4](../business-rules/BR-151.md),
@@ -427,6 +429,6 @@ Implementation records are pending actual-main acceptance: new
 [BR-463 v4](../business-rules/BR-463.md).
 The scope is the measured checkout pin, PR event JSON on stdin, unconditional
 Git-metadata protection and accurate optional-runner check diagnostics.
-Preceding accepted versions remain in force until acceptance. No user-facing
-capability or ADR changes. The frozen spec is unchanged.
+Previous accepted versions are superseded history. No user-facing
+capability or ADR changes.
 Withdrawn BR-484; next free BR-486, F-063. ADR-013 remains free.
