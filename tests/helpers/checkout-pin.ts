@@ -10,7 +10,7 @@ export function checkoutSteps(value: unknown): Record<string, unknown>[] {
   const entry = value as Record<string, unknown>;
   return [
     ...(typeof entry.uses === "string" &&
-    entry.uses.startsWith("actions/checkout@")
+    /^actions\/checkout@/iu.test(entry.uses)
       ? [entry]
       : []),
     ...Object.values(entry).flatMap(checkoutSteps),

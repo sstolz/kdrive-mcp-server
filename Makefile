@@ -243,9 +243,9 @@ ci-changes:
 	printf '%s\n' "$$result"; \
 	printf '%s\n' "$$result" >> "$$GITHUB_OUTPUT"
 
-# F-023 BR-342, BR-352: the secret-fed privacy scan. Node built-ins only, so
+# BR-342, BR-347 v2, BR-352 v2: the secret-fed privacy scan. Node built-ins only, so
 # no make setup; every PRIVACY_* value is passed by name, never on the command
-# line.
+# line. Under dash, the event file goes to the container on stdin only for PR scans.
 privacy-scan: _require-container-config
 	@refuse() { printf '%s\n' 'privacy-scan: event file unavailable' >&2; exit 1; }; \
 	if test "$${PRIVACY_EVENT:-}" = pull_request; then \

@@ -1,6 +1,7 @@
 import { checkoutPost } from "./helpers/checkout-post.js";
 import { parse } from "yaml";
 import {
+  assertVerifiedCheckout,
   checkoutSteps,
   PREVIOUS_CHECKOUT,
   exerciseCheckoutPin,
@@ -41,6 +42,7 @@ import {
   PRIVACY_CONDITIONS,
   PRIVACY_ENV,
   PRIVACY_FORK_NOTICE,
+  embedsPrText,
   RUNNER_ACCEPTANCE_GUARD,
   stepRuns,
   validateRunnerAcceptance,
@@ -1631,6 +1633,23 @@ it("TestBR485_v1_verified_checkout_pin directory-wide", () => {
   }
   expect(total).toBe(22);
 });
+it("TestBR485_v1_mixed_case_checkout_cannot_escape_pin_checks", () => {
+  const altered = workflow();
+  const checkout = checkoutSteps(altered)[0]!;
+  const count = checkoutSteps(altered).length;
+  checkout.uses = String(checkout.uses).replace(
+    "actions/checkout@",
+    "Actions/Checkout@",
+  );
+  expect(checkoutSteps(altered)).toHaveLength(count);
+  expect(checkoutSteps(altered)).toContain(checkout);
+  expect(() => {
+    assertVerifiedCheckout(altered);
+  }).toThrow();
+  expect(() => {
+    validateWorkflow(altered);
+  }).toThrow();
+});
 it("TestBR015_v13_admits_only_checkout_pin_delta", () => {
   expect(() => {
     validateWorkflow(workflow());
@@ -1689,19 +1708,20 @@ it("TestBR341_v2_PR_text_never_enters_step_configuration", () => {
   }
 });
 it("TestBR341_v2_workflows_never_embed_PR_text_expressions", () => {
-  const forbidden =
-    /\$\{\{[^}]*?(?:pull_request\s*\.\s*(?:title|body)|toJSON\s*\(\s*github)/iu;
   for (const file of readdirSync(".github/workflows").filter((name) =>
     /\.ya?ml$/u.test(name),
   )) {
-    expect(readFileSync(join(".github/workflows", file), "utf8")).not.toMatch(
-      forbidden,
-    );
+    expect(
+      embedsPrText(readFileSync(join(".github/workflows", file), "utf8")),
+    ).toBe(false);
   }
   for (const value of [
     "${{ github.event.pull_request.title }}",
     "${{ github.event.pull_request.body }}",
     "${{ toJSON(github.event) }}",
+    "contains(github.event.pull_request.body, 'x')",
+    "${{ github.event.pull_request['title'] }}",
+    '${{ github.event.pull_request["body"] }}',
   ]) {
     for (const location of ["run-name", "env", "if"]) {
       const altered = workflow();
@@ -1709,7 +1729,8 @@ it("TestBR341_v2_workflows_never_embed_PR_text_expressions", () => {
         Object.assign(altered, { "run-name": value });
       else if (location === "env") altered.env = { SYNTHETIC: value };
       else job(altered, "lint").if = value;
-      expect(JSON.stringify(altered)).toMatch(forbidden);
+      expect(embedsPrText(value)).toBe(true);
+      expect(embedsPrText(JSON.stringify(altered))).toBe(true);
       expect(() => {
         validateWorkflow(altered);
       }).toThrow();

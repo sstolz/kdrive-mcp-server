@@ -586,12 +586,18 @@ function validateDependencies(workflow: Workflow): void {
   check(!workflow.jobs["fork-refusal"]?.needs, "fork-refusal has no needs");
 }
 
+// BR-341 v2: PR title/body fields (dot or bracket index; JSON serialization
+// escapes the double quote) or whole-event serialization in workflow text.
+const PR_TEXT_FIELD = /pull_request\s*(?:\.\s*|\[\s*\\?['"])(?:title|body)/iu;
+const EVENT_TO_JSON = /toJSON\s*\(\s*github/iu;
+export function embedsPrText(text: string): boolean {
+  return PR_TEXT_FIELD.test(text) || EVENT_TO_JSON.test(text);
+}
+
 export function validateWorkflow(workflow: Workflow): void {
   check(workflow.name === "CI", "CI name");
   check(
-    !/pull_request\s*\.\s*(title|body)|toJSON\s*\(\s*github/iu.test(
-      JSON.stringify(workflow),
-    ),
+    !embedsPrText(JSON.stringify(workflow)),
     "PR text never enters workflow configuration",
   );
   for (const name of ["sonar", "sonar-pr"]) {
