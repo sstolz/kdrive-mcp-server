@@ -8,33 +8,17 @@ version: 1
 
 ## Context
 
-Maintainers depend on reliable release rehearsals, useful runner diagnostics
-and public CI logs that do not republish rejected content. Ticket #79 is
+Maintainers depend on useful runner diagnostics and public CI logs that do
+not republish rejected content. Ticket #79 is
 security-sensitive: PR text can reach public job setup logs, and the checkout
 action pin is a supply-chain boundary. The Git-metadata finalizer also protects
 the secret-bearing jobs from checkout cleanup executing modified metadata.
 The repository uses hosted CI; runner installation remains optional.
 
-The following are source observations, supplemented by the recorded M-02
-measurement in D-62-02:
+The following are source observations, supplemented by the recorded
+measurements in D-62-02 and D-62-04:
 
-1. The ticket records three intermittent unhandled socket `write EPIPE`
-   occurrences on 2026-11-13 and 2026-11-16, after the BR-370 image-build refusal
-   for version `v0.6.0-beta.1`, `dry_run=false`. In
-   `tests/helpers/release.ts:run`, `child.stdin.end(options.input ?? "")`
-   already has a permanent stdin error listener that ignores EPIPE and rejects
-   other errors. Adding that listener again would not address the remaining
-   gap. In `double`, the request-end callback calls `response.writeHead` and
-   `response.end` without owning response or accepted-socket error events.
-   A peer closing while that response write is pending is an unguarded write
-   path used by `tests/release.test.ts`. Static inspection does not prove that
-   it caused the historical failures. M-01 probes the original runtime's
-   write/close behaviour; deterministic race coverage follows after freeze.
-   The [Node observations](../docs/observations/node-process.md) and
-   `learnings.md` (2026-11-26) show why a write callback or a destroyed flag
-   alone is insufficient on the measured Node runtime; they do not establish
-   identical behaviour for every socket or Node version.
-2. The current pin
+1. The current pin
    `actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683` occurs in five
    workflows: `ci.yml` (11 uses), `release.yml` (5), `runner-acceptance.yml`
    (3), `real-acceptance.yml` (2), and `share-diagnostic.yml` (1).
@@ -50,15 +34,19 @@ measurement in D-62-02:
    `tests/real-acceptance/policy.test.ts:298-306` (independent diagnostic digest)
    and `:238-242` (release byte digest). Release policy otherwise admits full
    40-hex pins through `tests/helpers/release-policy.ts`.
-3. F-023 v1 sends PR text through `PRIVACY_PR_TITLE` and `PRIVACY_PR_BODY`
+2. F-023 v1 sends PR text through `PRIVACY_PR_TITLE` and `PRIVACY_PR_BODY`
    in step environment. The scanner already emits location-only hits, but
    that does not protect the earlier job setup log. The Make recipe passes
    these values into the dev container; merely reading a host event path in
    the scanner would leave that path unavailable inside the container.
-4. F-011 v3's final `always()` step attempts two quarantine renames, ignores
+3. F-011 v3's final `always()` step attempts two quarantine renames, ignores
    both failures with `|| true`, and prints that metadata was moved even if
-   `.git` remains accessible. A non-writable checkout root is not covered.
-5. `ops/runner/install.sh:check_mode` calls `lima_ok` outside the
+   `.git` remains accessible. `79-measure-4-orchestrator` reproduced both
+   the false diagnostic and execution of a synthetic marker by checkout
+   post's `git submodule foreach --recursive` after failed quarantine
+   (D-62-04). This is the resolved original-behaviour premise for BR-151 v4
+   and BR-015 v13, not evidence that the correction passes.
+4. `ops/runner/install.sh:check_mode` calls `lima_ok` outside the
    `user_exists` branch, although `lima_ok` requires that user. The install
    fixture already supports `FAKE_LIMA_VERSION`; existing tests do not set it.
 
@@ -68,9 +56,6 @@ file. F-011 v3 and F-022 v2 remain the source contracts for unchanged clauses.
 
 ## Scope
 
-- Reproduce and contain the release HTTP-double write/close error race in
-  `tests/helpers/release.ts`, with deterministic coverage in
-  `tests/release.test.ts`; preserve child-process failure reporting.
 - Replace every `actions/checkout` use in `.github/workflows/`, including
   `ci.yml`, `release.yml`, `runner-acceptance.yml`, `real-acceptance.yml` and
   `share-diagnostic.yml`, with
@@ -97,6 +82,16 @@ file. F-011 v3 and F-022 v2 remain the source contracts for unchanged clauses.
 
 ### Out of scope
 
+Release-test EPIPE: resolved by #106; see 79-measure-3-orchestrator.
+PR #108 (`1106fe1`, 2026-11-18) added the EPIPE-only child-stdin listener;
+#106 was accepted and closed on 2026-11-19. All three #79 occurrences predate
+that fix, with none recorded afterward. The bounded original HTTP-double
+probe on Node v26.13.0 passed all three 5,000 ms attempts with an 8 MiB body
+and peer reset after the first response chunk, with no unhandled error
+(Vitest exit 0). That clean probe does not establish historical causation;
+the recorded #106 diagnosis and fix resolve this item. Any future occurrence
+requires a new bug with its trace. No release-helper change is included here.
+
 #184 (F-011 suppression refactor), #185 (lint/Sonar alignment), and BR-150's
 CI-only PR-analysis refusal, which the owner decided on 2026-12-07 to retain.
 The Sonar summary metric-mapping item moved to #186 by owner decision on
@@ -114,21 +109,6 @@ No rewrite of F-023, F-011 or F-022, and no migration of other actions' pins.
 
 Each version delta retains the preceding version's other provisions.
 
-- **BR-484 v1** (new) — The release HTTP double owns response and accepted
-  socket error events from before its first response write through connection
-  teardown. Its contained peer-close code set is `EPIPE`, `ECONNRESET` and
-  `ERR_STREAM_DESTROYED`; these errors do not fail helper completion. Every
-  other response/socket error, including an error without a code, is recorded;
-  after connection teardown, `close()` rejects with the first recorded error
-  object, or resolves if none was recorded. Close settles once within 5,000 ms
-  without an uncaught error or unhandled rejection. The set is provisional
-  until confirmed or corrected by M-01 before freeze. Repository evidence
-  establishes asynchronous EPIPE ownership (`docs/observations/node-process.md`),
-  represents `ECONNRESET` as connection loss
-  (`tests/mutation-gate.test.ts:1325-1335`) and `ERR_STREAM_DESTROYED` as a closed
-  stream (`tests/mutation-gate.test.ts:413-418`); it does not measure all three
-  on this helper. The latter two are conservative peer-close cases pending
-  M-01, not a claim about the historical failures. Verified by: AC-01.
 - **BR-485 v1** (new) — Every `actions/checkout` use in `.github/workflows/`
   is `actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1`
   (v7.0.1, `runs.using: node24`, minimum runner v2.327.1) and explicitly sets
@@ -205,44 +185,6 @@ and runs the local gate and actual-main acceptance under the repository
 method. Test doubles use synthetic values only. Acceptance evidence belongs
 in #79 and its PR, not per-run repository files.
 
-- **AC-01 (BR-484 v1)** — Given the actual `double` response-write callback
-  held by a test-local write barrier, When the fixture closes its peer after
-  the write starts and delivers each contained error before and after the
-  helper's close request, Then permanent response/socket listeners contain
-  it, helper close settles once within 5,000 ms, and no unhandled error or
-  rejection escapes. A script-local server/response factory seam may inject
-  a Writable/socket double into the actual helper; the test must not replace
-  the handler it is testing. Use explicit write-start, peer-close and
-  error-delivery acknowledgements, never sleeps to choose race order.
-  An isolated negative control without ownership must fail on that event,
-  proving the fixture reaches the vulnerable path. Exercise each class below
-  through the actual helper; deliver errors on both the response and socket.
-
-  | Class | Required result |
-  | --- | --- |
-  | Peer-close `EPIPE` | Contained; `close()` resolves after teardown. |
-  | Peer-close `ECONNRESET` | Contained; `close()` resolves after teardown. |
-  | Peer-close `ERR_STREAM_DESTROYED` | Contained; `close()` resolves after teardown. |
-  | Other code (synthetic `EIO`), or no code | `close()` rejects with the first recorded error object after teardown, including when multiple errors arrive; no detached rejection. |
-  | Healthy response | Response bytes and status are preserved; `close()` resolves. |
-  | Child stdin EPIPE versus another error | `run` still ignores only stdin EPIPE, rejects other stdin errors, and preserves child exit status on completion. |
-
-  Every close-result row settles exactly once within 5,000 ms; callers await
-  and handle the rejecting `close()` surface, including the seven existing
-  `double(` call sites in `tests/release.test.ts`. Apply any M-01 correction
-  to the contained-code rows before freeze.
-  Keep the BR-370 invalid-version rows refusing before any Docker invocation.
-  Verified by: `tests/release.test.ts`,
-  `TestBR484_v1_release_double_contains_write_close_race` and
-  `TestBR484_v1_release_helper_preserves_other_failures`, plus the existing
-  `BR-370 image build: refuses %s` rows. M-01 records reproduction evidence;
-  `TestBR484_v1_real_peer_close_probe` runs the supplemental bounded loopback
-  measurement with the same helper. It passes when the attempt settles within
-  5,000 ms with no unhandled error or rejection, recording the observed code
-  or absence of an error without asserting a particular code or requiring the
-  real race to reproduce. An inconclusive race is recorded as such; timeout
-  or an unhandled failure fails the test. Clean full-suite reruns alone do not
-  satisfy the deterministic rows of this AC.
 - **AC-02 (BR-485 v1, BR-015 v13, BR-463 v4; BR-229 v2, BR-357 v3, BR-358 v3 unchanged)** —
   Given M-02's recorded release/SHA/runtime/runner evidence, When policy tests
   inspect every `actions/checkout` use in `.github/workflows/` (currently
@@ -312,8 +254,10 @@ in #79 and its PR, not per-run repository files.
   job's actual extracted final step runs as the checkout's unprivileged owner,
   Then `chmod u+w -- .` precedes rename, `.git` is absent, quarantine retains
   the modified bytes, status is nonzero, and a checkout-post surrogate cannot
-  execute the planted marker command. Include writable-root, unchanged
-  metadata, absent-export and occupied-first-destination rows, preserving v3
+  execute the planted marker command. Use the exact ordered post-cleanup
+  surrogate specified in AC-07 after every finalizer outcome, with accurate
+  diagnostics for the actual move or confinement result. Include writable-root,
+  unchanged metadata, absent-export and occupied-first-destination rows, preserving v3
   results. Assert the fixture cannot create a root entry before chmod; a
   privileged run bypassing permissions is not evidence. Verified by:
   `tests/ci-policy.test.ts`,
@@ -327,7 +271,31 @@ in #79 and its PR, not per-run repository files.
   does not claim a move unless it happened. In the both-renames-fail row assert
   `chmod a-rwx -- .git` makes it unusable to the post step, retaining its bytes.
   Assert denial and the absence of the synthetic execution marker, not merely
-  finalizer status. Additional rows use both failed renames with (a) a symlink
+  finalizer status. The surrogate uses the exact Git commands, arguments and
+  order of `actions/checkout` v7.0.1 post cleanup at the D-62-02 SHA
+  (`src/git-source-provider.ts:cleanup` →
+  `src/git-auth-helper.ts:removeAuth`), including both
+  `git config --get-regexp` calls and `git submodule foreach --recursive`;
+  a generic `git status` alone is not a substitute. Retain the action's
+  `.git/config` existence guard and command-failure handling, checking the
+  marker after each command.
+  Run this surrogate after each failure outcome for each job's extracted
+  finalizer as the unprivileged checkout owner, including these rows:
+
+  | Failure outcome (non-symlink metadata directory) | Required diagnostic and post result |
+  | --- | --- |
+  | First rename fails; fallback succeeds | Accurately report the fallback move; marker never executed. |
+  | Both renames fail; confinement succeeds | Report failed quarantine and successful confinement, never a move; marker never executed. |
+  | Root chmod fails; a rename succeeds | Report the chmod failure and actual move outcome accurately; marker never executed. |
+  | Root chmod and both renames fail; confinement succeeds | Report failed chmod/quarantine and successful confinement, never a move; marker never executed. |
+
+  Every row exits nonzero and preserves the modified bytes in the actual
+  quarantine location or confined directory. For successful moves, also assert
+  the reported destination matches the actual destination; for confinement,
+  assert the post cannot read the modified metadata. These corrected-behaviour
+  assertions first fail against the original workflow after freeze, then pass
+  against the correction; M-04 does not establish them.
+  Additional rows use both failed renames with (a) a symlink
   `.git` pointing to an external synthetic directory and (b) a regular-file
   `.git`: require nonzero status, an accurate quarantine/confinement failure
   diagnostic, no move-success claim, no chmod of `.git` and unchanged external
@@ -366,15 +334,6 @@ in #79 and its PR, not per-run repository files.
 
 ## Decisions
 
-- **D-62-01 — Prove error ownership at the remaining write path.** Preserve
-  `run`'s existing stdin listener and use ordered failure injection at the HTTP
-  double's actual write. Reject clean reruns as causal evidence, timing sleeps
-  as race control, swallowing all errors, and a production-wide EPIPE handler:
-  they either miss the race or hide unrelated failures. A real-socket probe
-  supplements deterministic injection but must report its actual error code.
-  Use the explicit `close()` rejection surface for the first uncontained
-  response/socket error; contain only the BR-484 peer-close set, confirmed or
-  corrected by M-01 before freeze.
 - **D-62-02 — M-02 resolved: measured immutable checkout pin (2026-12-07).**
   #79 comments `79-measure-1-orchestrator` and `79-measure-2-orchestrator`
   verify the literal
@@ -395,8 +354,30 @@ in #79 and its PR, not per-run repository files.
   logging JSON parse errors, copying text into shell expressions, and assuming
   a host path is already mounted. BR-352 needs v2 because its exact invocation
   changes; BR-342's by-name secret rule and BR-349's failure policy remain v1.
-- **D-62-04 — Fail closed before checkout cleanup.** Retain quarantine and add
-  root chmod, accurate diagnostics and verified confinement on rename failure.
+- **D-62-04 — M-04 resolved: measured finalizer failure (2026-12-07).**
+  #79 comment `79-measure-4-orchestrator` ran the original shell extracted
+  verbatim from `.github/workflows/ci.yml` at `44a75f6` (identical in both
+  jobs), with `bash -e`, uid 1000 and a 5,000 ms bound per fresh synthetic
+  checkout, saving `config`, `hooks` and `info` in `$RUNNER_TEMP/git-meta`.
+  Unchanged metadata under root mode `0755` exited 0 without a diagnostic,
+  kept `.git`, and never executed the marker. With modified metadata, both
+  root mode `0555` and blocked non-empty `.git.quarantine` and
+  `$RUNNER_TEMP/git-quarantine` destinations produced exit 1: both renames
+  failed, `.git` and its modified config remained, yet the diagnostic falsely
+  said ".git was moved aside". The checkout-post surrogate's two
+  `git config --get-regexp` commands did not execute the marker;
+  `git submodule foreach --recursive` did. Thus failed quarantine leaves
+  modified metadata reachable by a post command that honours modified config.
+  The surrogate followed checkout v7.0.1 at the D-62-02 SHA,
+  `src/git-source-provider.ts:cleanup` → `src/git-auth-helper.ts:removeAuth`,
+  in command order, checking the marker after each command, then running an
+  extra `git status` control; the post runs only if `.git/config` exists.
+  Limits: this was a command-level surrogate, not execution of the action;
+  the marker key was not isolated between `core.fsmonitor` and `core.pager`.
+  These observations resolve the premise for BR-151 v4 and BR-015 v13;
+  corrected behaviour remains for tests-first verification after freeze.
+  Retain quarantine and add root chmod, accurate diagnostics and verified
+  confinement on rename failure.
   Use `chmod a-rwx -- .git` for an actual non-symlink metadata directory when
   both moves fail. AC-06/AC-07 verify this correction after freeze, starting
   with failing tests against the original workflow. If both moves fail for
@@ -420,66 +401,14 @@ in #79 and its PR, not per-run repository files.
 
 ## Open questions
 
-Only M-01 and M-04 remain as bounded pre-freeze probes of current runtime
-behaviour on the original code. The orchestrator records sanitized results,
-exit statuses and limits in #79 under unique evidence identifiers, then cites
-and resolves these questions before autonomous freeze. Neither probe requires
-implementing a correction, preparing the complete acceptance suite or proving
-that corrected behaviour passes. No probe was executed in this authoring task.
-No secret, private hostname, personal identifier or raw private response enters
-this file. M-02 is resolved in D-62-02.
-
-### M-01 — Original release write/close behaviour
-
-Run one isolated loopback probe through the original `double` helper in the
-dev service, bounded to at most three attempts of 5,000 ms each. Close the
-peer after an acknowledged response-write start; record the Node version,
-actual write site, listener ownership, observed error code or absence of an
-error, and child exit status. Preserve the helper's original error handling;
-any observation instrumentation belongs only to the disposable probe.
-Do not relabel another error as EPIPE or infer historical causation from a
-clean run. If the result contradicts the assumed write path, amend this draft
-before freeze; an inconclusive real-socket race is recorded as such. Explicitly
-confirm or correct BR-484's provisional `EPIPE`, `ECONNRESET`,
-`ERR_STREAM_DESTROYED` set before freeze, including any widening supported by
-the measured peer-close path; amend AC-01's rows consistently. Absence of an
-observed error does not disprove a code or establish historical causation.
-
-After freeze, AC-01's tests-first phase supplies the deterministic ordered
-injection, isolated negative control and failing containment assertion against
-the original helper, then verifies the implementation and supplemental real
-peer-close case. Those correction assertions are not pre-freeze prerequisites.
-
-### M-04 — Original finalizer and checkout-post behaviour
-
-Run a disposable extracted-shell probe of the original finalizer as the
-checkout's unprivileged owner, bounded to three synthetic cases, each with a
-5,000 ms deadline: unchanged metadata, modified metadata under checkout-root
-mode `0555`, and modified metadata with both rename destinations unavailable.
-Record uid, effective permission-denial preconditions, actual rename outcomes,
-exit status, diagnostic accuracy and whether modified metadata remains
-accessible to checkout post. Run checkout post from the verified D-62-02 source,
-or a faithful surrogate checked against it, using only a synthetic execution
-marker. An exit code alone is not evidence of inaccessibility.
-
-This probe observes the original shell only: no candidate finalizer, new root
-chmod or permission-confinement implementation is required before freeze.
-After freeze, AC-06/AC-07 first fail against the original workflow and then
-verify the correction using the actual workflow text, including chmod ordering,
-both quarantine destinations, failed-confinement paths, symlink/non-directory
-target safety and absence of marker execution for the directory-confinement
-rows; atypical metadata rows record the residual post access under R-62-01.
-All corrected-behaviour rows belong to that tests-first verification, not to
-this pre-freeze measurement.
-
 ## Stress-test
 
 - 79-spec-review-1-reviewer #1 (major) — retained — Added BR-463 v4 from active v3, replacing the inherited checkout literal and release-change prohibition only for BR-485's pin substitution; AC-02 names the v4 test and confines the release digest refresh to those bytes. The implementation must version the BR record and History; this draft edit leaves that file intact.
-- 79-spec-review-1-reviewer #2 (major) — retained — Defined the provisional peer-close set as EPIPE, ECONNRESET and ERR_STREAM_DESTROYED, with repository evidence and M-01 confirmation/correction before freeze; other response/socket errors surface as the first recorded error rejected by `close()` after teardown. AC-01 has a row per class and covers existing helper callers.
+- 79-spec-review-1-reviewer #2 (major) — retained (superseded: item removed after M-01) — The prior release-helper error-ownership proposal was removed following `79-measure-3-orchestrator`; it imposes no remaining contract or verification requirement.
 - 79-spec-review-1-reviewer #3 (minor) — retained — Completed the old-pin/digest consumer inventory, explicitly scoped both script policy edits and added real-acceptance and share-diagnostic policy suites to AC-02.
 - 79-spec-review-1-reviewer #4 (minor) — retained — Scope and AC-09 now require opt-in checksum/extraction doubles and the executable limactl stub created by extraction, so the mismatch row reaches the version check while preserving checksum-refusal coverage.
 - 79-spec-review-1-reviewer #5 (minor) — retained — Named BR-015 v13 tests for the pin/digest delta in AC-02, exact privacy environment in AC-03 and exact finalizer contract in AC-06.
 - 79-spec-review-1-reviewer #6 (minor) — retained — BR-151 v4 states `chmod a-rwx -- .git` for a non-symlink directory after both rename failures; atypical metadata now has explicit nonzero diagnostics, non-following safety, residual risk R-62-01 and named AC-07 rows.
-- 79-spec-review-1-reviewer #7 (minor) — retained — The supplemental real-peer-close test passes on bounded settlement without unhandled failure and records the actual code or no error without asserting reproduction; deterministic injection remains mandatory.
+- 79-spec-review-1-reviewer #7 (minor) — retained (superseded: item removed after M-01) — The prior supplemental release-helper probe requirement was removed following `79-measure-3-orchestrator`; it imposes no remaining verification requirement.
 - 79-spec-review-1-reviewer #8 (minor) — retained — Removed the authoring-only instruction from implementation Scope.
 - 79-spec-review-1-reviewer #9 (minor) — retained — AC-09 explicitly requires invoking `/bin/sh <script>` without relying on the exec bit, matching the directly spawned fixture script and the documented Sonar snapshot limitation.
