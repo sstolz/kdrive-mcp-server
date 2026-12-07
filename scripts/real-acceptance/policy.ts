@@ -4,7 +4,7 @@ import { isDeepStrictEqual } from "node:util";
 import { object, REPOSITORY } from "./admission.ts";
 export const GUARD = `github.repository == '${REPOSITORY}' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.mode == 'qualification'`;
 export const CHECKOUT =
-  "actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683";
+  "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1";
 export const UPLOAD =
   "actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02";
 export const DOWNLOAD =
@@ -28,9 +28,9 @@ export function validatePolicy(workflows: Record<string, unknown>) {
     else walk(value, [file]);
   }
 }
-/** BR-015 v12: independent immutable pin, not equality of two editable copies. */
+/** BR-015 v13: independent immutable pin, not equality of two editable copies. */
 const DIAGNOSTIC_DIGEST =
-  "ed5d24165b0de5296f2f99feb5f8ea252da7580df3796e872e3ff78d0d78eac6";
+  "427a1c2be09b7392932db3e5c61631552a8d84c7945081fede0db783b1558dad";
 function compareKeys(a: string, b: string) {
   if (a < b) return -1;
   return a > b ? 1 : 0;

@@ -216,8 +216,8 @@ check_mode() {
       report 'the user, groups, egress files or units differ (host-setup.sh --check).'
   fi
   nft list table inet kdrive_runner >/dev/null 2>&1 || report 'the egress table is not loaded.'
-  lima_ok || report "the pinned Lima release $LIMA_VERSION is not installed."
   if user_exists; then
+    lima_ok || report "the pinned Lima release $LIMA_VERSION is not installed."
     as_user sh -c "$TOKEN_MODE" >/dev/null 2>&1 ||
       report 'the runner token file is missing or not a 0600 file of kdrive-runner.'
     if test -x "$ops_dir/supervise.sh"; then

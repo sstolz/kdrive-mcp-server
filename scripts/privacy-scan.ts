@@ -2,7 +2,7 @@
 // The deny patterns come only from PRIVACY_DENY_PATTERNS. No output ever holds
 // a pattern, matched text or text around a hit: only locations and numbers.
 import { spawnSync } from "node:child_process";
-import { realpathSync } from "node:fs";
+import { readFileSync, realpathSync } from "node:fs";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
 
@@ -392,6 +392,30 @@ function scanCommits(
   }
 }
 
+// BR-347 v2: PR text comes exclusively from strict UTF-8 event JSON on stdin.
+function readPullRequest(): { title: string; body: string | null } {
+  const event: unknown = JSON.parse(UTF8.decode(readFileSync(0)));
+  if (
+    event === null ||
+    typeof event !== "object" ||
+    Array.isArray(event) ||
+    !("pull_request" in event)
+  )
+    throw new Error("invalid PR event");
+  const pr = event.pull_request;
+  if (
+    pr === null ||
+    typeof pr !== "object" ||
+    Array.isArray(pr) ||
+    !("title" in pr) ||
+    typeof pr.title !== "string" ||
+    !("body" in pr) ||
+    (pr.body !== null && typeof pr.body !== "string")
+  )
+    throw new Error("invalid PR text");
+  return { title: pr.title, body: pr.body };
+}
+
 function run(env: NodeJS.ProcessEnv): { stdout: string; status: number } {
   const patterns = parsePatterns(env.PRIVACY_DENY_PATTERNS ?? "");
   if (patterns.length === 0)
@@ -413,17 +437,18 @@ function run(env: NodeJS.ProcessEnv): { stdout: string; status: number } {
     patterns,
     counters,
   );
-  // BR-347: pull-request text only on pull_request.
+  // BR-347 v2: other events never read stdin or legacy PR environment text.
   if (event === "pull_request") {
+    const pr = readPullRequest();
     report(
       counters,
       (line) => `pr-title:${String(line)}`,
-      scanText(env.PRIVACY_PR_TITLE ?? "", patterns),
+      scanText(pr.title, patterns),
     );
     report(
       counters,
       (line) => `pr-body:${String(line)}`,
-      scanText(env.PRIVACY_PR_BODY ?? "", patterns),
+      scanText(pr.body ?? "", patterns),
     );
   }
   const summary = `privacy-scan: ${String(counters.hits.length)} hits, ${String(counters.files)} files, ${String(counters.binary)} binary skipped, ${String(counters.gitlinks)} gitlinks skipped, ${String(counters.commits)} commits, ${String(patterns.length)} patterns`;
