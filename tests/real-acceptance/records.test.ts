@@ -12,9 +12,10 @@ it("TestBR471_v3_records_and_result_status", () => {
   const docs = readFileSync("docs/real-acceptance.md", "utf8");
   const br015 = readFileSync("business-rules/BR-015.md", "utf8");
   expect(br015).toContain("version: 13");
-  expect(br015).toContain("status: pending acceptance");
+  expect(br015).toContain("status: active");
   expect(br015).toContain("source: F-062 v1");
   expect(br015).toContain("v12 accepted — 2026-12-05 — [#87 acceptance]");
+  expect(br015).toContain("v13 accepted — 2026-12-07 — [#79 acceptance]");
   expect(
     readFileSync("features/F-058-b-setup-qualification.md", "utf8"),
   ).toContain("status: done");
@@ -40,6 +41,7 @@ function acceptedSourceVersion(n: number) {
 }
 function acceptanceLine(n: number, accepted: Map<number, number>) {
   if (n === 460) return "v2 accepted — 2026-12-07 — [#78 acceptance]";
+  if (n === 463) return "v4 accepted — 2026-12-07 — [#79 acceptance]";
   if (accepted.has(n))
     return `v${accepted.get(n)} accepted — 2026-12-05 — [#87 acceptance]`;
   return undefined;
@@ -62,7 +64,7 @@ function checkRuleRecord(n: number) {
   const accepted = new Map([
     [460, 2],
     [461, 5],
-    [463, 3],
+    [463, 4],
     [464, 4],
     [465, 5],
     [467, 5],
@@ -75,9 +77,7 @@ function checkRuleRecord(n: number) {
     [467, 6],
     [472, 7],
   ]);
-  expect(text).toContain(
-    n === 463 ? "status: pending acceptance" : "status: active",
-  );
+  expect(text).toContain("status: active");
   if (infoAccepted.has(n))
     expect(text).toContain(
       `v${infoAccepted.get(n)} accepted — 2026-12-05 — [#75 acceptance]`,
@@ -87,7 +87,7 @@ function checkRuleRecord(n: number) {
   expect(text).toContain(ruleSource(n, accepted, infoAccepted, revised));
   expect(text).toContain(`TestBR${n}_`);
   expect(text).toContain(
-    `version: ${n === 463 ? 4 : (infoAccepted.get(n) ?? accepted.get(n) ?? ([464, 466, 471].includes(n) ? 3 : [460, 463, 468, 473, 474].includes(n) ? 1 : 2))}`,
+    `version: ${infoAccepted.get(n) ?? accepted.get(n) ?? ([464, 466, 471].includes(n) ? 3 : [460, 463, 468, 473, 474].includes(n) ? 1 : 2)}`,
   );
   if (![460, 463, 468, 472, 473, 474].includes(n))
     expect(text).toMatch(/## History[\s\S]*v2[\s\S]*F-057/u);

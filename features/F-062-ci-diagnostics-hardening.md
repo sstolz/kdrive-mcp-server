@@ -2,11 +2,14 @@
 id: F-062
 title: CI diagnostics hardening
 ticket: "#79"
-status: frozen
+status: done
 version: 1
 ---
 
 ## Context
+
+This version was accepted on main `c3e7760` on 2026-12-07
+([#79 acceptance](https://github.com/sstolz/kdrive-mcp-server/issues/79#issuecomment-7477178229)).
 
 Maintainers depend on useful runner diagnostics and public CI logs that do
 not republish rejected content. Ticket #79 is
