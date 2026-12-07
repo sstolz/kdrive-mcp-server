@@ -9,6 +9,7 @@ import {
   type EffectiveProxyConfig,
   type OAuthProxy,
   type ProxyEvent,
+  type ProxyLogger,
   type ProxyResponse,
   type UpstreamOidcPort,
 } from "../../src/auth/proxy/index.js";
@@ -216,6 +217,8 @@ export interface HarnessOptions {
   origins?: string[];
   /** F-028: the CIMD fetch port (a fake; never the production port). */
   clientMetadata?: ClientMetadataFetch;
+  /** F-063: also called for every event, after it is recorded in `logs`. */
+  logger?: ProxyLogger;
 }
 
 export interface UpstreamKey {
@@ -271,7 +274,12 @@ export async function harness(options: HarnessOptions = {}) {
     clock: clock.now,
     randomBytes: options.random ?? counterRandom(),
     upstream,
-    logger: { event: (name, fields) => logs.push({ name, fields }) },
+    logger: {
+      event: (name, fields) => {
+        logs.push({ name, fields });
+        options.logger?.event(name, fields);
+      },
+    },
     ...(options.store === undefined ? {} : { store: options.store }),
     ...(options.clientMetadata === undefined
       ? {}
