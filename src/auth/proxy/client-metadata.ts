@@ -263,7 +263,9 @@ type Settled =
       status: number;
       transient: boolean;
     }
-  | { kind: "closed" };
+  | { kind: "closed" }
+  /** BR-486: the completion threw; no provider classification. */
+  | { kind: "internal" };
 
 interface Flight {
   controller: AbortController;
@@ -393,7 +395,15 @@ export function createClientMetadataResolver(
     }, DEADLINE_MS);
     void fetched.then((outcome) => {
       if (done || controller.signal.aborted) return;
-      release(outcomeToSettled(url, outcome));
+      let value: Settled;
+      try {
+        value = outcomeToSettled(url, outcome);
+      } catch {
+        // BR-486: the slot and timer are released and every waiter throws;
+        // the cache stays as the completion left it.
+        value = { kind: "internal" };
+      }
+      release(value);
     });
     flight.settle = release;
     inflight.set(url, flight);
@@ -402,6 +412,9 @@ export function createClientMetadataResolver(
 
   function fromStale(url: string, settled: Settled): Resolution {
     if (settled.kind === "closed") return { kind: "closed" };
+    // BR-486: a fixed error that carries nothing of the original (BR-170).
+    if (settled.kind === "internal")
+      throw new Error("client metadata completion failed");
     if (settled.kind === "document")
       return { kind: "resolved", client: settled.client };
     const entry = cache.get(url);
