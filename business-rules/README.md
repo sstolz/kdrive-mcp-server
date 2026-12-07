@@ -1387,15 +1387,15 @@ These records are prepared pending actual-main acceptance; preceding accepted
 versions remain in force. BR-484 is withdrawn, has no record and is never reused.
 No user-facing capability changes, so the capability map is unchanged. No ADR.
 
-| Rule | Version | Scope | Status |
-| ---- | ------- | ----- | ------ |
-| [BR-485](BR-485.md) | v1 | Verified immutable checkout pin | Pending acceptance |
-| [BR-015](BR-015.md) | v13 | Exact CI form and diagnostic digest | Pending acceptance |
-| [BR-151](BR-151.md) | v4 | Unconditional metadata quarantine or confinement | Pending acceptance |
-| [BR-233](BR-233.md) | v2 | Missing-user check-mode diagnostics | Pending acceptance |
-| [BR-341](BR-341.md) | v2 | Privacy environment and workflow expression confinement | Pending acceptance |
-| [BR-347](BR-347.md) | v2 | PR text from stdin event JSON | Pending acceptance |
-| [BR-352](BR-352.md) | v2 | Descriptor-based dash recipe transport | Pending acceptance |
-| [BR-463](BR-463.md) | v4 | Qualification pin and pin-only release digest delta | Pending acceptance |
+| Rule                | Version | Scope                                                   | Status             |
+| ------------------- | ------- | ------------------------------------------------------- | ------------------ |
+| [BR-485](BR-485.md) | v1      | Verified immutable checkout pin                         | Pending acceptance |
+| [BR-015](BR-015.md) | v13     | Exact CI form and diagnostic digest                     | Pending acceptance |
+| [BR-151](BR-151.md) | v4      | Unconditional metadata quarantine or confinement        | Pending acceptance |
+| [BR-233](BR-233.md) | v2      | Missing-user check-mode diagnostics                     | Pending acceptance |
+| [BR-341](BR-341.md) | v2      | Privacy environment and workflow expression confinement | Pending acceptance |
+| [BR-347](BR-347.md) | v2      | PR text from stdin event JSON                           | Pending acceptance |
+| [BR-352](BR-352.md) | v2      | Descriptor-based dash recipe transport                  | Pending acceptance |
+| [BR-463](BR-463.md) | v4      | Qualification pin and pin-only release digest delta     | Pending acceptance |
 
 Withdrawn BR-484; next free BR-486, F-063. ADR-013 remains free.

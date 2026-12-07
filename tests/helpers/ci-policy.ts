@@ -83,7 +83,8 @@ export const PRISTINE_COMPARISON = [
 ].join("\n");
 // BR-015 v13 / BR-151 v4: independently pinned exact admitted shell form.
 export const FINAL_GIT_CHECK = readFileSync(
-  "tests/fixtures/ci/final-git-check.sh", "utf8",
+  "tests/fixtures/ci/final-git-check.sh",
+  "utf8",
 ).trimEnd();
 export const FORK_REFUSAL = [
   "printf '%s\\n' 'Fork pull requests do not run the PR Quality Gate; re-push the reviewed change to a same-repository branch.' >&2",
@@ -588,11 +589,16 @@ function validateDependencies(workflow: Workflow): void {
 export function validateWorkflow(workflow: Workflow): void {
   check(workflow.name === "CI", "CI name");
   check(
-    !/pull_request\s*\.\s*(title|body)|toJSON\s*\(\s*github/iu.test(JSON.stringify(workflow)),
+    !/pull_request\s*\.\s*(title|body)|toJSON\s*\(\s*github/iu.test(
+      JSON.stringify(workflow),
+    ),
     "PR text never enters workflow configuration",
   );
   for (const name of ["sonar", "sonar-pr"]) {
-    check(!Object.hasOwn(workflow.jobs[name] ?? {}, "container"), "hosted Sonar jobs have no container");
+    check(
+      !Object.hasOwn(workflow.jobs[name] ?? {}, "container"),
+      "hosted Sonar jobs have no container",
+    );
   }
   validateSecretPlacement(workflow);
   validateHeadRepositoryPlacement(workflow);

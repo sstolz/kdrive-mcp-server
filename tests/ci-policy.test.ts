@@ -1,6 +1,10 @@
 import { checkoutPost } from "./helpers/checkout-post.js";
 import { parse } from "yaml";
-import { checkoutSteps, PREVIOUS_CHECKOUT, exerciseCheckoutPin } from "./helpers/checkout-pin.js";
+import {
+  checkoutSteps,
+  PREVIOUS_CHECKOUT,
+  exerciseCheckoutPin,
+} from "./helpers/checkout-pin.js";
 import { execFileSync, spawnSync } from "node:child_process";
 import {
   chmodSync,
@@ -575,9 +579,13 @@ it("BR-151 pristine export rejects HEAD different from GITHUB_SHA", () => {
 // AC-21: the BR-151 v2 Git-metadata save, comparison and final step.
 const gitTampering: Record<string, (root: string) => void> = {
   "a core.fsmonitor setting": (root) => {
-    execFileSync("git", ["config", "core.fsmonitor", "touch synthetic-execution-marker"], {
-      cwd: root,
-    });
+    execFileSync(
+      "git",
+      ["config", "core.fsmonitor", "touch synthetic-execution-marker"],
+      {
+        cwd: root,
+      },
+    );
   },
   "a post-checkout hook": (root) => {
     writeFileSync(join(root, ".git/hooks/post-checkout"), "#!/bin/sh\n", {
@@ -636,7 +644,10 @@ it("BR-151 v4 export, comparison and final step accept an unchanged checkout", (
     expect(final.stderr).toMatch(/metadata.*unchanged/iu);
     const destination = assertRetainedMove(final, f, before);
     assertExportBytes(f, destination);
-    expect(checkoutPost(f.root, f.runner, join(f.runner, "synthetic-executed")).commands).toEqual([]);
+    expect(
+      checkoutPost(f.root, f.runner, join(f.runner, "synthetic-executed"))
+        .commands,
+    ).toEqual([]);
   }
 });
 
@@ -685,7 +696,10 @@ it.each(metadataCases.map(([name]) => name))(
     expect(final.status).not.toBe(0);
     expect(final.stdout + final.stderr).not.toContain(f.env.GITHUB_SHA);
     assertRetainedMove(final, f, before);
-    expect(checkoutPost(f.root, f.runner, join(f.runner, "synthetic-executed")).commands).toEqual([]);
+    expect(
+      checkoutPost(f.root, f.runner, join(f.runner, "synthetic-executed"))
+        .commands,
+    ).toEqual([]);
     expect(() => lstatSync(join(f.root, ".git"))).toThrow();
     expect(lstatSync(join(f.root, ".git.quarantine"))).toBeDefined();
   },
@@ -704,10 +718,17 @@ it("BR-151 v4 final step falls back when .git.quarantine is occupied", () => {
   expect(() => lstatSync(join(f.root, ".git"))).toThrow();
   expect(existsSync(join(f.root, ".git.quarantine/x"))).toBe(true);
   const destination = assertRetainedMove(final, f, before);
-  expect(checkoutPost(f.root, f.runner, join(f.runner, "synthetic-executed")).commands).toEqual([]);
-  expect(destination).toMatch(new RegExp(`^${f.runner}/git-quarantine\\.[^/]+/\\.git$`, "u"));
+  expect(
+    checkoutPost(f.root, f.runner, join(f.runner, "synthetic-executed"))
+      .commands,
+  ).toEqual([]);
+  expect(destination).toMatch(
+    new RegExp(`^${f.runner}/git-quarantine\\.[^/]+/\\.git$`, "u"),
+  );
   expect(readFileSync(join(f.root, ".git.quarantine/x"), "utf8")).toBe("x\n");
-  expect(readFileSync(join(f.runner, "git-quarantine/occupied"), "utf8")).toBe("retained\n");
+  expect(readFileSync(join(f.runner, "git-quarantine/occupied"), "utf8")).toBe(
+    "retained\n",
+  );
 });
 it("BR-151 v2 final step passes without an export", () => {
   const f = repository();
@@ -739,8 +760,13 @@ it("BR-151 v4 export, comparison and final step accept an unchanged config.workt
   expect(final.stderr).toMatch(/metadata.*unchanged/iu);
   const destination = assertRetainedMove(final, f, before);
   assertExportBytes(f, destination);
-  expect(checkoutPost(f.root, f.runner, join(f.runner, "synthetic-executed")).commands).toEqual([]);
-  expect(readFileSync(join(destination, "config.worktree"), "utf8")).toBe(WORKTREE_CONFIG);
+  expect(
+    checkoutPost(f.root, f.runner, join(f.runner, "synthetic-executed"))
+      .commands,
+  ).toEqual([]);
+  expect(readFileSync(join(destination, "config.worktree"), "utf8")).toBe(
+    WORKTREE_CONFIG,
+  );
 });
 
 const worktreeCases: [
@@ -761,7 +787,8 @@ const worktreeCases: [
     (root) => {
       writeFileSync(
         join(root, ".git/config.worktree"),
-        WORKTREE_CONFIG + "[core]\n\tfsmonitor = touch synthetic-execution-marker\n",
+        WORKTREE_CONFIG +
+          "[core]\n\tfsmonitor = touch synthetic-execution-marker\n",
       );
     },
   ],
@@ -806,7 +833,10 @@ it.each(worktreeCases.map(([name]) => name))(
     expect(final.status).not.toBe(0);
     expect(final.stdout + final.stderr).not.toContain(f.env.GITHUB_SHA);
     assertRetainedMove(final, f, before);
-    expect(checkoutPost(f.root, f.runner, join(f.runner, "synthetic-executed")).commands).toEqual([]);
+    expect(
+      checkoutPost(f.root, f.runner, join(f.runner, "synthetic-executed"))
+        .commands,
+    ).toEqual([]);
     expect(() => lstatSync(join(f.root, ".git"))).toThrow();
     expect(lstatSync(join(f.root, ".git.quarantine"))).toBeDefined();
   },
@@ -1511,7 +1541,9 @@ it.each(Object.keys(acceptanceMutations))(
 );
 
 it("TestBR485_v1_verified_checkout_pin", () => {
-  exerciseCheckoutPin(workflow(), (value) => { validateWorkflow(value as Workflow); });
+  exerciseCheckoutPin(workflow(), (value) => {
+    validateWorkflow(value as Workflow);
+  });
 });
 
 function actualFinal(name: string): string {
@@ -1523,33 +1555,76 @@ function actualFinal(name: string): string {
 function metadataBytes(path: string): unknown {
   const info = lstatSync(path);
   if (info.isSymbolicLink()) return { link: readlinkSync(path) };
-  if (info.isFile()) return { bytes: readFileSync(path).toString("hex"), mode: info.mode & 0o777 };
-  return { mode: info.mode & 0o777, entries: Object.fromEntries(readdirSync(path).sort().map((entry) => [entry, metadataBytes(join(path, entry))])) };
+  if (info.isFile())
+    return {
+      bytes: readFileSync(path).toString("hex"),
+      mode: info.mode & 0o777,
+    };
+  return {
+    mode: info.mode & 0o777,
+    entries: Object.fromEntries(
+      readdirSync(path)
+        .sort()
+        .map((entry) => [entry, metadataBytes(join(path, entry))]),
+    ),
+  };
 }
-function assertRetainedMove(result: { stdout: string; stderr: string }, f: ReturnType<typeof repository>, before: unknown): string {
+function assertRetainedMove(
+  result: { stdout: string; stderr: string },
+  f: ReturnType<typeof repository>,
+  before: unknown,
+): string {
   expect(existsSync(join(f.root, ".git"))).toBe(false);
-  const candidates = [join(f.root, ".git.quarantine"),
-    ...readdirSync(f.runner).filter((name) => name.startsWith("git-quarantine.")).map((name) => join(f.runner, name, ".git")),
-  ].filter((path) => existsSync(path) || (() => { try { return lstatSync(path).isSymbolicLink(); } catch { return false; } })());
-  const destination = candidates.find((path) => JSON.stringify(metadataBytes(path)) === JSON.stringify(before));
+  const candidates = [
+    join(f.root, ".git.quarantine"),
+    ...readdirSync(f.runner)
+      .filter((name) => name.startsWith("git-quarantine."))
+      .map((name) => join(f.runner, name, ".git")),
+  ].filter(
+    (path) =>
+      existsSync(path) ||
+      (() => {
+        try {
+          return lstatSync(path).isSymbolicLink();
+        } catch {
+          return false;
+        }
+      })(),
+  );
+  const destination = candidates.find(
+    (path) => JSON.stringify(metadataBytes(path)) === JSON.stringify(before),
+  );
   expect(destination, result.stderr).toBeDefined();
   const output = result.stdout + result.stderr;
   expect(output).toMatch(/mov|quarantin/iu);
-  expect(output).toContain(destination === join(f.root, ".git.quarantine") ? ".git.quarantine" : destination!);
+  expect(output).toContain(
+    destination === join(f.root, ".git.quarantine")
+      ? ".git.quarantine"
+      : destination!,
+  );
   expect(output).not.toContain(f.env.GITHUB_SHA);
   return destination!;
 }
-function assertExportBytes(f: ReturnType<typeof repository>, destination: string): void {
+function assertExportBytes(
+  f: ReturnType<typeof repository>,
+  destination: string,
+): void {
   for (const name of readdirSync(join(f.runner, "git-meta"))) {
-    expect(metadataBytes(join(destination, name))).toEqual(metadataBytes(join(f.runner, "git-meta", name)));
+    expect(metadataBytes(join(destination, name))).toEqual(
+      metadataBytes(join(f.runner, "git-meta", name)),
+    );
   }
 }
 
 it("TestBR485_v1_verified_checkout_pin directory-wide", () => {
-  const files = readdirSync(".github/workflows").filter((name) => /\.ya?ml$/u.test(name));
+  const files = readdirSync(".github/workflows").filter((name) =>
+    /\.ya?ml$/u.test(name),
+  );
   let total = 0;
   for (const name of files) {
-    const parsed: unknown = parse(readFileSync(join(".github/workflows", name), "utf8"));
+    const parsed: unknown = parse(
+      readFileSync(join(".github/workflows", name), "utf8"),
+    );
     const checkouts = checkoutSteps(parsed);
     total += checkouts.length;
     if (checkouts.length) exerciseCheckoutPin(parsed);
@@ -1557,49 +1632,87 @@ it("TestBR485_v1_verified_checkout_pin directory-wide", () => {
   expect(total).toBe(22);
 });
 it("TestBR015_v13_admits_only_checkout_pin_delta", () => {
-  expect(() => { validateWorkflow(workflow()); }).not.toThrow();
-  for (const pin of [PREVIOUS_CHECKOUT, "actions/checkout@" + "a".repeat(40), "actions/checkout@v7.0.1", "actions/checkout@main", "actions/checkout@3d3c42e"]) {
+  expect(() => {
+    validateWorkflow(workflow());
+  }).not.toThrow();
+  for (const pin of [
+    PREVIOUS_CHECKOUT,
+    "actions/checkout@" + "a".repeat(40),
+    "actions/checkout@v7.0.1",
+    "actions/checkout@main",
+    "actions/checkout@3d3c42e",
+  ]) {
     const altered = workflow();
     for (const step of checkoutSteps(altered)) step.uses = pin;
-    expect(() => { validateWorkflow(altered); }).toThrow();
+    expect(() => {
+      validateWorkflow(altered);
+    }).toThrow();
   }
   const altered = workflow();
   const checkout = checkoutSteps(altered)[0]!;
   Object.assign(checkout.with as object, { "allow-unsafe-pr-checkout": true });
-  expect(() => { validateWorkflow(altered); }).toThrow();
+  expect(() => {
+    validateWorkflow(altered);
+  }).toThrow();
 });
 it("TestBR015_v13_exact_privacy_environment", () => {
   const env = find(workflow(), "privacy-scan", "make privacy-scan").env;
-  expect(Object.keys(env ?? {}).sort()).toEqual(["PRIVACY_DENY_PATTERNS", "PRIVACY_EVENT", "PRIVACY_RANGE_BASE", "PRIVACY_RANGE_HEAD"]);
+  expect(Object.keys(env ?? {}).sort()).toEqual([
+    "PRIVACY_DENY_PATTERNS",
+    "PRIVACY_EVENT",
+    "PRIVACY_RANGE_BASE",
+    "PRIVACY_RANGE_HEAD",
+  ]);
   expect(env).toEqual(PRIVACY_ENV);
-  expect(() => { validateWorkflow(workflow()); }).not.toThrow();
+  expect(() => {
+    validateWorkflow(workflow());
+  }).not.toThrow();
 });
 it("TestBR341_v2_PR_text_never_enters_step_configuration", () => {
-  expect(JSON.stringify(job(workflow(), "privacy-scan"))).not.toMatch(/pull_request\.(title|body)/u);
+  expect(JSON.stringify(job(workflow(), "privacy-scan"))).not.toMatch(
+    /pull_request\.(title|body)/u,
+  );
   for (const field of ["title", "body"]) {
     for (const location of ["env", "run", "with"]) {
       const altered = workflow();
       const step = find(altered, "privacy-scan", "make privacy-scan");
       const expression = "${{ github.event.pull_request." + field + " }}";
       if (location === "run") step.run += expression;
-      else Object.assign(step, { [location]: { ...step.env, SYNTHETIC: expression } });
-      expect(() => { validateWorkflow(altered); }).toThrow();
+      else
+        Object.assign(step, {
+          [location]: { ...step.env, SYNTHETIC: expression },
+        });
+      expect(() => {
+        validateWorkflow(altered);
+      }).toThrow();
     }
   }
 });
 it("TestBR341_v2_workflows_never_embed_PR_text_expressions", () => {
-  const forbidden = /\$\{\{[^}]*?(?:pull_request\s*\.\s*(?:title|body)|toJSON\s*\(\s*github)/iu;
-  for (const file of readdirSync(".github/workflows").filter((name) => /\.ya?ml$/u.test(name))) {
-    expect(readFileSync(join(".github/workflows", file), "utf8")).not.toMatch(forbidden);
+  const forbidden =
+    /\$\{\{[^}]*?(?:pull_request\s*\.\s*(?:title|body)|toJSON\s*\(\s*github)/iu;
+  for (const file of readdirSync(".github/workflows").filter((name) =>
+    /\.ya?ml$/u.test(name),
+  )) {
+    expect(readFileSync(join(".github/workflows", file), "utf8")).not.toMatch(
+      forbidden,
+    );
   }
-  for (const value of ["${{ github.event.pull_request.title }}", "${{ github.event.pull_request.body }}", "${{ toJSON(github.event) }}"]) {
+  for (const value of [
+    "${{ github.event.pull_request.title }}",
+    "${{ github.event.pull_request.body }}",
+    "${{ toJSON(github.event) }}",
+  ]) {
     for (const location of ["run-name", "env", "if"]) {
       const altered = workflow();
-      if (location === "run-name") Object.assign(altered, { "run-name": value });
+      if (location === "run-name")
+        Object.assign(altered, { "run-name": value });
       else if (location === "env") altered.env = { SYNTHETIC: value };
       else job(altered, "lint").if = value;
       expect(JSON.stringify(altered)).toMatch(forbidden);
-      expect(() => { validateWorkflow(altered); }).toThrow();
+      expect(() => {
+        validateWorkflow(altered);
+      }).toThrow();
     }
   }
 });
@@ -1611,9 +1724,12 @@ it("TestBR015_v13_exact_finalizer_contract", () => {
     for (const mutation of ["runner", "container", "shell"]) {
       const altered = workflow();
       if (mutation === "runner") job(altered, name)["runs-on"] = "self-hosted";
-      if (mutation === "container") Object.assign(job(altered, name), { container: "synthetic-image" });
+      if (mutation === "container")
+        Object.assign(job(altered, name), { container: "synthetic-image" });
       if (mutation === "shell") steps(altered, name).at(-1)!.run += "\ntrue";
-      expect(() => { validateWorkflow(altered); }).toThrow();
+      expect(() => {
+        validateWorkflow(altered);
+      }).toThrow();
     }
   }
 });
@@ -1623,16 +1739,30 @@ function postFixture(changed: boolean) {
   const f = repository();
   const marker = join(f.runner, "synthetic-executed");
   const hook = join(f.runner, "synthetic-fsmonitor");
-  writeFileSync(hook, `#!/bin/sh\n: > '${marker}'\nprintf '\\n'\n`, { mode: 0o755 });
+  writeFileSync(hook, `#!/bin/sh\n: > '${marker}'\nprintf '\\n'\n`, {
+    mode: 0o755,
+  });
   expect(bash(PRISTINE_EXPORT, f.root, f.env).status).toBe(0);
   if (changed) f.git("config", "core.fsmonitor", hook);
   const nested = join(f.root, "nested");
   mkdirSync(nested);
   cpSync(join(f.root, ".git"), join(nested, ".git"), { recursive: true });
   execFileSync("git", ["config", "core.fsmonitor", hook], { cwd: nested });
-  execFileSync("git", ["config", "remote.origin.url", "https://synthetic.invalid/module"], { cwd: nested });
-  writeFileSync(join(f.root, ".gitmodules"), '[submodule "nested"]\n\tpath = nested\n\turl = https://synthetic.invalid/module\n');
-  f.git("update-index", "--add", "--cacheinfo", `160000,${f.env.GITHUB_SHA},nested`);
+  execFileSync(
+    "git",
+    ["config", "remote.origin.url", "https://synthetic.invalid/module"],
+    { cwd: nested },
+  );
+  writeFileSync(
+    join(f.root, ".gitmodules"),
+    '[submodule "nested"]\n\tpath = nested\n\turl = https://synthetic.invalid/module\n',
+  );
+  f.git(
+    "update-index",
+    "--add",
+    "--cacheinfo",
+    `160000,${f.env.GITHUB_SHA},nested`,
+  );
   rmSync(marker, { force: true });
   return { ...f, marker };
 }
@@ -1644,7 +1774,9 @@ it("TestBR151_v4_nonwritable_root_is_quarantined_before_checkout_post", () => {
       try {
         if (!writable) {
           chmodSync(f.root, 0o555);
-          expect(() => writeFileSync(join(f.root, "cannot-create"), "x")).toThrow();
+          expect(() => {
+            writeFileSync(join(f.root, "cannot-create"), "x");
+          }).toThrow();
         }
         const final = bash(actualFinal(name), f.root, f.env);
         const post = checkoutPost(f.root, f.runner, f.marker);
@@ -1655,7 +1787,9 @@ it("TestBR151_v4_nonwritable_root_is_quarantined_before_checkout_post", () => {
         expect(final.stderr).toMatch(/metadata.*differs/iu);
         assertRetainedMove(final, f, before);
         expect(statSync(f.root).mode & 0o200).toBe(0o200);
-      } finally { chmodSync(f.root, 0o755); }
+      } finally {
+        chmodSync(f.root, 0o755);
+      }
     }
   }
 });
@@ -1666,14 +1800,17 @@ it("TestBR151_v4_unchanged_comparison_still_quarantines_index_gitlink", () => {
     // the nested repository are added after export.
     assertExportBytes(f, join(f.root, ".git"));
     const unprotected = checkoutPost(f.root, f.runner, f.marker);
-    expect(unprotected.commands.some((args) => args[0] === "submodule")).toBe(true);
+    expect(unprotected.commands.some((args) => args[0] === "submodule")).toBe(
+      true,
+    );
     expect(unprotected.markerAfter).toContain(true);
     expect(existsSync(f.marker)).toBe(true);
     rmSync(f.marker);
     const before = metadataBytes(join(f.root, ".git"));
     const final = bash(actualFinal(name), f.root, f.env);
     const post = checkoutPost(f.root, f.runner, f.marker);
-    expect(post.guard).toBe("skip"); expect(post.commands).toEqual([]);
+    expect(post.guard).toBe("skip");
+    expect(post.commands).toEqual([]);
     expect(existsSync(f.marker)).toBe(false);
     expect(final.status, final.stderr).toBe(0);
     expect(final.stderr).toMatch(/metadata.*unchanged/iu);
@@ -1681,12 +1818,27 @@ it("TestBR151_v4_unchanged_comparison_still_quarantines_index_gitlink", () => {
   }
 });
 
-const failureOutcomes = ["unchanged move", "fallback", "confine", "confinement chmod", "missing", "root chmod", "root chmod and confine", "allocation"] as const;
-function controlledFinalizer(f: ReturnType<typeof postFixture>, outcome: string) {
+const failureOutcomes = [
+  "unchanged move",
+  "fallback",
+  "confine",
+  "confinement chmod",
+  "missing",
+  "root chmod",
+  "root chmod and confine",
+  "allocation",
+] as const;
+function controlledFinalizer(
+  f: ReturnType<typeof postFixture>,
+  outcome: string,
+) {
   const bin = join(f.runner, "double-bin");
   mkdirSync(bin);
   const log = join(f.runner, "operations");
-  const real = (name: string) => execFileSync("/bin/sh", ["-c", `command -v ${name}`], { encoding: "utf8" }).trim();
+  const real = (name: string) =>
+    execFileSync("/bin/sh", ["-c", `command -v ${name}`], {
+      encoding: "utf8",
+    }).trim();
   const scripts: Record<string, string> = {
     mv: `printf 'mv %s\\n' "$*" >> "$OP_LOG"\ncase "$OUTCOME" in\n  confine|'confinement chmod'|'root chmod and confine'|allocation|symlink|dangling|file) exit 1 ;;\n  fallback) test "$4" != .git.quarantine || exit 1 ;;\nesac\nexec '${real("mv")}' "$@"`,
     chmod: `printf 'chmod %s\\n' "$*" >> "$OP_LOG"\ncase "$OUTCOME:$*" in\n 'root chmod:u+w -- .'|'root chmod and confine:u+w -- .'|'confinement chmod:a-rwx -- .git') exit 1 ;;\nesac\nexec '${real("chmod")}' "$@"`,
@@ -1695,96 +1847,151 @@ function controlledFinalizer(f: ReturnType<typeof postFixture>, outcome: string)
   for (const [name, script] of Object.entries(scripts)) {
     writeFileSync(join(bin, name), `#!/bin/sh\n${script}\n`, { mode: 0o755 });
   }
-  return { env: { ...f.env, PATH: `${bin}:${process.env.PATH ?? "/usr/bin:/bin"}`, OUTCOME: outcome, OP_LOG: log },
-    operations: () => readFileSync(log, "utf8").trimEnd().split("\n") };
+  return {
+    env: {
+      ...f.env,
+      PATH: `${bin}:${process.env.PATH ?? "/usr/bin:/bin"}`,
+      OUTCOME: outcome,
+      OP_LOG: log,
+    },
+    operations: () => readFileSync(log, "utf8").trimEnd().split("\n"),
+  };
 }
-it.each(["sonar", "sonar-pr"].flatMap((name) =>
-  [false, true].flatMap((changed) => failureOutcomes.map((outcome) => ({ name, changed, outcome }))),
-))("TestBR151_v4_failed_quarantine_cannot_reach_checkout_post", ({ name, changed, outcome }) => {
-  const f = postFixture(outcome === "unchanged move" ? false : changed);
-  const originalMode = statSync(join(f.root, ".git")).mode & 0o777;
-  const before = metadataBytes(join(f.root, ".git"));
+function prepareFinalizerFailure(
+  f: ReturnType<typeof postFixture>,
+  outcome: string,
+): void {
   if (outcome === "fallback") {
     mkdirSync(join(f.root, ".git.quarantine"));
     writeFileSync(join(f.root, ".git.quarantine/occupied"), "retained\n");
   }
   if (outcome === "missing") rmSync(join(f.root, ".git"), { recursive: true });
-  const control = controlledFinalizer(f, outcome);
+}
+it.each(
+  ["sonar", "sonar-pr"].flatMap((name) =>
+    [false, true].flatMap((changed) =>
+      failureOutcomes.map((outcome) => ({ name, changed, outcome })),
+    ),
+  ),
+)(
+  "TestBR151_v4_failed_quarantine_cannot_reach_checkout_post",
+  ({ name, changed, outcome }) => {
+    const f = postFixture(outcome === "unchanged move" ? false : changed);
+    const originalMode = statSync(join(f.root, ".git")).mode & 0o777;
+    const before = metadataBytes(join(f.root, ".git"));
+    prepareFinalizerFailure(f, outcome);
+    const control = controlledFinalizer(f, outcome);
+    const final = bash(actualFinal(name), f.root, control.env);
+    // Observe post access before changing permissions for byte inspection.
+    const post = checkoutPost(f.root, f.runner, f.marker);
+    const confinement = [
+      "confine",
+      "root chmod and confine",
+      "allocation",
+    ].includes(outcome);
+    const failedProtection =
+      outcome === "confinement chmod" || outcome === "missing";
+    const actuallyChanged = outcome === "unchanged move" ? false : changed;
+    expect(final.status, `${name}/${outcome}: ${final.stderr}`).toBe(
+      actuallyChanged || failedProtection ? 1 : 0,
+    );
+    if (outcome === "missing") {
+      expect(final.stderr).toContain("Git metadata is missing");
+      expect(post.guard).toBe("skip");
+      expect(post.commands).toEqual([]);
+      expect(existsSync(f.marker)).toBe(false);
+    } else {
+      expect(final.stderr).toMatch(
+        actuallyChanged ? /metadata.*differs/iu : /metadata.*unchanged/iu,
+      );
+    }
+    if (confinement) {
+      expect(final.stderr).toMatch(/quarantine.*failed.*confin/isu);
+      expect(final.stderr).not.toMatch(/was moved|moved to/iu);
+      expect(control.operations()).toContain("chmod a-rwx -- .git");
+      expect(statSync(join(f.root, ".git")).mode & 0o777).toBe(0);
+      expect(() => readFileSync(join(f.root, ".git/config"))).toThrow();
+      expect(post.guard).toBe("warning:EACCES");
+      expect(post.commands).toEqual([]);
+      expect(existsSync(f.marker)).toBe(false);
+      chmodSync(join(f.root, ".git"), originalMode);
+      expect(metadataBytes(join(f.root, ".git"))).toEqual(before);
+    } else if (outcome === "confinement chmod") {
+      expect(final.stderr).toContain("quarantine and confinement failed");
+      expect(final.stderr).not.toMatch(/was moved|moved to|was confined/iu);
+      // R-62-01: remaining access is measured, never called confinement.
+      expect(post.commands.length).toBeGreaterThan(0);
+      expect(post.markerAfter).toContain(true);
+      expect(metadataBytes(join(f.root, ".git"))).toEqual(before);
+    } else if (outcome !== "missing") {
+      const destination = assertRetainedMove(final, f, before);
+      expect(post.guard).toBe("skip");
+      expect(post.commands).toEqual([]);
+      expect(existsSync(f.marker)).toBe(false);
+      if (outcome === "fallback") {
+        expect(control.operations()).toContain(
+          `mktemp -d ${f.runner}/git-quarantine.XXXXXX`,
+        );
+        expect(destination).toMatch(/\/git-quarantine\.[^/]+\/\.git$/u);
+        expect(
+          readFileSync(join(f.root, ".git.quarantine/occupied"), "utf8"),
+        ).toBe("retained\n");
+      }
+    }
+    const operations = control.operations();
+    expect(operations[0]).toBe("chmod u+w -- .");
+    if (outcome.startsWith("root chmod"))
+      expect(final.stderr).toMatch(/root.*chmod.*fail/iu);
+    if (outcome === "allocation")
+      expect(operations).toContain(
+        `mktemp -d ${f.runner}/git-quarantine.XXXXXX`,
+      );
+    expect(final.stdout + final.stderr).not.toContain(f.env.GITHUB_SHA);
+  },
+);
+function assertAtypicalMetadata(name: string, shape: string): void {
+  const f = postFixture(true);
+  const external = join(f.runner, "external-metadata");
+  cpSync(join(f.root, ".git"), external, { recursive: true });
+  const before = metadataBytes(external);
+  const mode = statSync(external).mode;
+  rmSync(join(f.root, ".git"), { recursive: true });
+  if (shape === "file")
+    writeFileSync(join(f.root, ".git"), "synthetic regular metadata\n");
+  else
+    symlinkSync(
+      shape === "dangling" ? join(f.runner, "absent-target") : external,
+      join(f.root, ".git"),
+    );
+  const original = metadataBytes(join(f.root, ".git"));
+  const control = controlledFinalizer(f, shape);
   const final = bash(actualFinal(name), f.root, control.env);
-  // Observe post access before changing permissions for byte inspection.
   const post = checkoutPost(f.root, f.runner, f.marker);
-  const confinement = ["confine", "root chmod and confine", "allocation"].includes(outcome);
-  const failedProtection = outcome === "confinement chmod" || outcome === "missing";
-  const actuallyChanged = outcome === "unchanged move" ? false : changed;
-  expect(final.status, `${name}/${outcome}: ${final.stderr}`).toBe(actuallyChanged || failedProtection ? 1 : 0);
-  if (outcome === "missing") {
-    expect(final.stderr).toContain("Git metadata is missing");
-    expect(post.guard).toBe("skip"); expect(post.commands).toEqual([]);
-    expect(existsSync(f.marker)).toBe(false);
-  } else {
-    expect(final.stderr).toMatch(actuallyChanged ? /metadata.*differs/iu : /metadata.*unchanged/iu);
-  }
-  if (confinement) {
-    expect(final.stderr).toMatch(/quarantine.*failed.*confin/isu);
-    expect(final.stderr).not.toMatch(/was moved|moved to/iu);
-    expect(control.operations()).toContain("chmod a-rwx -- .git");
-    expect(statSync(join(f.root, ".git")).mode & 0o777).toBe(0);
-    expect(() => readFileSync(join(f.root, ".git/config"))).toThrow();
-    expect(post.guard).toBe("warning:EACCES"); expect(post.commands).toEqual([]);
-    expect(existsSync(f.marker)).toBe(false);
-    chmodSync(join(f.root, ".git"), originalMode);
-    expect(metadataBytes(join(f.root, ".git"))).toEqual(before);
-  } else if (outcome === "confinement chmod") {
-    expect(final.stderr).toContain("quarantine and confinement failed");
-    expect(final.stderr).not.toMatch(/was moved|moved to|was confined/iu);
-    // R-62-01: remaining access is measured, never called confinement.
+  expect(final.status).not.toBe(0);
+  expect(final.stderr).toContain("quarantine and confinement failed");
+  expect(final.stderr).not.toMatch(
+    /was moved|moved to|was confined|metadata is missing/iu,
+  );
+  expect(
+    control.operations().filter((line) => line.startsWith("chmod ")),
+  ).toEqual(["chmod u+w -- ."]);
+  expect(metadataBytes(join(f.root, ".git"))).toEqual(original);
+  expect(metadataBytes(external)).toEqual(before);
+  expect(statSync(external).mode).toBe(mode);
+  if (shape === "symlink") {
+    // R-62-01: external metadata remains reachable after failed quarantine.
     expect(post.commands.length).toBeGreaterThan(0);
     expect(post.markerAfter).toContain(true);
-    expect(metadataBytes(join(f.root, ".git"))).toEqual(before);
-  } else if (outcome !== "missing") {
-    const destination = assertRetainedMove(final, f, before);
-    expect(post.guard).toBe("skip"); expect(post.commands).toEqual([]);
+  } else {
+    expect(post.guard).toBe(shape === "file" ? "warning:ENOTDIR" : "skip");
+    expect(post.commands).toEqual([]);
     expect(existsSync(f.marker)).toBe(false);
-    if (outcome === "fallback") {
-      expect(control.operations()).toContain(`mktemp -d ${f.runner}/git-quarantine.XXXXXX`);
-      expect(destination).toMatch(/\/git-quarantine\.[^/]+\/\.git$/u);
-      expect(readFileSync(join(f.root, ".git.quarantine/occupied"), "utf8")).toBe("retained\n");
-    }
   }
-  const operations = control.operations();
-  expect(operations[0]).toBe("chmod u+w -- .");
-  if (outcome.startsWith("root chmod")) expect(final.stderr).toMatch(/root.*chmod.*fail/iu);
-  if (outcome === "allocation") expect(operations).toContain(`mktemp -d ${f.runner}/git-quarantine.XXXXXX`);
-  expect(final.stdout + final.stderr).not.toContain(f.env.GITHUB_SHA);
-});
+}
 it("TestBR151_v4_atypical_metadata_reports_unconfined_failure", () => {
   for (const name of ["sonar", "sonar-pr"]) {
     for (const shape of ["symlink", "dangling", "file"]) {
-      const f = postFixture(true);
-      const external = join(f.runner, "external-metadata");
-      cpSync(join(f.root, ".git"), external, { recursive: true });
-      const before = metadataBytes(external); const mode = statSync(external).mode;
-      rmSync(join(f.root, ".git"), { recursive: true });
-      if (shape === "file") writeFileSync(join(f.root, ".git"), "synthetic regular metadata\n");
-      else symlinkSync(shape === "dangling" ? join(f.runner, "absent-target") : external, join(f.root, ".git"));
-      const original = metadataBytes(join(f.root, ".git"));
-      const control = controlledFinalizer(f, shape);
-      const final = bash(actualFinal(name), f.root, control.env);
-      const post = checkoutPost(f.root, f.runner, f.marker);
-      expect(final.status).not.toBe(0);
-      expect(final.stderr).toContain("quarantine and confinement failed");
-      expect(final.stderr).not.toMatch(/was moved|moved to|was confined|metadata is missing/iu);
-      expect(control.operations().filter((line) => line.startsWith("chmod "))).toEqual(["chmod u+w -- ."]);
-      expect(metadataBytes(join(f.root, ".git"))).toEqual(original);
-      expect(metadataBytes(external)).toEqual(before); expect(statSync(external).mode).toBe(mode);
-      if (shape === "symlink") {
-        // R-62-01: external metadata remains reachable after failed quarantine.
-        expect(post.commands.length).toBeGreaterThan(0);
-        expect(post.markerAfter).toContain(true);
-      } else {
-        expect(post.guard).toBe(shape === "file" ? "warning:ENOTDIR" : "skip");
-        expect(post.commands).toEqual([]); expect(existsSync(f.marker)).toBe(false);
-      }
+      assertAtypicalMetadata(name, shape);
     }
   }
 });

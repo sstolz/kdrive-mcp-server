@@ -241,11 +241,16 @@ function assertReleasePinDelta(): void {
   const release = readFileSync(".github/workflows/release.yml", "utf8");
   const pin = "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1";
   expect(release.split(pin)).toHaveLength(6);
-  const restored = release.replaceAll(pin, "actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683");
+  const restored = release.replaceAll(
+    pin,
+    "actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+  );
   expect(createHash("sha256").update(restored).digest("hex")).toBe(
     "1d9e7e028235ea6736a538d82a065748fe3b59f5831892dded5f4cc6a9d85fcf",
   );
-  expect(createHash("sha256").update(release).digest("hex")).toBe("b40769cfbde71e0286e22d2a5726e023627a13c9019c91a1c264208064f382f3");
+  expect(createHash("sha256").update(release).digest("hex")).toBe(
+    "b40769cfbde71e0286e22d2a5726e023627a13c9019c91a1c264208064f382f3",
+  );
 }
 it("BR-463 v4 release workflow admits only five checkout pin substitutions", () => {
   assertReleasePinDelta();
@@ -314,7 +319,9 @@ it("TestBR015_v13_admits_only_checkout_pin_delta", async () => {
   expect(digest).toBe(
     "427a1c2be09b7392932db3e5c61631552a8d84c7945081fede0db783b1558dad",
   );
-  expect(() => { validatePolicy({ "share-diagnostic.yml": original }); }).not.toThrow();
+  expect(() => {
+    validatePolicy({ "share-diagnostic.yml": original });
+  }).not.toThrow();
   const modified = { ...object(original), name: "Changed diagnostic" };
   vi.resetModules();
   vi.doMock("../../scripts/share-diagnostic/workflow.ts", () => ({

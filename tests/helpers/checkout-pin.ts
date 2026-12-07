@@ -9,7 +9,8 @@ export function checkoutSteps(value: unknown): Record<string, unknown>[] {
   if (!value || typeof value !== "object") return [];
   const entry = value as Record<string, unknown>;
   return [
-    ...(typeof entry.uses === "string" && entry.uses.startsWith("actions/checkout@")
+    ...(typeof entry.uses === "string" &&
+    entry.uses.startsWith("actions/checkout@")
       ? [entry]
       : []),
     ...Object.values(entry).flatMap(checkoutSteps),
@@ -27,20 +28,41 @@ export function assertVerifiedCheckout(value: unknown): void {
   }
 }
 
-export function exerciseCheckoutPin(value: unknown, validate?: (value: unknown) => void): void {
+export function exerciseCheckoutPin(
+  value: unknown,
+  validate?: (value: unknown) => void,
+): void {
   assertVerifiedCheckout(value);
-  if (validate) expect(() => { validate(value); }).not.toThrow();
-  for (const pin of [PREVIOUS_CHECKOUT, "actions/checkout@" + "a".repeat(40),
-    "actions/checkout@3d3c42e", "actions/checkout@v7.0.1", "actions/checkout@main"]) {
+  if (validate)
+    expect(() => {
+      validate(value);
+    }).not.toThrow();
+  for (const pin of [
+    PREVIOUS_CHECKOUT,
+    "actions/checkout@" + "a".repeat(40),
+    "actions/checkout@3d3c42e",
+    "actions/checkout@v7.0.1",
+    "actions/checkout@main",
+  ]) {
     const altered = structuredClone(value);
     for (const step of checkoutSteps(altered)) step.uses = pin;
-    expect(() => { assertVerifiedCheckout(altered); }).toThrow();
-    if (validate) expect(() => { validate(altered); }).toThrow();
+    expect(() => {
+      assertVerifiedCheckout(altered);
+    }).toThrow();
+    if (validate)
+      expect(() => {
+        validate(altered);
+      }).toThrow();
   }
   const unsafe = structuredClone(value);
   for (const step of checkoutSteps(unsafe)) {
     Object.assign(step.with as object, { "allow-unsafe-pr-checkout": true });
   }
-  expect(() => { assertVerifiedCheckout(unsafe); }).toThrow();
-  if (validate) expect(() => { validate(unsafe); }).toThrow();
+  expect(() => {
+    assertVerifiedCheckout(unsafe);
+  }).toThrow();
+  if (validate)
+    expect(() => {
+      validate(unsafe);
+    }).toThrow();
 }
