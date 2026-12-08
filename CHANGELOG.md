@@ -12,7 +12,7 @@ User-facing changes follow Keep a Changelog and Semantic Versioning.
 
 ### Fixed
 
-- #190 / F-063 v1 (pending acceptance): in `proxy` mode, an error while completing a CIMD document fetch (such as a failing logger) now answers every waiting authorize request with 500 `server_error`, frees the fetch slot and deadline timer at once, and no longer leaves an unhandled rejection that could end the process.
+- #190 / F-063 v1 (accepted 2026-12-08 on main `8eadbd8`; [#190 acceptance](https://github.com/sstolz/kdrive-mcp-server/issues/190#issuecomment-7500878174)): in `proxy` mode, an error while completing a CIMD document fetch (such as a failing logger) now answers every waiting authorize request with 500 `server_error`, frees the fetch slot and deadline timer at once, and no longer leaves an unhandled rejection that could end the process.
 
 ## [1.1.0] - 2026-12-06
 

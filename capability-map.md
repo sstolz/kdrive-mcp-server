@@ -359,11 +359,11 @@ on actual main `570c4b2` on 2026-11-15 (#4 comment
 
 ## Accepted — CIMD document handling hardened
 
-Provisional, pending acceptance: [BR-486 v1](business-rules/BR-486.md) of
+[BR-486 v1](business-rules/BR-486.md) of
 [F-063 v1](features/F-063-cimd-completion-errors.md) (#190) extends this scope:
 an error while completing a document fetch answers every waiting authorize
 request with 500 `server_error`, frees the fetch slot and deadline timer, keeps
-a validated cache entry and leaves no unhandled rejection.
+a validated cache entry and leaves no unhandled rejection. Accepted on main `8eadbd8` on 2026-12-08 ([#190 acceptance](https://github.com/sstolz/kdrive-mcp-server/issues/190#issuecomment-7500878174)).
 
 BR-306 v3 and BR-394 v3 extend this accepted scope with terminal status-101
 handling; these F-052 versions were accepted on main `019f0f5` on 2026-11-25 ([#72 acceptance](https://github.com/sstolz/kdrive-mcp-server/issues/72#issuecomment-7147678234)).
