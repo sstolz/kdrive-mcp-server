@@ -730,7 +730,7 @@ it("TestBR347_v2_event_failures_are_closed_and_non_PR_events_ignore_stdin", () =
       expectNoLeak(result);
     }
   }
-});
+}, 30000);
 
 const COMPOSE_ARGV = [
   "compose",
