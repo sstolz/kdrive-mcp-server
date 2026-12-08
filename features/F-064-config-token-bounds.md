@@ -2,7 +2,7 @@
 id: F-064
 title: Issued access tokens always fit bearer admission
 ticket: "#191"
-status: ready-for-freeze
+status: frozen
 version: 1
 ---
 
@@ -11,7 +11,8 @@ version: 1
 Author: Claude Opus 5.5 (effort unknown), spec phase, 2026-12-08.
 Base: branch `feat/191-config-token-bounds` (main `a791e62`).
 IDs: F-064; BR-487 v1 and BR-488 v1 (new); BR-133 v3, BR-138 v2 and BR-023
-v5 (version bumps); BR-158 v1, BR-296, BR-300 and BR-305 cited, unchanged;
+v5 (version bumps); BR-134, BR-158 v1, BR-296, BR-300, BR-301 and BR-305 cited,
+unchanged;
 AC-01–AC-12. No ADR: a startup check, an identity bound and a claim
 projection, all cheap to reverse. Next free IDs checked on the base
 (`business-rules/`, `docs/spec-index.md`): F-064, BR-487.
@@ -195,8 +196,9 @@ BR-138 v2 removes claims that cannot authorize; no check is added to
   from a code or a refresh, including families stored before v2; the stored
   identity is not changed. Verified by: AC-01, AC-02, AC-10, AC-12.
 
-BR-158 v1 (4,096-byte admission), BR-296 (binding strings), BR-300 (stored
-identity) and BR-305 (CIMD client ID syntax) apply unchanged. BR-023 v5 adds
+BR-134 and BR-301 (authorization on the stored identity), BR-158 v1
+(4,096-byte admission), BR-296 (binding strings), BR-300 (stored identity)
+and BR-305 (CIMD client ID syntax) apply unchanged. BR-023 v5 adds
 the bounds of BR-487 and BR-488 to the configuration bounds.
 
 Derivation of the constants (all checked in the code, see Context): 198 =
@@ -338,6 +340,14 @@ result that is not an error.
   allowlist no token has either claim (BR-138 v1 test unchanged). Verified
   by: `BR-138 v2 AC-10 optional email claims are emitted only within their
   allowance` in `tests/auth/proxy-token.test.ts`.
+- **AC-11** (BR-487 v1, pure function) — Given the BR-487 module, When it is
+  called for the four CIMD × email combinations with the test URLs, Then it
+  returns the rooms of the table above, `Tmax(2,923)` = 4,096 and
+  `Tmax(2,924)` = 4,097; and a token signed by `signAccessToken` with a
+  43-character `kid` and a payload of 2,923 bytes is 4,096 bytes long.
+  Verified by: `BR-487 AC-11 the budget function matches the compact
+  serialization` in `tests/auth/token-budget.test.ts`.
+
 - **AC-12** (BR-487 v1, BR-138 v2, BR-134, BR-301) — Given `httpFixture`
   in proxy mode with short URLs, no subject allowlist and
   `OAUTH_ALLOWED_EMAILS` holding one 254-byte address accepted by the BR-023
@@ -349,13 +359,6 @@ result that is not an error.
   email alone survives the projection). Verified by: `BR-487 AC-12 an
   email-only allowlist at the entry bound keeps its claims and opens MCP`
   in `tests/http/token-budget.test.ts`.
-- **AC-11** (BR-487 v1, pure function) — Given the BR-487 module, When it is
-  called for the four CIMD × email combinations with the test URLs, Then it
-  returns the rooms of the table above, `Tmax(2,923)` = 4,096 and
-  `Tmax(2,924)` = 4,097; and a token signed by `signAccessToken` with a
-  43-character `kid` and a payload of 2,923 bytes is 4,096 bytes long.
-  Verified by: `BR-487 AC-11 the budget function matches the compact
-  serialization` in `tests/auth/token-budget.test.ts`.
 
 Test-first: AC-04–AC-10 fail on the base (the configurations load, the
 subjects are accepted, the `sub` values are accepted, the email claims are
@@ -506,6 +509,11 @@ retained:
    type, so it has no import cycle with the proxy
    (`191-spec-review-3-claude`, minor, retained).
 
+4. Position named: end of `validateAuthenticatedHttp`, before
+   `requireCredentials` (BR-487, BR-488).
+5. AC-02 states `MCP_PUBLIC_URL`; AC-02, AC-05 and AC-06 name their test
+   files.
+
 Decision pass `191-spec-decision-1-fable` (approve, four minor findings),
 all retained:
 
@@ -521,9 +529,11 @@ all retained:
    Changed line with an upgrade note, mirrored in `docs/oauth-proxy.md`.
 
 Out-of-scope remark of the decision pass (a `"` in the `publicUrl` host may
-malform `WWW-Authenticate`) is checked by the orchestrator and, if
-confirmed, filed as a separate issue.
-4. Position named: end of `validateAuthenticatedHttp`, before
-   `requireCredentials` (BR-487, BR-488).
-5. AC-02 states `MCP_PUBLIC_URL`; AC-02, AC-05 and AC-06 name their test
-   files.
+malform `WWW-Authenticate`) was confirmed by the orchestrator in the
+code and filed as #202.
+
+Confirmation `191-spec-review-4-claude` (changes, two minor editorial
+findings), both retained: the decision-pass block now follows the review-1
+list; BR-134 and BR-301 join the IDs line and the unchanged-BR paragraph;
+AC-12 moved after AC-11. The fixes only reorder and list text; the
+orchestrator froze the spec on them (#191 freeze comment).
