@@ -818,8 +818,12 @@ describe("F-064 BR-138 v2 email claim projection", () => {
     expect("email" in claims).toBe(false);
     expect("email_verified" in claims).toBe(false);
     // BR-300 unchanged: the stored family identity still holds the email.
-    expect(JSON.stringify(proxyStateSnapshot(h.proxy))).toContain(
-      JSON.stringify(EMAIL257).slice(1, -1),
+    // Only `families` is searched: the consumed code also holds it (BR-300).
+    const { families } = proxyStateSnapshot(h.proxy) as {
+      families: { identity: { email?: unknown } }[];
+    };
+    expect(families.map((family) => family.identity.email)).toContain(
+      EMAIL257,
     );
   });
 });
