@@ -54,6 +54,8 @@ export interface FixtureOptions {
   gate?: HttpHandlerOptions["gate"];
   /** Receives a clone of every response `send` returns, with its target. */
   observe?: (response: Response, target: string) => Promise<void>;
+  /** F-064: the CIMD test seam passed to `HttpHandlerOptions`. */
+  clientMetadataSeam?: HttpHandlerOptions["clientMetadataSeam"];
 }
 
 export type Fixture = Awaited<ReturnType<typeof httpFixture>>;
@@ -168,6 +170,9 @@ export async function httpFixture(options: FixtureOptions = {}) {
     randomBytes: counterRandom(),
     ...(logger === undefined ? {} : { logger }),
     ...(options.gate === undefined ? {} : { gate: options.gate }),
+    ...(options.clientMetadataSeam === undefined
+      ? {}
+      : { clientMetadataSeam: options.clientMetadataSeam }),
   };
   const handler = createHttpHandler(handlerOptions);
   const defaultHost = options.insecure ? "127.0.0.1:3000" : HOST;
@@ -496,15 +501,20 @@ export interface LoggedIn {
 /**
  * The browser side of one login: consent approval and the simulated upstream
  * redirect, run through the handler. Returns the final redirect to the client.
+ * F-064: `upstreamIssuer` sets the fake discovery document's issuer and the
+ * ID token `iss`.
  */
 export async function browserLogin(
   f: Fixture,
   authorizeUrl: string,
   claims: Record<string, unknown> = {},
   tokenFields: Record<string, unknown> = {},
+  upstreamIssuer = UPSTREAM,
 ): Promise<URL> {
   const upstream = f.upstream;
   if (!upstream) throw new Error("no upstream");
+  if (upstreamIssuer !== UPSTREAM)
+    upstream.metadata = upstreamMetadata({ issuer: upstreamIssuer });
   const url = new URL(authorizeUrl);
   const authorize = await f.send("GET", `${url.pathname}${url.search}`);
   const page = await authorize.text();
@@ -528,7 +538,7 @@ export async function browserLogin(
       access_token: "SYNTHETIC-UPSTREAM-ACCESS",
       ...tokenFields,
       id_token: await signIdToken(f.idKey, {
-        iss: UPSTREAM,
+        iss: upstreamIssuer,
         aud: UPSTREAM_CLIENT,
         sub: "user-1",
         nonce,
@@ -538,7 +548,7 @@ export async function browserLogin(
       }),
     },
   };
-  upstream.metadata = upstreamMetadata();
+  upstream.metadata = upstreamMetadata({ issuer: upstreamIssuer });
   const done = await f.send(
     "GET",
     `/mcp/oauth/callback?${new URLSearchParams({
@@ -555,6 +565,7 @@ export async function oauthLogin(
   f: Fixture,
   claims: Record<string, unknown> = {},
   tokenFields: Record<string, unknown> = {},
+  upstreamIssuer = UPSTREAM,
 ): Promise<LoggedIn> {
   const registration = await f.send("POST", "/mcp/oauth/register", {
     headers: { "content-type": "application/json" },
@@ -578,6 +589,7 @@ export async function oauthLogin(
     }).toString()}`,
     claims,
     tokenFields,
+    upstreamIssuer,
   );
   const token = await f.send("POST", "/mcp/oauth/token", {
     headers: { "content-type": "application/x-www-form-urlencoded" },

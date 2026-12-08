@@ -8,6 +8,13 @@ import {
 } from "node:fs/promises";
 import fs from "node:fs/promises";
 import { syntheticPem } from "./helpers/proxy.js";
+import { runMain } from "./helpers/main.js";
+import { stateBinding } from "../src/auth/proxy/binding.js";
+import { loadSigningKey, signAccessToken } from "../src/auth/proxy/keys.js";
+import {
+  MAX_PAYLOAD_BYTES,
+  tokenBudget,
+} from "../src/auth/proxy/token-budget.js";
 import { readBoundedFile } from "../src/config-files.js";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -2357,3 +2364,166 @@ it.each(
     }
   },
 );
+
+// F-064: BR-487 token budget and BR-488 subject allowance (BR-023 v5).
+describe("F-064 BR-487 and BR-488 proxy token bounds", () => {
+  const SUB257 = `"\\é${"x".repeat(249)}`;
+  const ac01 = (extra: number) => ({
+    ...proxy,
+    MCP_PUBLIC_URL: "https://mcp.test/mcp",
+    OAUTH_ALLOWED_SUBJECTS: SUB257,
+    OAUTH_ALLOWED_EMAILS: "someone@example.com",
+    OAUTH_ISSUER: `https://idp.test/${"a".repeat(2154 + extra)}`,
+  });
+  const ac02 = (extra: number) => ({
+    ...proxy,
+    MCP_PUBLIC_URL: "https://mcp.test/mcp",
+    OAUTH_ALLOWED_CLIENT_ID_ORIGINS: "https://client.example.com",
+    OAUTH_ALLOWED_SUBJECTS: SUB257,
+    OAUTH_ISSUER: `https://idp.test/${"a".repeat(1461 + extra)}`,
+  });
+  const ac05 = {
+    ...proxy,
+    OAUTH_ISSUER: "https://idp.test",
+  };
+
+  it("BR-487 AC-04 one byte over the budget refuses startup", async () => {
+    expect(Buffer.byteLength(ac01(0).OAUTH_ISSUER)).toBe(2171);
+    expect(Buffer.byteLength(ac02(0).OAUTH_ISSUER)).toBe(1478);
+    await expect(load(ac01(0))).resolves.toBeDefined();
+    await expect(load(ac02(0))).resolves.toBeDefined();
+    await expect(load(ac01(1))).rejects.toMatchObject(
+      error("LIMIT_EXCEEDED", "oauthIssuer"),
+    );
+    await expect(load(ac02(1))).rejects.toMatchObject(
+      error("LIMIT_EXCEEDED", "oauthIssuer"),
+    );
+    await expect(load(ac01(1))).rejects.toBeInstanceOf(ConfigurationError);
+
+    const run = await runMain({
+      argv: [],
+      env: { ...base, ...ac01(1) },
+      lookup: undefined,
+      connect: undefined,
+    });
+    expect(run.stderr()).toBe(
+      "Configuration error [LIMIT_EXCEEDED] (oauthIssuer).\n",
+    );
+    expect(run.exits).toEqual([1]);
+    expect(run.handle).toBeUndefined();
+    expect(run.stdout()).toBe("");
+  });
+
+  it("BR-487 AC-05 the refusal names publicUrl when the public URL dominates", async () => {
+    const publicUrl = `https://mcp.test/${"a".repeat(1224)}`;
+    expect(Buffer.byteLength(publicUrl)).toBe(1241);
+    await expect(
+      load({ ...ac05, MCP_PUBLIC_URL: publicUrl }),
+    ).resolves.toBeDefined();
+    await expect(
+      load({ ...ac05, MCP_PUBLIC_URL: `${publicUrl}a` }),
+    ).rejects.toMatchObject(error("LIMIT_EXCEEDED", "publicUrl"));
+  });
+
+  it("BR-487 AC-06 the budget measures canonical and escaped binding strings", async () => {
+    const publicUrl = "https://mcp.test/mcp";
+    const issuerOf = (n: number) => `https://idp.test/${"é".repeat(n)}`;
+    const budgetOf = (n: number) =>
+      tokenBudget({
+        ...stateBinding({ publicUrl, oauthIssuer: issuerOf(n) }),
+        clientIdOrigins: false,
+        emails: false,
+      });
+    let n = 0;
+    while (budgetOf(n).payloadBytes <= MAX_PAYLOAD_BYTES) n += 1;
+    expect(n).toBe(408);
+    expect(budgetOf(408).payloadBytes).toBe(2929);
+    expect(budgetOf(407).payloadBytes).toBe(2923);
+    expect(budgetOf(407).payloadBytes).toBe(481 + 6 * 407);
+    expect(Buffer.byteLength(issuerOf(408))).toBeLessThanOrEqual(4096);
+    const env = (count: number) => ({
+      ...ac05,
+      MCP_PUBLIC_URL: publicUrl,
+      OAUTH_ISSUER: issuerOf(count),
+    });
+    await expect(load(env(408))).rejects.toMatchObject(
+      error("LIMIT_EXCEEDED", "oauthIssuer"),
+    );
+    await expect(load(env(407))).resolves.toBeDefined();
+
+    // A `"` survives in a WHATWG host and costs two bytes in the payload.
+    const quoted = stateBinding({
+      publicUrl: 'https://mc"p.test/mcp',
+      oauthIssuer: "https://idp.test",
+    });
+    expect(quoted.issuer).toBe('https://mc"p.test/mcp');
+    const key = loadSigningKey(new TextEncoder().encode(syntheticPem()));
+    const clientId = `https://client.example.com/${"c".repeat(1024 - 27)}`;
+    expect(Buffer.byteLength(clientId)).toBe(1024);
+    const token = await signAccessToken(key, {
+      iss: quoted.issuer,
+      sub: SUB257,
+      upstream_iss: quoted.upstreamIssuer,
+      aud: quoted.audience,
+      client_id: clientId,
+      iat: 1_800_000_000,
+      exp: 1_800_003_600,
+      jti: "j".repeat(22),
+      email: `"é${"x".repeat(238)}@example.com`,
+      email_verified: false,
+    });
+    const payload = Buffer.from(token.split(".")[1] ?? "", "base64url");
+    const budget = tokenBudget({
+      ...quoted,
+      clientIdOrigins: true,
+      emails: true,
+    });
+    expect(budget.payloadBytes).toBe(payload.length);
+    expect(Buffer.byteLength(token)).toBe(budget.tokenBytes);
+  });
+
+  it("BR-488 AC-07 proxy-mode subject entries are bounded by the sub allowance", async () => {
+    const cases: Array<[string, boolean]> = [
+      ["x".repeat(255), true],
+      ["x".repeat(256), false],
+      [`"${"x".repeat(254)}`, false],
+      [`"${"x".repeat(253)}`, true],
+      [`${"é".repeat(127)}x`, true],
+    ];
+    for (const [subject, accepted] of cases) {
+      const loading = load({ ...proxy, OAUTH_ALLOWED_SUBJECTS: subject });
+      if (accepted) await expect(loading, subject).resolves.toBeDefined();
+      else
+        await expect(loading, subject).rejects.toMatchObject(
+          error("LIMIT_EXCEEDED", "oauthAllowedSubjects"),
+        );
+    }
+    await expect(
+      load({
+        ...proxy,
+        OAUTH_ALLOWED_SUBJECTS: "x".repeat(256),
+        OAUTH_ISSUER: `https://idp.test/${"a".repeat(3000)}`,
+      }),
+    ).rejects.toMatchObject(error("LIMIT_EXCEEDED", "oauthAllowedSubjects"));
+  });
+
+  it("BR-488 AC-08 delegate modes keep the 1,024-byte subject bound and no token budget", async () => {
+    const publicUrl = `https://service.example/${"a".repeat(2000 - 24)}`;
+    const issuer = `https://issuer.example/${"b".repeat(2000 - 23)}`;
+    expect(Buffer.byteLength(publicUrl)).toBe(2000);
+    expect(Buffer.byteLength(issuer)).toBe(2000);
+    const env = (subject: string) => ({
+      ...http,
+      MCP_PUBLIC_URL: publicUrl,
+      OAUTH_ISSUER: issuer,
+      OAUTH_ALLOWED_SUBJECTS: subject,
+    });
+    await expect(load(env("x".repeat(1024)))).resolves.toBeDefined();
+    await expect(
+      load({ ...env("x".repeat(1024)), OAUTH_MODE: "delegate-static" }),
+    ).resolves.toBeDefined();
+    await expect(load(env("x".repeat(1025)))).rejects.toMatchObject(
+      error("LIMIT_EXCEEDED", "oauthAllowedSubjects"),
+    );
+  });
+});
