@@ -348,9 +348,14 @@ AC-11 fails until the module exists.
 - **Transformation:** each becomes a JSON string member of the payload.
 - **Consumer:** the BR-487 check, which must measure the same strings.
   It measures the `{ issuer, audience, upstreamIssuer }` object returned by
-  `stateBinding()` itself, with `canonical()`, moved unchanged to a module
-  that both `src/auth/proxy/proxy.ts` and the configuration check import;
-  no second derivation exists, so the two cannot diverge. AC-06 compares the
+  `stateBinding()` itself, with `canonical()`, moved with an unchanged body
+  to a module that both `src/auth/proxy/proxy.ts` and the configuration
+  check import. That module declares its own input type, `{ publicUrl,
+  oauthIssuer, oauthAudience? }` (structurally a subset of
+  `EffectiveProxyConfig`), so it imports nothing from the proxy; the check
+  passes `values.publicUrl`, `values.oauthIssuer` and `values.oauthAudience`
+  after `validateIssuerAudience`. No second derivation exists, so the two
+  cannot diverge. AC-06 compares the
   budget with a real signature.
 
 **Identity → issued token (callback → code or family → `issue()`).**
@@ -447,7 +452,9 @@ retained:
    (2,923) succeeds, with the public URL stated.
 3. The budget check measures the result of `stateBinding()` itself, moved
    to a shared module (Handoffs, AC-06; wording settled after
-   `191-spec-review-2-claude`).
+   `191-spec-review-2-claude`); the shared module declares its own input
+   type, so it has no import cycle with the proxy
+   (`191-spec-review-3-claude`, minor, retained).
 4. Position named: end of `validateAuthenticatedHttp`, before
    `requireCredentials` (BR-487, BR-488).
 5. AC-02 states `MCP_PUBLIC_URL`; AC-02, AC-05 and AC-06 name their test
