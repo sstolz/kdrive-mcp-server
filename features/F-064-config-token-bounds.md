@@ -285,8 +285,8 @@ result that is not an error.
   the smallest count over 2,923) loading fails with `LIMIT_EXCEEDED` naming
   `oauthIssuer`, and with n = 407 (`Pmax` 2,923) it succeeds; the test
   derives n from the BR-487 function and asserts these values. The binding
-  strings the check measures are produced by the same function that
-  `stateBinding()` uses (see Handoffs). And When the public URL's host contains
+  strings the check measures are the result of `stateBinding()` itself
+  (see Handoffs). And When the public URL's host contains
   a `"` (`https://mc"p.test/mcp`), Then `cs` counts it as two bytes: the pure
   function's `Pmax` equals the payload length of a token signed by
   `signAccessToken` with those binding strings and the worst-case values.
@@ -347,10 +347,11 @@ AC-11 fails until the module exists.
   and `stateBinding()`, which fix `issuer`, `audience`, `upstreamIssuer`.
 - **Transformation:** each becomes a JSON string member of the payload.
 - **Consumer:** the BR-487 check, which must measure the same strings.
-  It obtains them from the one function that `stateBinding()` also calls
-  (canonical WHATWG form, trailing slashes removed), moved to a module both
-  import, so the two cannot diverge; AC-06 compares the budget with a real
-  signature.
+  It measures the `{ issuer, audience, upstreamIssuer }` object returned by
+  `stateBinding()` itself, with `canonical()`, moved unchanged to a module
+  that both `src/auth/proxy/proxy.ts` and the configuration check import;
+  no second derivation exists, so the two cannot diverge. AC-06 compares the
+  budget with a real signature.
 
 **Identity → issued token (callback → code or family → `issue()`).**
 
@@ -444,8 +445,9 @@ retained:
    justify the residual risk by its two preconditions.
 2. AC-06 counts: `Pmax` = 481 + 6n; n = 408 (2,929) fails and n = 407
    (2,923) succeeds, with the public URL stated.
-3. One shared function produces the binding strings for `stateBinding()`
-   and the budget check (Handoffs, AC-06).
+3. The budget check measures the result of `stateBinding()` itself, moved
+   to a shared module (Handoffs, AC-06; wording settled after
+   `191-spec-review-2-claude`).
 4. Position named: end of `validateAuthenticatedHttp`, before
    `requireCredentials` (BR-487, BR-488).
 5. AC-02 states `MCP_PUBLIC_URL`; AC-02, AC-05 and AC-06 name their test
