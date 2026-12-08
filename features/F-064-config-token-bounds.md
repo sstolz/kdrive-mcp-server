@@ -163,16 +163,16 @@ BR-138 v2 removes claims that cannot authorize; no check is added to
   `Pmax` > 2,923) loading fails with `LIMIT_EXCEEDED`, naming `oauthIssuer`
   when `cs(upstreamIssuer)` > `cs(issuer)` + `cs(audience)` and `publicUrl`
   otherwise; the process writes `Configuration error [LIMIT_EXCEEDED]
-  (<setting>).` to stderr and exits 1. The check runs in the cross-field
-  phase after every existing `proxy`-mode check and after BR-488. Invariant:
+  (<setting>).` to stderr and exits 1. The check runs at the end of
+  `validateAuthenticatedHttp`, after BR-488 and before `requireCredentials`. Invariant:
   under an accepted configuration, every access token the proxy issues
   (authorization code or refresh, `iat` < 10^10) is at most 4,096 bytes, so
   BR-158 never refuses it for its length. Verified by: AC-01–AC-06, AC-11.
 - **BR-488 v1** — In `proxy` mode, configuration loading fails with
   `LIMIT_EXCEEDED` naming `oauthAllowedSubjects` when an
   `oauthAllowedSubjects` entry has `cs(entry)` > 257, the bound of BR-133 v3.
-  The check runs in the cross-field phase after the existing `proxy`-mode
-  checks and before BR-487. In `delegate` and `delegate-static` modes the
+  The check runs at the end of `validateAuthenticatedHttp`, after the
+  existing `proxy`-mode checks, before BR-487 and before `requireCredentials`. In `delegate` and `delegate-static` modes the
   BR-023 entry bound of 1,024 bytes applies alone. Verified by: AC-07, AC-08.
 - **BR-133 v3** — v2 holds, except that the upstream `sub` must also satisfy
   `cs(sub)` ≤ 257 (a nonempty string of at most 255 UTF-8 bytes in which
@@ -239,7 +239,8 @@ result that is not an error.
   composition (`tests/helpers/http.ts`) with `clientMetadataSeam`
   (`scriptedResolver`, `allowEveryAddress`, the CIMD test CA) and a
   `startDocumentServer` document server (`tests/helpers/cimd.ts`), proxy
-  mode with `OAUTH_ALLOWED_CLIENT_ID_ORIGINS` = the document server origin,
+  mode with `MCP_PUBLIC_URL` = `https://mcp.test/mcp`,
+  `OAUTH_ALLOWED_CLIENT_ID_ORIGINS` = the document server origin,
   `OAUTH_ALLOWED_SUBJECTS` = `SUB257`, no email allowlist, and
   `OAUTH_ISSUER` = `https://idp.test/` + `a` × 1,461 (1,478 bytes, so
   `Pmax` = 2,923), When a CIMD client whose ID is a 1,024-byte URL on that
@@ -249,7 +250,8 @@ result that is not an error.
   (`exchange`), Then both access tokens are exactly 4,096 bytes, carry the
   1,024-byte `client_id` and no `email` or `email_verified`, and every MCP
   step succeeds as in AC-01. Verified by: `BR-487 AC-02 a CIMD boundary
-  token over sockets opens MCP and calls a tool`.
+  token over sockets opens MCP and calls a tool` in
+  `tests/http/token-budget.test.ts`.
 - **AC-03** (BR-487 v1, BR-158 v1) — Given the default `httpFixture`
   (short URLs, sub `user-1`) with `OAUTH_ALLOWED_EMAILS` =
   `user@example.com`, When `oauthLogin` runs with `email`
@@ -273,19 +275,23 @@ result that is not an error.
   `MCP_PUBLIC_URL` = `https://mcp.test/` + `a` × 1,224 (1,241 bytes), When
   loading runs, Then it succeeds; When `MCP_PUBLIC_URL` has one more `a`,
   Then it fails with `LIMIT_EXCEEDED` naming `publicUrl`. Verified by:
-  `BR-487 AC-05 the refusal names publicUrl when the public URL dominates`.
+  `BR-487 AC-05 the refusal names publicUrl when the public URL dominates`
+  in `tests/config.test.ts`.
 - **AC-06** (BR-487 v1, canonical and escaped values) — Given proxy mode as
-  in AC-05 with a short public URL, When `OAUTH_ISSUER` is
-  `https://idp.test/` followed by `é` characters whose raw length is within
-  4,096 bytes but whose percent-encoded canonical form makes `Pmax` 2,924,
-  Then loading fails with `LIMIT_EXCEEDED` naming `oauthIssuer`, and with
-  one `é` fewer it succeeds when `Pmax` ≤ 2,923 (the test computes the
-  counts from the BR-487 function). And When the public URL's host contains
+  in AC-05 with `MCP_PUBLIC_URL` = `https://mcp.test/mcp`, When
+  `OAUTH_ISSUER` is `https://idp.test/` followed by n `é` characters, whose
+  raw length is within 4,096 bytes but whose percent-encoded canonical form
+  counts 6 bytes each (`Pmax` = 481 + 6n), Then with n = 408 (`Pmax` 2,929,
+  the smallest count over 2,923) loading fails with `LIMIT_EXCEEDED` naming
+  `oauthIssuer`, and with n = 407 (`Pmax` 2,923) it succeeds; the test
+  derives n from the BR-487 function and asserts these values. The binding
+  strings the check measures are produced by the same function that
+  `stateBinding()` uses (see Handoffs). And When the public URL's host contains
   a `"` (`https://mc"p.test/mcp`), Then `cs` counts it as two bytes: the pure
   function's `Pmax` equals the payload length of a token signed by
   `signAccessToken` with those binding strings and the worst-case values.
   Verified by: `BR-487 AC-06 the budget measures canonical and escaped
-  binding strings`.
+  binding strings` in `tests/config.test.ts`.
 - **AC-07** (BR-488 v1) — Given proxy mode with otherwise valid settings,
   When `OAUTH_ALLOWED_SUBJECTS` is each of: `x` × 255; `x` × 256; `"` + `x` ×
   254; `"` + `x` × 253; `é` × 127 + `x`, Then loading succeeds, fails with
@@ -341,9 +347,10 @@ AC-11 fails until the module exists.
   and `stateBinding()`, which fix `issuer`, `audience`, `upstreamIssuer`.
 - **Transformation:** each becomes a JSON string member of the payload.
 - **Consumer:** the BR-487 check, which must measure the same strings.
-  It derives them with the same rules as `stateBinding()` from the effective
-  configuration (canonical WHATWG form, trailing slashes removed); AC-06
-  compares the function with a real signature.
+  It obtains them from the one function that `stateBinding()` also calls
+  (canonical WHATWG form, trailing slashes removed), moved to a module both
+  import, so the two cannot diverge; AC-06 compares the budget with a real
+  signature.
 
 **Identity → issued token (callback → code or family → `issue()`).**
 
@@ -392,8 +399,9 @@ AC-11 fails until the module exists.
   values and existing delegate configurations would break.
 - **`sub` allowance by JSON size, not by character class.** Chosen: `cs(sub)`
   ≤ 257, which accepts every `sub` of 255 bytes without JSON escapes (all
-  realistic subjects; OIDC Core limits `sub` to 255 ASCII characters) and
-  charges each escape against the same allowance. Rejected: reserving the
+  realistic subjects) and charges each escape against the same allowance.
+  OIDC Core allows 255 ASCII characters, including `"` and `\`, so v3 does
+  refuse some conforming subjects: those whose escapes push `cs` over 257. Rejected: reserving the
   6 × 255 + 2 worst case (leaves no room with emails or CIMD); rejecting all
   escaped characters (a larger change in accepted identities).
 - **Email claims projected, not refused.** See the owner decision below.
@@ -402,8 +410,10 @@ AC-11 fails until the module exists.
   still yield, on refresh under a configuration near the boundary, a token
   over 4,096 bytes, answered 401 as today. Rewriting or purging stored
   families would need a data-deletion authorization and a grant-path check
-  would make the ticket security-sensitive; the realistic threat is nil
-  because such a `sub` violates OIDC Core. Families whose stored email or
+  would add a refusal on the grant path. The risk is accepted because no
+  such subject is known from real providers and because it needs both a
+  stored `sub` with `cs` > 257 and a configuration within `cs(sub)` − 257
+  bytes of the boundary. Families whose stored email or
   `email_verified` exceeds the allowance are covered by the projection.
 - **`iat` digits.** The 116-byte constant assumes 10-digit `iat` and `exp`;
   that holds until 2286-11-20 and for every test clock in the repository.
@@ -426,4 +436,17 @@ None.
 
 ## Stress-test
 
-pending review
+Review `191-spec-review-1-claude` (approve, five minor findings), all
+retained:
+
+1. The OIDC Core claim was wrong: a 255-character ASCII `sub` with `"` or
+   `\` conforms. Decisions now say v3 refuses such conforming subjects and
+   justify the residual risk by its two preconditions.
+2. AC-06 counts: `Pmax` = 481 + 6n; n = 408 (2,929) fails and n = 407
+   (2,923) succeeds, with the public URL stated.
+3. One shared function produces the binding strings for `stateBinding()`
+   and the budget check (Handoffs, AC-06).
+4. Position named: end of `validateAuthenticatedHttp`, before
+   `requireCredentials` (BR-487, BR-488).
+5. AC-02 states `MCP_PUBLIC_URL`; AC-02, AC-05 and AC-06 name their test
+   files.
