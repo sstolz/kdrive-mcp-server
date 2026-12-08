@@ -782,3 +782,46 @@ async function competingCodeFailures(consumed: boolean) {
   expect(h.logs).toEqual([GRANT_REFUSED]);
   if (consumed) expect((await h.refresh(done.client, token)).status).toBe(200);
 }
+
+// F-064: BR-138 v2 emits the optional email claims only within their allowance.
+describe("F-064 BR-138 v2 email claim projection", () => {
+  it("BR-138 v2 AC-10 optional email claims are emitted only within their allowance", async () => {
+    const EMAIL256 = `"é${"x".repeat(238)}@example.com`;
+    const EMAIL257 = `"é${"x".repeat(239)}@example.com`;
+    expect(Buffer.byteLength(JSON.stringify(EMAIL256))).toBe(256);
+    expect(Buffer.byteLength(JSON.stringify(EMAIL257))).toBe(257);
+    const h = await harness({ emails: ["owner@example.test"] });
+    const issued = async (claims: Record<string, unknown>) => {
+      const done = await h.login(undefined, claims);
+      const body = json(await h.redeem(done));
+      return {
+        done,
+        claims: decodeJwt(body.access_token as string),
+        refresh: body.refresh_token as string,
+      };
+    };
+    const first = await issued({ email: EMAIL256, email_verified: true });
+    expect(first.claims.email).toBe(EMAIL256);
+    expect(first.claims.email_verified).toBe(true);
+    const second = await issued({ email: EMAIL257, email_verified: true });
+    expect("email" in second.claims).toBe(false);
+    expect("email_verified" in second.claims).toBe(false);
+    const third = await issued({
+      email: "user@example.com",
+      email_verified: "true",
+    });
+    expect(third.claims.email).toBe("user@example.com");
+    expect("email_verified" in third.claims).toBe(false);
+
+    const refreshed = json(await h.refresh(second.done.client, second.refresh));
+    const claims = decodeJwt(refreshed.access_token as string);
+    expect("email" in claims).toBe(false);
+    expect("email_verified" in claims).toBe(false);
+    // BR-300 unchanged: the stored family identity still holds the email.
+    // Only `families` is searched: the consumed code also holds it (BR-300).
+    const { families } = proxyStateSnapshot(h.proxy) as {
+      families: { identity: { email?: unknown } }[];
+    };
+    expect(families.map((family) => family.identity.email)).toContain(EMAIL257);
+  });
+});

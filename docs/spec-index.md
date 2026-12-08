@@ -102,6 +102,7 @@ override the current Docker-only development contract.
 | F-061 | #78       | `features/F-061-acceptance-tooling-hardening.md`        | Done v1, accepted on main cda1b0e (2026-12-07); BR-213 v4, BR-215/287 v3, BR-276/460 v2 and BR-483 v1 active; BR-203 v3 unchanged                                                                                                                                                                                                                        |
 | F-062 | #79       | `features/F-062-ci-diagnostics-hardening.md`            | Done v1, accepted on main c3e7760 (2026-12-07); BR-485 v1, BR-015 v13, BR-151/463 v4 and BR-233/341/347/352 v2 active                                                                                                                                                                                                                                    |
 | F-063 | #190      | `features/F-063-cimd-completion-errors.md`              | Done v1, accepted on main 8eadbd8 (2026-12-08); BR-486 v1 active; BR-170 v1 and BR-309 v2 unchanged                                                                                                                                                                                                                                                      |
+| F-064 | #191      | `features/F-064-config-token-bounds.md`                 | Frozen v1; BR-487 and BR-488 v1, BR-133 v3, BR-138 v2 and BR-023 v5 pending acceptance; BR-134, BR-158 v1, BR-296, BR-300, BR-301 and BR-305 unchanged                                                                                                                                                                                                   |
 
 Version history: [v1 immutable snapshot](../features/history/F-001-v1.md),
 [v2 immutable snapshot](../features/history/F-001-v2.md),
@@ -443,4 +444,20 @@ New
 completion frees the slot and the deadline timer, answers every waiting
 authorize request with 500 `server_error` (BR-170 v1) and leaves no unhandled
 rejection. BR-170 v1 and BR-309 v2 are cited and unchanged. No ADR.
-Next free IDs: **F-064, BR-487, ADR-013** (recheck on main before freeze/PR).
+Next free IDs after F-063 were **F-064, BR-487, ADR-013**.
+
+## F-064 v1 — Issued access tokens always fit bearer admission (#191)
+
+[F-064 v1](../features/F-064-config-token-bounds.md) is frozen.
+Implementation records are pending actual-main acceptance: new
+[BR-487 v1](../business-rules/BR-487.md) and
+[BR-488 v1](../business-rules/BR-488.md);
+[BR-133 v3](../business-rules/BR-133.md),
+[BR-138 v2](../business-rules/BR-138.md) and
+[BR-023 v5](../business-rules/BR-023.md). In `proxy` mode startup refuses a
+configuration whose worst-case access token exceeds 4,096 bytes and a subject
+entry over the 257-byte JSON `sub` allowance; the callback refuses such a
+`sub`; `email` and `email_verified` are emitted only within their allowances.
+BR-134, BR-158 v1, BR-296, BR-300, BR-301 and BR-305 are cited and unchanged.
+No ADR. Next free IDs: **F-065, BR-489, ADR-013** (recheck on main before
+freeze/PR).

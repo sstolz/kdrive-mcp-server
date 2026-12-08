@@ -322,6 +322,17 @@ Accepted on actual main `14f5266` on 2026-11-15 (#49 comment `6893052881`).
 
 ## Accepted — OAuth proxy admission and grant handling hardened
 
+Provisional, pending acceptance: [BR-487 v1](business-rules/BR-487.md),
+[BR-488 v1](business-rules/BR-488.md), [BR-133 v3](business-rules/BR-133.md),
+[BR-138 v2](business-rules/BR-138.md) and [BR-023 v5](business-rules/BR-023.md)
+of [F-064 v1](features/F-064-config-token-bounds.md) (#191) extend this scope:
+in `proxy` mode every access token issued under an accepted configuration fits
+the 4,096-byte bearer admission limit; startup refuses a configuration whose
+worst-case token does not fit, naming `publicUrl` or `oauthIssuer`, and a
+subject entry over the 257-byte JSON `sub` allowance; the callback refuses a
+`sub` over that allowance; `email` is emitted only within 256 JSON bytes and
+`email_verified` only beside it and only when boolean.
+
 BR-127 v2 and BR-143 v5 tighten registration and capacity-event behavior
 under F-052; these versions were accepted on main `019f0f5` on 2026-11-25 ([#72 acceptance](https://github.com/sstolz/kdrive-mcp-server/issues/72#issuecomment-7147678234)).
 

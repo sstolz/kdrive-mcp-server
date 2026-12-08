@@ -2,6 +2,13 @@ import { isAbsolute, resolve } from "node:path";
 import { isIP } from "node:net";
 import { parseTrustedProxy } from "./ip-address.js";
 import { trimAsciiListEntry, removeTerminalSlashes } from "./config-text.js";
+import { stateBinding } from "./auth/proxy/binding.js";
+import {
+  EMAIL_ENTRY_MAX_BYTES,
+  SUB_ALLOWANCE,
+  jsonStringBytes,
+  tokenBudget,
+} from "./auth/proxy/token-budget.js";
 import {
   budget,
   controls,
@@ -23,7 +30,7 @@ const entryBounds: Partial<Record<Setting, number>> = {
   deny: 1024,
   inviteDomains: 253,
   oauthAllowedSubjects: 1024,
-  oauthAllowedEmails: 254,
+  oauthAllowedEmails: EMAIL_ENTRY_MAX_BYTES,
   oauthAllowedRedirectUris: 4096,
 };
 const stringBounds: Partial<Record<Setting, number>> = {
@@ -478,7 +485,30 @@ function validateAuthenticatedHttp(values: Source, selected: Selected): void {
     required(values, "oauthAllowedRedirectUris");
     validateStateFile(values);
     validateClientIdOrigins(values);
+    validateSubjectAllowance(values);
+    validateTokenBudget(values);
   } else rejectExplicit(selected, proxyKeys);
+}
+/** BR-488 v1: every subject entry fits the BR-133 v3 `sub` allowance. */
+function validateSubjectAllowance(values: Source): void {
+  const subjects = values.oauthAllowedSubjects as readonly string[];
+  if (subjects.some((subject) => jsonStringBytes(subject) > SUB_ALLOWANCE))
+    fail("LIMIT_EXCEEDED", "oauthAllowedSubjects");
+}
+/** BR-487 v1: the worst-case issued access token fits bearer admission. */
+function validateTokenBudget(values: Source): void {
+  const nonempty = (key: Setting) =>
+    ((values[key] as readonly string[] | undefined) ?? []).length > 0;
+  const token = tokenBudget({
+    ...stateBinding({
+      publicUrl: values.publicUrl as string,
+      oauthIssuer: values.oauthIssuer as string,
+      oauthAudience: values.oauthAudience as string,
+    }),
+    clientIdOrigins: nonempty("oauthAllowedClientIdOrigins"),
+    emails: nonempty("oauthAllowedEmails"),
+  });
+  if (!token.fits) fail("LIMIT_EXCEEDED", token.setting);
 }
 /** BR-291: no origin equals the origin of `publicUrl` or `oauthIssuer`. */
 function validateClientIdOrigins(values: Source): void {

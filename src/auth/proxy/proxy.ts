@@ -17,8 +17,14 @@ import {
   type MetadataRefusal,
   type ResolvedCimdClient,
 } from "./client-metadata.js";
+import { stateBinding } from "./binding.js";
 import { createClientMetadataFetch } from "./client-metadata-fetch.js";
 import { loadSigningKey, signAccessToken } from "./keys.js";
+import {
+  EMAIL_ALLOWANCE,
+  SUB_ALLOWANCE,
+  jsonStringBytes,
+} from "./token-budget.js";
 import { langParameter, pageLanguage, type Language } from "./language.js";
 import {
   consentPage,
@@ -30,7 +36,6 @@ import { redirectMatches } from "./redirect.js";
 import {
   clientIdle,
   familyExpired,
-  type OAuthStateBinding,
   type OAuthStateStore,
   type StoredClient,
   type StoredFamily,
@@ -358,19 +363,9 @@ function isLoopbackRedirect(uri: string): boolean {
   );
 }
 
-function canonical(url: string): string {
-  // eslint-disable-next-line sonarjs/super-linear-regex -- F-011: applied only to short, locally bounded strings
-  return new URL(url).href.replace(/\/+$/u, "");
-}
-
-/** BR-296: the exact issuer, audience and upstream strings the proxy uses for its tokens. */
-export function stateBinding(config: EffectiveProxyConfig): OAuthStateBinding {
-  return {
-    issuer: canonical(config.publicUrl),
-    audience: config.oauthAudience ?? config.publicUrl,
-    upstreamIssuer: canonical(config.oauthIssuer),
-  };
-}
+// F-064: `stateBinding()` lives in `./binding.js`, shared with the BR-487
+// configuration check.
+export { stateBinding };
 
 const snapshots = new WeakMap<OAuthProxy, () => unknown>();
 
@@ -1501,7 +1496,9 @@ export function createOAuthProxy(options: OAuthProxyOptions): OAuthProxy {
         (typeof payload.nbf !== "number" || payload.nbf > seconds)) ||
       typeof sub !== "string" ||
       sub === "" ||
-      Buffer.byteLength(sub) > 255
+      Buffer.byteLength(sub) > 255 ||
+      // BR-133 v3: every JSON escape counts against the same allowance.
+      jsonStringBytes(sub) > SUB_ALLOWANCE
     )
       return undefined;
     return { sub, email: payload.email, emailVerified: payload.email_verified };
@@ -1745,9 +1742,15 @@ export function createOAuthProxy(options: OAuthProxyOptions): OAuthProxy {
       exp: iat + ACCESS_TTL_SECONDS,
       jti: random(16),
     };
-    if (emailsEnabled && typeof identity.email === "string") {
+    // BR-138 v2: the optional members only within their allowance; the
+    // stored identity is unchanged.
+    if (
+      emailsEnabled &&
+      typeof identity.email === "string" &&
+      jsonStringBytes(identity.email) <= EMAIL_ALLOWANCE
+    ) {
       payload.email = identity.email;
-      if (identity.emailVerified !== undefined)
+      if (typeof identity.emailVerified === "boolean")
         payload.email_verified = identity.emailVerified;
     }
     const accessToken = await signAccessToken(key, payload);

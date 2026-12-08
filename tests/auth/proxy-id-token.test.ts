@@ -415,3 +415,33 @@ it("BR-133 v2 AC-07 a shared fetch fails for every waiter and both bounds count 
   ).toBe(true);
   expect(h.upstream.count("get", "/jwks")).toBe(2);
 });
+
+// F-064: the `sub` allowance of BR-133 v3 counts every JSON escape.
+describe("F-064 BR-133 v3 sub allowance", () => {
+  it("BR-133 v3 AC-09 the sub allowance counts JSON escapes", async () => {
+    const SUB257 = `"\\é${"x".repeat(249)}`;
+    const over = [
+      `"${"x".repeat(254)}`,
+      `\u0001${"x".repeat(250)}`,
+      `\ud800${"x".repeat(250)}`,
+    ];
+    const sizes = (value: string) => [
+      Buffer.byteLength(value),
+      Buffer.byteLength(JSON.stringify(value)),
+    ];
+    expect(over.map(sizes)).toEqual([
+      [255, 258],
+      [251, 258],
+      [253, 258],
+    ]);
+    expect(sizes(SUB257)).toEqual([253, 257]);
+    const h = await harness({ subjects: [...over, SUB257] });
+    for (const sub of over)
+      rejected(await attempt(h, (n) => h.idToken(n, { sub })));
+    expect(
+      (await attempt(h, (n) => h.idToken(n, { sub: SUB257 }))).searchParams.get(
+        "code",
+      ),
+    ).not.toBeNull();
+  });
+});
