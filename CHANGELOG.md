@@ -6,11 +6,15 @@ User-facing changes follow Keep a Changelog and Semantic Versioning.
 
 ### Changed
 
+- #191 / F-064 v1 (pending acceptance): in `proxy` mode, startup now refuses with `LIMIT_EXCEEDED` a configuration whose worst-case access token exceeds 4,096 bytes (naming `publicUrl` or `oauthIssuer`) and an `OAUTH_ALLOWED_SUBJECTS` entry whose JSON size exceeds 257 bytes; the callback refuses an upstream `sub` whose JSON size exceeds 257 bytes. Upgrade note: a `proxy` deployment that started before may now refuse to start (long URLs combined with CIMD origins or an email allowlist, or subject entries of 256 to 1,024 bytes); a user whose `sub` exceeds the allowance can no longer log in through the proxy. See [docs/oauth-proxy.md](docs/oauth-proxy.md#access-token-size-budget-f-064-pending-acceptance).
+
 - #79 / F-062 v1 (accepted 2026-12-07 on main `c3e7760`; [#79 acceptance](https://github.com/sstolz/kdrive-mcp-server/issues/79#issuecomment-7477178229)): pin checkout to the verified revision, keep PR text out of workflow configuration through stdin event transport, unconditionally quarantine or confine Git metadata before checkout cleanup, and correct optional-runner check-mode diagnostics.
 
 - #78 / F-061 v1 (accepted 2026-12-07 on main `cda1b0e`; [#78 acceptance](https://github.com/sstolz/kdrive-mcp-server/issues/78#issuecomment-7466642504)): harden acceptance timing, recording name-leak checks, setup-failure reporting, isolated upload rehearsals and launcher metadata validation; bound timeout rehearsals and correct current evidence citations.
 
 ### Fixed
+
+- #191 / F-064 v1 (pending acceptance): in `proxy` mode, every access token the token endpoint issues under an accepted configuration now fits the 4,096-byte bearer admission limit, so a successful login or refresh is no longer followed by 401 `invalid_token`; `email` is emitted only when its JSON size is at most 256 bytes and `email_verified` only beside it and only when boolean.
 
 - #190 / F-063 v1 (accepted 2026-12-08 on main `8eadbd8`; [#190 acceptance](https://github.com/sstolz/kdrive-mcp-server/issues/190#issuecomment-7500878174)): in `proxy` mode, an error while completing a CIMD document fetch (such as a failing logger) now answers every waiting authorize request with 500 `server_error`, frees the fetch slot and deadline timer at once, and no longer leaves an unhandled rejection that could end the process.
 

@@ -54,6 +54,68 @@ both OpenID Connect discovery paths. It is not an OpenID provider configuration
 (it lacks required members such as `jwks_uri`), so a strict OIDC client may
 reject the alias; owner acceptance should attribute such a failure to this.
 
+## Access-token size budget (F-064, pending acceptance)
+
+The MCP endpoint refuses a bearer token longer than 4,096 bytes (BR-158). In
+`proxy` mode the server checks at startup that every access token it can issue
+fits that limit ([BR-487](../business-rules/BR-487.md)), so a token endpoint
+200 is not followed by a 401 for the token's length.
+
+- **Budget.** With `cs(v)` the UTF-8 byte length of `v` as a JSON string
+  (quotes and escapes included), the largest payload is
+  `Pmax = 116 + cs(issuer) + cs(audience) + cs(upstreamIssuer) + C + 257 + E`
+  and the largest token `Tmax = 198 + ceil(4 × Pmax / 3)`. Startup is refused
+  when `Tmax` > 4,096 (equivalently `Pmax` > 2,923).
+- **Inputs.** `issuer` and `audience` are the canonical `MCP_PUBLIC_URL`
+  (counted twice), `upstreamIssuer` the canonical `OAUTH_ISSUER`; canonical
+  means the WHATWG serialization without trailing slashes, so non-ASCII
+  characters count as their percent-encoded or Punycode form. `C` is 1,026
+  when `OAUTH_ALLOWED_CLIENT_ID_ORIGINS` is nonempty (a CIMD client ID of up to
+  1,024 bytes) and 45 otherwise; `E` is 288 when `OAUTH_ALLOWED_EMAILS` is
+  nonempty and 0 otherwise; 257 is the `sub` allowance.
+- **Room left for the three URL strings** (`cs(issuer) + cs(audience) +
+cs(upstreamIssuer)`):
+
+  | CIMD origins | Email allowlist | Room (bytes) | Longest equal URLs (bytes each) |
+  | ------------ | --------------- | ------------ | ------------------------------- |
+  | empty        | empty           | 2,505        | 833                             |
+  | empty        | nonempty        | 2,217        | 737                             |
+  | nonempty     | empty           | 1,524        | 506                             |
+  | nonempty     | nonempty        | 1,236        | 410                             |
+
+- **Diagnostic.** `Configuration error [LIMIT_EXCEEDED] (oauthIssuer).` when
+  `cs(upstreamIssuer)` is larger than `cs(issuer) + cs(audience)`, otherwise
+  `Configuration error [LIMIT_EXCEEDED] (publicUrl).`; the process exits 1
+  before any listener opens. Shorten the named URL, or empty the CIMD origin
+  list or the email allowlist.
+- **Subject bound.** The proxy accepts an upstream ID-token `sub` only when
+  `cs(sub)` ≤ 257: at most 255 UTF-8 bytes, each JSON-escaped character
+  (`"`, `\`, control characters, lone surrogates) spending its extra bytes from
+  the same allowance ([BR-133 v3](../business-rules/BR-133.md)). Any other
+  `sub` ends the login with `error=server_error`. In `proxy` mode an
+  `OAUTH_ALLOWED_SUBJECTS` entry with `cs` > 257 refuses startup with
+  `Configuration error [LIMIT_EXCEEDED] (oauthAllowedSubjects).`
+  ([BR-488](../business-rules/BR-488.md)); `delegate` and `delegate-static`
+  keep the 1,024-byte entry bound.
+- **Email claims.** An issued token carries `email` only when its `cs` is at
+  most 256 (the `OAUTH_ALLOWED_EMAILS` entry bound plus 2), and
+  `email_verified` only beside it and only when boolean
+  ([BR-138 v2](../business-rules/BR-138.md)). Authorization still uses the
+  stored identity, and every allowlisted address fits the allowance, so an
+  allowlisted user keeps both claims.
+- **Residual risk.** A refresh family stored before this version whose `sub`
+  has `cs` > 257 can still yield, under a configuration near the limit, a
+  token over 4,096 bytes, answered 401 as before.
+
+**Upgrade note.** A deployment that started before may now refuse to start:
+a `proxy` configuration over the worst-case room, even if its real tokens fit
+(for example three 850-byte URLs), or a subject entry of 256 to 1,024 bytes or
+with `cs` > 257. A user whose `sub` has `cs` > 257 can no longer log in
+through the proxy and cannot be allowlisted. Adding the first CIMD origin or
+email entry to a configuration near the limit fails naming `publicUrl` or
+`oauthIssuer`, not the setting that changed: shorten that URL or keep the
+list empty.
+
 ## Code refusal events (F-036, accepted 2026-11-15)
 
 [F-036 v1](../features/F-036-refused-code-event.md),
