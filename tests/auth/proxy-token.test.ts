@@ -822,8 +822,6 @@ describe("F-064 BR-138 v2 email claim projection", () => {
     const { families } = proxyStateSnapshot(h.proxy) as {
       families: { identity: { email?: unknown } }[];
     };
-    expect(families.map((family) => family.identity.email)).toContain(
-      EMAIL257,
-    );
+    expect(families.map((family) => family.identity.email)).toContain(EMAIL257);
   });
 });
