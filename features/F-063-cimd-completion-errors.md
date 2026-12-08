@@ -2,7 +2,7 @@
 id: F-063
 title: CIMD completion errors reach the authorize request
 ticket: "#190"
-status: frozen
+status: done
 version: 1
 ---
 
@@ -16,6 +16,9 @@ cheap to reverse. Next free IDs checked on the base (`business-rules/`,
 `docs/spec-index.md`, F-062 allocation note): F-063, BR-486.
 
 ## Context
+
+This version was accepted on main `8eadbd8` on 2026-12-08
+([#190 acceptance](https://github.com/sstolz/kdrive-mcp-server/issues/190#issuecomment-7500878174)).
 
 F-028 (#3) and F-033 (#26) let a `proxy`-mode server resolve Client ID
 Metadata Documents (CIMD) for authorization requests. Concurrent requests for

@@ -101,7 +101,7 @@ override the current Docker-only development contract.
 | F-059 | #75       | `features/F-059-info-real-acceptance.md`                | Done v1, accepted on main 992e141 (2026-12-05); BR-479–BR-481 v1, BR-464 v5, BR-467 v6 and BR-472 v7 active; file/folder/received qualified, cleanup clean                                                                                                                                                                                               |
 | F-061 | #78       | `features/F-061-acceptance-tooling-hardening.md`        | Done v1, accepted on main cda1b0e (2026-12-07); BR-213 v4, BR-215/287 v3, BR-276/460 v2 and BR-483 v1 active; BR-203 v3 unchanged                                                                                                                                                                                                                        |
 | F-062 | #79       | `features/F-062-ci-diagnostics-hardening.md`            | Done v1, accepted on main c3e7760 (2026-12-07); BR-485 v1, BR-015 v13, BR-151/463 v4 and BR-233/341/347/352 v2 active                                                                                                                                                                                                                                    |
-| F-063 | #190      | `features/F-063-cimd-completion-errors.md`              | Frozen v1; BR-486 v1 pending acceptance; BR-170 v1 and BR-309 v2 unchanged                                                                                                                                                                                                                                                                               |
+| F-063 | #190      | `features/F-063-cimd-completion-errors.md`              | Done v1, accepted on main 8eadbd8 (2026-12-08); BR-486 v1 active; BR-170 v1 and BR-309 v2 unchanged                                                                                                                                                                                                                                                      |
 
 Version history: [v1 immutable snapshot](../features/history/F-001-v1.md),
 [v2 immutable snapshot](../features/history/F-001-v2.md),
@@ -436,8 +436,9 @@ Withdrawn BR-484; next free IDs after F-062 were BR-486, F-063. ADR-013 remains 
 
 ## F-063 v1 — CIMD completion errors reach the authorize request (#190)
 
-[F-063 v1](../features/F-063-cimd-completion-errors.md) is frozen.
-Implementation records are pending actual-main acceptance: new
+[F-063 v1](../features/F-063-cimd-completion-errors.md) is done.
+Accepted on main `8eadbd8` on 2026-12-08 ([#190 acceptance](https://github.com/sstolz/kdrive-mcp-server/issues/190#issuecomment-7500878174)).
+New
 [BR-486 v1](../business-rules/BR-486.md). A throw in a CIMD flight's
 completion frees the slot and the deadline timer, answers every waiting
 authorize request with 500 `server_error` (BR-170 v1) and leaves no unhandled
