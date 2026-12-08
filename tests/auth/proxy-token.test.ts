@@ -813,9 +813,7 @@ describe("F-064 BR-138 v2 email claim projection", () => {
     expect(third.claims.email).toBe("user@example.com");
     expect("email_verified" in third.claims).toBe(false);
 
-    const refreshed = json(
-      await h.refresh(second.done.client, second.refresh),
-    );
+    const refreshed = json(await h.refresh(second.done.client, second.refresh));
     const claims = decodeJwt(refreshed.access_token as string);
     expect("email" in claims).toBe(false);
     expect("email_verified" in claims).toBe(false);

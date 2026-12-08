@@ -323,9 +323,9 @@ describe("F-064 BR-487 issued tokens fit BR-158 admission", () => {
       [["Cookie", cookie]],
     );
     expect(callback.status).toBe(302);
-    const code = new URL(rawHeader(callback, "location") ?? "").searchParams.get(
-      "code",
-    );
+    const code = new URL(
+      rawHeader(callback, "location") ?? "",
+    ).searchParams.get("code");
     expect(code).toEqual(expect.any(String));
     const issued = await call(
       "POST",
