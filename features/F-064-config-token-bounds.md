@@ -12,7 +12,7 @@ Author: Claude Opus 5.5 (effort unknown), spec phase, 2026-12-08.
 Base: branch `feat/191-config-token-bounds` (main `a791e62`).
 IDs: F-064; BR-487 v1 and BR-488 v1 (new); BR-133 v3, BR-138 v2 and BR-023
 v5 (version bumps); BR-158 v1, BR-296, BR-300 and BR-305 cited, unchanged;
-AC-01–AC-11. No ADR: a startup check, an identity bound and a claim
+AC-01–AC-12. No ADR: a startup check, an identity bound and a claim
 projection, all cheap to reverse. Next free IDs checked on the base
 (`business-rules/`, `docs/spec-index.md`): F-064, BR-487.
 
@@ -134,7 +134,12 @@ BR-138 v2 removes claims that cannot authorize; no check is added to
 - Docs: `docs/oauth-proxy.md` states the budget, its inputs and the
   diagnostic; the subject bound in proxy mode. Records prepared as pending
   (AGENTS.md §6): BR-487, BR-488, the BR-133, BR-138 and BR-023 versions,
-  capability-map, changelog (Fixed) and spec-index lines.
+  capability-map, changelog (Fixed, plus a Changed line with an upgrade
+  note, see Compatibility) and spec-index lines.
+- The `email` allowance of BR-138 v2 is computed as the `oauthAllowedEmails`
+  entry bound plus 2, from one exported constant shared by
+  `src/config-values.ts` and the budget module, so raising the entry bound
+  raises the allowance and the budget together.
 
 ### Out of scope
 
@@ -166,8 +171,11 @@ BR-138 v2 removes claims that cannot authorize; no check is added to
   (<setting>).` to stderr and exits 1. The check runs at the end of
   `validateAuthenticatedHttp`, after BR-488 and before `requireCredentials`. Invariant:
   under an accepted configuration, every access token the proxy issues
-  (authorization code or refresh, `iat` < 10^10) is at most 4,096 bytes, so
-  BR-158 never refuses it for its length. Verified by: AC-01–AC-06, AC-11.
+  (authorization code or refresh) for an identity accepted under BR-133 v3,
+  with `exp` < 10^10, is at most 4,096 bytes, so BR-158 never refuses it for
+  its length. The one accepted exception is the residual risk in Decisions
+  (families stored before BR-133 v3). Verified by: AC-01–AC-06, AC-11,
+  AC-12.
 - **BR-488 v1** — In `proxy` mode, configuration loading fails with
   `LIMIT_EXCEEDED` naming `oauthAllowedSubjects` when an
   `oauthAllowedSubjects` entry has `cs(entry)` > 257, the bound of BR-133 v3.
@@ -185,7 +193,7 @@ BR-138 v2 removes claims that cannot authorize; no check is added to
   `email` is present and the identity's `email_verified` is `true` or
   `false`, and then equals it. The projection applies to every issuance,
   from a code or a refresh, including families stored before v2; the stored
-  identity is not changed. Verified by: AC-01, AC-02, AC-10.
+  identity is not changed. Verified by: AC-01, AC-02, AC-10, AC-12.
 
 BR-158 v1 (4,096-byte admission), BR-296 (binding strings), BR-300 (stored
 identity) and BR-305 (CIMD client ID syntax) apply unchanged. BR-023 v5 adds
@@ -232,7 +240,12 @@ result that is not an error.
   both access tokens are exactly 4,096 bytes and carry `email` and
   `email_verified: false`, the refresh response carries a new refresh token,
   every initialize is 200, each `notifications/initialized` 202 and each
-  tool call 200 without error. Verified by: `BR-487 AC-01 a boundary token
+  tool call 200 without error. And When, under the same configuration, a
+  second `oauthLogin` runs with `sub` `SUB257`, an `email` with `cs` = 257
+  and `email_verified` the string `"false"`, followed by the same MCP steps
+  and a refresh, Then both access tokens carry neither `email` nor
+  `email_verified`, are at most 4,096 bytes, and every MCP step succeeds.
+  Verified by: `BR-487 AC-01 a boundary token
   from a code and from a rotated refresh opens MCP and calls a tool` in
   `tests/http/token-budget.test.ts`.
 - **AC-02** (BR-487 v1, BR-158 v1, BR-305) — Given the `listening()`
@@ -325,6 +338,17 @@ result that is not an error.
   allowlist no token has either claim (BR-138 v1 test unchanged). Verified
   by: `BR-138 v2 AC-10 optional email claims are emitted only within their
   allowance` in `tests/auth/proxy-token.test.ts`.
+- **AC-12** (BR-487 v1, BR-138 v2, BR-134, BR-301) — Given `httpFixture`
+  in proxy mode with short URLs, no subject allowlist and
+  `OAUTH_ALLOWED_EMAILS` holding one 254-byte address accepted by the BR-023
+  entry rules (64-byte local part, 189-byte domain), When `oauthLogin` runs
+  with that `email` and `email_verified` `true`, the token opens a session
+  and calls the tool, then a refresh rotates the family and the new token
+  does the same, Then both access tokens carry that `email` and
+  `email_verified: true`, and every MCP step succeeds (authorization by
+  email alone survives the projection). Verified by: `BR-487 AC-12 an
+  email-only allowlist at the entry bound keeps its claims and opens MCP`
+  in `tests/http/token-budget.test.ts`.
 - **AC-11** (BR-487 v1, pure function) — Given the BR-487 module, When it is
   called for the four CIMD × email combinations with the test URLs, Then it
   returns the rooms of the table above, `Tmax(2,923)` = 4,096 and
@@ -335,8 +359,10 @@ result that is not an error.
 
 Test-first: AC-04–AC-10 fail on the base (the configurations load, the
 subjects are accepted, the `sub` values are accepted, the email claims are
-copied). AC-01–AC-03 are handoff guards that already pass on the base at
-these exact values; they pin the joint invariant against later drift.
+copied), and so does the second login of AC-01 (on the base its token
+exceeds 4,096 bytes and admission answers 401). The first login of AC-01,
+AC-02, AC-03 and AC-12 are handoff guards that already pass on the base;
+they pin the joint invariant against later drift.
 AC-11 fails until the module exists.
 
 ## Handoffs
@@ -357,6 +383,19 @@ AC-11 fails until the module exists.
   after `validateIssuerAudience`. No second derivation exists, so the two
   cannot diverge. AC-06 compares the
   budget with a real signature.
+
+**Email authorization → projection → verifier.**
+
+- **Producer:** the callback and the refresh grant authorize on the stored,
+  unprojected identity (BR-134, BR-301, unchanged).
+- **Transformation:** `issue()` keeps `email` only when `cs(email)` ≤ the
+  entry bound + 2 (256), and `email_verified` only when boolean (BR-138 v2).
+- **Consumer:** the verifier (`src/auth/access-token.ts`) authorizes by
+  email only when `email` is in the allowlist and `email_verified === true`.
+- **Joint invariant:** every email that can authorize (an allowlist entry,
+  at most the entry bound, no `"` or `\`) has `cs` ≤ the allowance, so the
+  projection never removes a claim the verifier needs; the shared constant
+  keeps this true if the entry bound changes. AC-12 pins it at the bound.
 
 **Identity → issued token (callback → code or family → `issue()`).**
 
@@ -424,6 +463,17 @@ AC-11 fails until the module exists.
 - **`iat` digits.** The 116-byte constant assumes 10-digit `iat` and `exp`;
   that holds until 2286-11-20 and for every test clock in the repository.
 
+- **Compatibility.** Deployments that start today may stop starting, and
+  the changelog records this under Changed with an upgrade note, mirrored
+  in `docs/oauth-proxy.md`; the SemVer class is left to the release go.
+  The breaks: a proxy configuration over the worst-case room is refused
+  even if its real tokens fit today (for example three 850-byte URLs); a
+  subject entry of 256 to 1,024 bytes, or with `cs` > 257, now refuses
+  startup in proxy mode; a user whose `sub` has `cs` > 257 fails every
+  later login with `server_error` and cannot be allowlisted (BR-488);
+  adding the first CIMD origin or email entry to a configuration near the
+  limit fails naming `publicUrl` or `oauthIssuer`, not the setting that
+  changed, which the upgrade note explains.
 - **Identity values over their allowance (owner decision, 2026-12-08,
   OQ-1 resolved as option (a)).** The callback refuses a `sub` with `cs` > 257
   (BR-133 v3); `issue()` omits `email` when `cs` > 256 and `email_verified`
@@ -455,6 +505,24 @@ retained:
    `191-spec-review-2-claude`); the shared module declares its own input
    type, so it has no import cycle with the proxy
    (`191-spec-review-3-claude`, minor, retained).
+
+Decision pass `191-spec-decision-1-fable` (approve, four minor findings),
+all retained:
+
+1. The invariant is now conditioned on identities accepted under BR-133 v3
+   and on `exp` < 10^10, and cites the residual risk (BR-487, F-064).
+2. The email handoff is named (Handoffs), BR-134 and BR-301 are cited as
+   unchanged, AC-12 pins an email-only allowlist at the 254-byte entry
+   bound, and the 256 allowance derives from the shared entry-bound
+   constant.
+3. AC-01 gains a second login with an oversized email and a string
+   `email_verified`, which fails on the base and passes after the change.
+4. A Compatibility decision lists the upgrade breaks; the changelog gets a
+   Changed line with an upgrade note, mirrored in `docs/oauth-proxy.md`.
+
+Out-of-scope remark of the decision pass (a `"` in the `publicUrl` host may
+malform `WWW-Authenticate`) is checked by the orchestrator and, if
+confirmed, filed as a separate issue.
 4. Position named: end of `validateAuthenticatedHttp`, before
    `requireCredentials` (BR-487, BR-488).
 5. AC-02 states `MCP_PUBLIC_URL`; AC-02, AC-05 and AC-06 name their test
