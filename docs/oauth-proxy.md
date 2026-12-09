@@ -54,7 +54,7 @@ both OpenID Connect discovery paths. It is not an OpenID provider configuration
 (it lacks required members such as `jwks_uri`), so a strict OIDC client may
 reject the alias; owner acceptance should attribute such a failure to this.
 
-## Access-token size budget (F-064, pending acceptance)
+## Access-token size budget (F-064)
 
 The MCP endpoint refuses a bearer token longer than 4,096 bytes (BR-158). In
 `proxy` mode the server checks at startup that every access token it can issue
