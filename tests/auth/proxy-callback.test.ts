@@ -13,6 +13,7 @@ import {
   upstreamMetadata,
   type Harness,
 } from "../helpers/proxy.js";
+import { configurationFor } from "../helpers/http.js";
 
 const verifier = "v".repeat(43);
 
@@ -369,5 +370,96 @@ describe("BR-134 identity authorization at login", () => {
         true,
       );
     }
+  });
+});
+
+describe("F-065 BR-134 v2 e-mail match key at the callback", () => {
+  async function resolvedEmails(list: string): Promise<readonly string[]> {
+    return (await configurationFor({ env: { OAUTH_ALLOWED_EMAILS: list } }))
+      .oauthAllowedEmails;
+  }
+
+  async function callbackWith(
+    emails: readonly string[],
+    claims: Record<string, unknown>,
+  ) {
+    const h = await harness({ emails: [...emails] });
+    const { flow } = await flowOf(h);
+    const done = await h.callback(flow, { sub: "other", ...claims });
+    return { h, done, target: location(done) };
+  }
+
+  async function expectCode(
+    emails: readonly string[],
+    claims: Record<string, unknown>,
+  ): Promise<void> {
+    const { done, target } = await callbackWith(emails, claims);
+    expect(done.status).toBe(302);
+    expect(target.searchParams.get("code")).not.toBeNull();
+  }
+
+  async function expectRefused(
+    emails: readonly string[],
+    claims: Record<string, unknown>,
+  ): Promise<void> {
+    const { h, done, target } = await callbackWith(emails, claims);
+    expect(done.status).toBe(302);
+    expect(target.searchParams.get("error")).toBe("access_denied");
+    expect(target.searchParams.has("code")).toBe(false);
+    expect(h.logs.some((entry) => entry.name === "identity_refused")).toBe(
+      true,
+    );
+  }
+
+  it("BR-134 v2 AC-04 domain case is ignored at the callback; local part, malformed and other addresses are refused", async () => {
+    const emails = await resolvedEmails("user@example.com");
+    expect(emails).toEqual(["user@example.com"]);
+    for (const email of ["user@EXAMPLE.com", "user@Example.Com"])
+      await expectCode(emails, { email, email_verified: true });
+    for (const email of [
+      "User@example.com",
+      "user@example.com.",
+      "user@example.co",
+      " user@example.com",
+      "user",
+      "user@@example.com",
+      "user@example.com@example.com",
+      ["user@EXAMPLE.com"],
+    ])
+      await expectRefused(emails, { email, email_verified: true });
+
+    const raw = ["bad", "x@Kdrive.test"];
+    for (const email of raw)
+      await expectRefused(raw, { email, email_verified: true });
+
+    await expectCode(["x@Kdrive.test"], {
+      email: "x@kDRIVE.test",
+      email_verified: true,
+    });
+  });
+
+  it("BR-134 v2 AC-05 a non-ASCII domain never matches, including one whose Unicode lowercase is ASCII", async () => {
+    const emails = await resolvedEmails("user@kdrive.test,user@example.com");
+    for (const email of [
+      "user@Kdrive.test",
+      "user@KDRIVE.test",
+      "user@exämple.com",
+      "user@EXÄMPLE.com",
+    ])
+      await expectRefused(emails, { email, email_verified: true });
+    await expectCode(emails, {
+      email: "user@KDRIVE.test",
+      email_verified: true,
+    });
+  });
+
+  it("BR-134 v2 AC-06 email_verified other than true is refused whatever the domain case", async () => {
+    const emails = await resolvedEmails("user@example.com");
+    for (const verified of [
+      { email_verified: "true" },
+      { email_verified: false },
+      {},
+    ])
+      await expectRefused(emails, { email: "user@EXAMPLE.com", ...verified });
   });
 });
