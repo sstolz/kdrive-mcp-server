@@ -380,3 +380,67 @@ describe("BR-100 v2 upstream issuer for proxy-issued tokens", () => {
     ).toEqual({ ok: true, identity: { iss: issuer, sub: "user-1" } });
   });
 });
+
+describe("F-065 BR-100 v3 e-mail match key at the verifier", () => {
+  async function keyedSetup(allowedEmails: string[]): Promise<{
+    key: SigningKey;
+    validate: ReturnType<typeof createAccessTokenValidator>;
+  }> {
+    const key = await signingKey();
+    return {
+      key,
+      validate: createAccessTokenValidator({
+        issuer,
+        audience,
+        jwks: { keys: [key.jwk] },
+        allowedSubjects: [{ iss: issuer, sub: "someone-else" }],
+        allowedEmails,
+      }),
+    };
+  }
+
+  it("BR-100 v3 AC-06 the verifier matches the domain case-insensitively and still requires boolean email_verified", async () => {
+    const { key, validate } = await keyedSetup(["user@example.com"]);
+    const email = { email: "user@EXAMPLE.com" };
+    expect(
+      await validate(
+        await sign(key, claims({ ...email, email_verified: true })),
+        now,
+      ),
+    ).toEqual({ ok: true, identity: { iss: issuer, sub: "user-1" } });
+    expect(
+      await validate(
+        await sign(key, claims({ ...email, email_verified: "true" })),
+        now,
+      ),
+    ).toEqual(rejected(403, "identity"));
+    expect(await validate(await sign(key, claims(email)), now)).toEqual(
+      rejected(403, "identity"),
+    );
+  });
+
+  it("BR-100 v3 AC-07 entries and claims are compared by match key; entries without a key match nothing", async () => {
+    const { key, validate } = await keyedSetup([
+      "User@EXAMPLE.com",
+      "bad",
+      "x@\u212Adrive.test",
+    ]);
+    const token = async (email: unknown) =>
+      await validate(
+        await sign(key, claims({ email, email_verified: true })),
+        now,
+      );
+    expect(await token("User@example.COM")).toEqual({
+      ok: true,
+      identity: { iss: issuer, sub: "user-1" },
+    });
+    for (const email of [
+      "user@example.com",
+      "bad",
+      "x@kdrive.test",
+      "x@\u212Adrive.test",
+      ["User@example.COM"],
+    ])
+      expect(await token(email)).toEqual(rejected(403, "identity"));
+  });
+});

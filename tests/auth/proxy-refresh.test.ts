@@ -11,6 +11,7 @@ import {
   type Harness,
   type Registered,
 } from "../helpers/proxy.js";
+import { configurationFor } from "../helpers/http.js";
 
 afterEach(() => {
   removeStateFiles();
@@ -290,5 +291,39 @@ describe("BR-139 v2 BR-140 v2 BR-301 family ID and secret (AC-10)", () => {
     expect(revocations(c)).toBe(1);
     third.close();
     expect(readState(path).families).toEqual([]);
+  });
+});
+
+describe("F-065 BR-134 v2 BR-301 refresh re-authorization by match key", () => {
+  it("BR-134 v2 AC-08 refresh re-authorizes a stored mixed-case domain by match key", async () => {
+    const emails = (
+      await configurationFor({
+        env: { OAUTH_ALLOWED_EMAILS: "user@example.com" },
+      })
+    ).oauthAllowedEmails;
+    const path = stateFile();
+    const clock = new Clock();
+    const first = openState(path, { clock });
+    const a = await harness({ clock, store: first, emails: [...emails] });
+    const done = await a.login(undefined, {
+      sub: "other",
+      email: "user@EXAMPLE.com",
+      email_verified: true,
+    });
+    const token = json(await a.redeem(done)).refresh_token as string;
+    const next = await rotate(a, done.client, token);
+    first.close();
+    const second = openState(path, { clock });
+    const b = await harness({
+      clock,
+      store: second,
+      emails: ["other@example.com"],
+      pem: a.pem,
+    });
+    refused(await b.refresh(done.client, next));
+    expect(
+      b.logs.filter((entry) => entry.name === "refresh_family_revoked"),
+    ).toHaveLength(1);
+    second.close();
   });
 });

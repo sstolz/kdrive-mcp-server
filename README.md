@@ -419,8 +419,9 @@ walks through it with Docker Compose and Traefik; in short:
 Prefer `OAUTH_ALLOWED_SUBJECTS` from `OAUTH_ISSUER`: the `(iss, sub)` pair is
 the reference identity. Either list may be unset or empty; the server requires
 at least one combined entry across both lists. `OAUTH_ALLOWED_EMAILS` is a
-separate, optional mechanism that requires an exact address match and
-`email_verified=true`. It is
+separate, optional mechanism: the local part (before the `@`) must match
+exactly, the domain matches ignoring ASCII case, a domain with any non-ASCII
+character never matches, and `email_verified` must be `true`. It is
 discouraged because an address can change or be reassigned.
 
 **claude.ai** (verified): add a custom connector with the URL

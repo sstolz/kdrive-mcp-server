@@ -1,4 +1,5 @@
 import { compactVerify, importJWK, type JWK } from "jose";
+import { emailMatchKey } from "./email-match.js";
 
 /** BR-098: the only accepted JWS algorithms. */
 export const ALLOWED_ALGORITHMS: readonly string[] = [
@@ -203,6 +204,17 @@ export function hasMatchingKey(
   return keys.some((key) => keyMatches(key, alg, kid));
 }
 
+/** BR-100 v3: a string `email` whose match key is listed, verified `true`. */
+function emailMatches(
+  payload: Record<string, unknown>,
+  keys: ReadonlySet<string>,
+): boolean {
+  if (typeof payload.email !== "string" || payload.email_verified !== true)
+    return false;
+  const key = emailMatchKey(payload.email);
+  return key !== undefined && keys.has(key);
+}
+
 /**
  * BR-098–BR-100: validates an access token for this resource and authorizes
  * its identity. Checks run in the order fixed by F-008 v1.
@@ -218,7 +230,12 @@ export function createAccessTokenValidator(
   const identityIssuer = upstreamIssuer ?? issuer;
   const keys = usableKeys(options.jwks);
   const subjects = [...options.allowedSubjects];
-  const emails = new Set(options.allowedEmails);
+  // BR-100 v3: the entries' match keys, computed once; no key matches nothing.
+  const emails = new Set(
+    options.allowedEmails
+      .map((entry) => emailMatchKey(entry))
+      .filter((key) => key !== undefined),
+  );
   const reject = (
     reason: RejectionReason,
     status: 401 | 403 = 401,
@@ -254,11 +271,8 @@ export function createAccessTokenValidator(
     const bySubject = subjects.some(
       (entry) => entry.iss === identityIssuer && entry.sub === sub,
     );
-    const byEmail =
-      typeof payload.email === "string" &&
-      emails.has(payload.email) &&
-      payload.email_verified === true;
-    if (!bySubject && !byEmail) return reject("identity", 403);
+    if (!bySubject && !emailMatches(payload, emails))
+      return reject("identity", 403);
     return { ok: true, identity: { iss: identityIssuer, sub } };
   };
 }

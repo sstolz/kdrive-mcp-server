@@ -297,7 +297,9 @@ Server settings (the `environment` of the service; the server reads no
 `OAUTH_ALLOWED_SUBJECTS` and `OAUTH_ALLOWED_EMAILS`: either list may be
 unset or empty; the server requires at least one combined entry across both
 lists. Prefer subjects because an e-mail address can be reassigned.
-E-mail entries require an exact address match and `email_verified=true`.
+E-mail entries match when the local part (before the `@`) is identical, the
+domain is equal ignoring ASCII case (a domain with any non-ASCII character
+never matches) and `email_verified` is `true`.
 Redirect URIs match byte for byte, except that the port of an `http`
 loopback URI on `127.0.0.1`, `[::1]` or `localhost` may vary (RFC 8252 §7.3).
 The callback URL of each client is in the [client compatibility matrix](mcp-client-compatibility.md); the example value

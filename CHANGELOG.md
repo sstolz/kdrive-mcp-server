@@ -14,6 +14,8 @@ User-facing changes follow Keep a Changelog and Semantic Versioning.
 
 ### Fixed
 
+- #192 / F-065 v1 (pending acceptance): in `proxy` mode, an allowlisted e-mail now matches when the provider's address differs from the `OAUTH_ALLOWED_EMAILS` entry only in the ASCII case of its domain, at login, at refresh and at bearer admission; before, such a login was refused with `access_denied`. Behaviour change: the authorized set widens only to those addresses; the local part still matches exactly, a domain with any non-ASCII character never matches, and `email_verified` must still be `true`.
+
 - #191 / F-064 v1 (accepted 2026-12-09 on main `80a5166`; [#191 acceptance](https://github.com/sstolz/kdrive-mcp-server/issues/191#issuecomment-7549089883)): in `proxy` mode, every access token the token endpoint issues under an accepted configuration now fits the 4,096-byte bearer admission limit, so a successful login or refresh is no longer followed by 401 `invalid_token`; `email` is emitted only when its JSON size is at most 256 bytes and `email_verified` only beside it and only when boolean.
 
 - #190 / F-063 v1 (accepted 2026-12-08 on main `8eadbd8`; [#190 acceptance](https://github.com/sstolz/kdrive-mcp-server/issues/190#issuecomment-7500878174)): in `proxy` mode, an error while completing a CIMD document fetch (such as a failing logger) now answers every waiting authorize request with 500 `server_error`, frees the fetch slot and deadline timer at once, and no longer leaves an unhandled rejection that could end the process.

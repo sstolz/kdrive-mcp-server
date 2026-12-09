@@ -103,6 +103,7 @@ override the current Docker-only development contract.
 | F-062 | #79       | `features/F-062-ci-diagnostics-hardening.md`            | Done v1, accepted on main c3e7760 (2026-12-07); BR-485 v1, BR-015 v13, BR-151/463 v4 and BR-233/341/347/352 v2 active                                                                                                                                                                                                                                    |
 | F-063 | #190      | `features/F-063-cimd-completion-errors.md`              | Done v1, accepted on main 8eadbd8 (2026-12-08); BR-486 v1 active; BR-170 v1 and BR-309 v2 unchanged                                                                                                                                                                                                                                                      |
 | F-064 | #191      | `features/F-064-config-token-bounds.md`                 | Done v1, accepted on main 80a5166 (2026-12-09); BR-487 and BR-488 v1, BR-133 v3, BR-138 v2 and BR-023 v5 active; BR-134, BR-158 v1, BR-296, BR-300, BR-301 and BR-305 unchanged                                                                                                                                                                          |
+| F-065 | #192      | `features/F-065-email-domain-case.md`                   | Frozen v1; BR-134 v2 and BR-100 v3 pending acceptance; BR-023 v5, BR-138 v2, BR-300 v1, BR-301 v1 and BR-487 v1 unchanged                                                                                                                                                                                                                                |
 
 Version history: [v1 immutable snapshot](../features/history/F-001-v1.md),
 [v2 immutable snapshot](../features/history/F-001-v2.md),
@@ -460,5 +461,17 @@ configuration whose worst-case access token exceeds 4,096 bytes and a subject
 entry over the 257-byte JSON `sub` allowance; the callback refuses such a
 `sub`; `email` and `email_verified` are emitted only within their allowances.
 BR-134, BR-158 v1, BR-296, BR-300, BR-301 and BR-305 are cited and unchanged.
-No ADR. Next free IDs: **F-065, BR-489, ADR-013** (recheck on main before
-freeze/PR).
+No ADR. Next free IDs after F-064 were **F-065, BR-489, ADR-013**.
+
+## F-065 v1 — Allowlisted e-mail domains match case-insensitively (#192)
+
+[F-065 v1](../features/F-065-email-domain-case.md) is frozen.
+Implementation records are pending actual-main acceptance:
+[BR-134 v2](../business-rules/BR-134.md) and
+[BR-100 v3](../business-rules/BR-100.md). In `proxy` mode the callback, the
+refresh check and the bearer verifier compare e-mail claims and allowlist
+entries through one shared match key: the local part exactly, the domain
+ignoring ASCII case, and no match for zero or several `@` or a non-ASCII
+domain. BR-023 v5, BR-138 v2, BR-300 v1, BR-301 v1 and BR-487 v1 are cited
+and unchanged. No ADR. Next free IDs: **F-066, BR-489, ADR-013** (recheck on
+main before freeze/PR).
