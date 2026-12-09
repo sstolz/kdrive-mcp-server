@@ -80,6 +80,10 @@ letters in the domain part.
 - Tests: the function, the callback, the refresh, the verifier, and one
   end-to-end handoff through resolved configuration, callback, code, token,
   bearer admission and an MCP tool call.
+- Records prepared as pending (AGENTS.md §6): `business-rules/README.md`
+  (BR-100 v3 and BR-134 v2 rows, counts, next free F-066),
+  `docs/spec-index.md`, `CHANGELOG.md` (Unreleased, Fixed) and the
+  capability-map entry.
 
 ### Out of scope
 
@@ -183,7 +187,11 @@ ASCII `k`) and U+0130; tests use those code points, never ASCII letters.
   `user@EXAMPLE.com` and `user@Example.Com` → a code; `User@example.com`,
   `user@example.com.`, `user@example.co`, ` user@example.com`, `user`,
   `user@@example.com`, `user@example.com@example.com` → 302
-  `access_denied`, no code, `identity_refused`. Verified by: `BR-134 v2 AC-04
+  `access_denied`, no code, `identity_refused`. And Given `harness` with the
+  raw, unresolved entries `bad` and `x@Kdrive.test` (keys undefined), When
+  the callback receives the claims `bad` and `x@Kdrive.test` with
+  `email_verified` `true`, Then each → 302 `access_denied`, no code (two
+  undefined keys never match). Verified by: `BR-134 v2 AC-04
   domain case is ignored at the callback; local part, malformed and other
   addresses are refused` in `tests/auth/proxy-callback.test.ts`.
 - **AC-05** (BR-134 v2) — fail closed on non-ASCII domains. Given `harness`
@@ -229,9 +237,11 @@ ASCII `k`) and U+0130; tests use those code points, never ASCII letters.
   `src/auth/proxy/proxy.ts` and `src/auth/access-token.ts` are read, Then
   both import the match-key function from one module and neither contains
   another e-mail comparison (`includes(identity.email`,
-  `emails.has(payload.email)` on raw strings). Verified by: the code review
-  of the implementation PR, and AC-02/AC-03 exercising both sites through
-  one configuration.
+  `emails.has(payload.email)` on raw strings). Verified by:
+  `grep -nE "includes\(identity\.email|emails\.has\(payload\.email" src/`
+  returns nothing, and `grep -n "email-match" src/auth/access-token.ts
+  src/auth/proxy/proxy.ts` finds exactly one import in each file; AC-02 and
+  AC-03 exercise both sites through one configuration.
 
 ## Handoffs
 
@@ -300,4 +310,10 @@ None.
 
 ## Stress-test
 
-Pending review.
+Review `192-spec-review-1-claude` (approve, three minor findings), all
+retained:
+
+1. AC-04 adds raw, unresolved entries `bad` and `x@Kdrive.test` at the
+   callback, so two undefined match keys can never authorize.
+2. AC-09 is verified by two named `grep` commands, re-runnable on `main`.
+3. Scope lists the pending record updates.
