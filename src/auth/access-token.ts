@@ -1,4 +1,5 @@
 import { compactVerify, importJWK, type JWK } from "jose";
+import { emailMatchKey } from "./email-match.js";
 
 /** BR-098: the only accepted JWS algorithms. */
 export const ALLOWED_ALGORITHMS: readonly string[] = [
@@ -218,7 +219,12 @@ export function createAccessTokenValidator(
   const identityIssuer = upstreamIssuer ?? issuer;
   const keys = usableKeys(options.jwks);
   const subjects = [...options.allowedSubjects];
-  const emails = new Set(options.allowedEmails);
+  // BR-100 v3: the entries' match keys, computed once; no key matches nothing.
+  const emails = new Set(
+    options.allowedEmails
+      .map((entry) => emailMatchKey(entry))
+      .filter((key) => key !== undefined),
+  );
   const reject = (
     reason: RejectionReason,
     status: 401 | 403 = 401,
@@ -254,9 +260,13 @@ export function createAccessTokenValidator(
     const bySubject = subjects.some(
       (entry) => entry.iss === identityIssuer && entry.sub === sub,
     );
+    const emailKey =
+      typeof payload.email === "string"
+        ? emailMatchKey(payload.email)
+        : undefined;
     const byEmail =
-      typeof payload.email === "string" &&
-      emails.has(payload.email) &&
+      emailKey !== undefined &&
+      emails.has(emailKey) &&
       payload.email_verified === true;
     if (!bySubject && !byEmail) return reject("identity", 403);
     return { ok: true, identity: { iss: identityIssuer, sub } };

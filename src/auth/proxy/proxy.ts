@@ -10,6 +10,7 @@ import {
   verifiesWithKeys,
   type AccessTokenValidator,
 } from "../access-token.js";
+import { emailMatchKey } from "../email-match.js";
 import {
   acceptableCimdClientId,
   createClientMetadataResolver,
@@ -1506,11 +1507,14 @@ export function createOAuthProxy(options: OAuthProxyOptions): OAuthProxy {
 
   // ---- BR-134 -------------------------------------------------------------
   function authorized(identity: Identity): boolean {
+    if (config.oauthAllowedSubjects.includes(identity.sub)) return true;
+    if (typeof identity.email !== "string" || identity.emailVerified !== true)
+      return false;
+    // BR-134 v2: entries and claim compared by the shared match key.
+    const key = emailMatchKey(identity.email);
     return (
-      config.oauthAllowedSubjects.includes(identity.sub) ||
-      (typeof identity.email === "string" &&
-        config.oauthAllowedEmails.includes(identity.email) &&
-        identity.emailVerified === true)
+      key !== undefined &&
+      config.oauthAllowedEmails.some((entry) => emailMatchKey(entry) === key)
     );
   }
 
