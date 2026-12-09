@@ -2,7 +2,7 @@
 id: F-064
 title: Issued access tokens always fit bearer admission
 ticket: "#191"
-status: frozen
+status: done
 version: 1
 ---
 
@@ -18,6 +18,9 @@ projection, all cheap to reverse. Next free IDs checked on the base
 (`business-rules/`, `docs/spec-index.md`): F-064, BR-487.
 
 ## Context
+
+This version was accepted on main `80a5166` on 2026-12-09
+([#191 acceptance](https://github.com/sstolz/kdrive-mcp-server/issues/191#issuecomment-7549089883)).
 
 In `proxy` mode the server issues its own access tokens (BR-138, `issue()` in
 `src/auth/proxy/proxy.ts`) and then admits them on the MCP endpoint (BR-158,
