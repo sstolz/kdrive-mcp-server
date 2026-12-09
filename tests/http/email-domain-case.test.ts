@@ -75,6 +75,8 @@ describe("F-065 BR-134 v2 BR-100 v3 mixed-case e-mail domains end to end", () =>
       email_verified: true,
     });
     expect(login.accessToken).toEqual(expect.any(String));
+    // Only the e-mail can authorize: the subject is not allowlisted.
+    expect(payloadOf(login.accessToken).sub).toBe("other");
     expect(payloadOf(login.accessToken).email).toBe("User@Example.COM");
     expect(payloadOf(login.accessToken).email_verified).toBe(true);
     await useToken(f, login.accessToken);
@@ -118,6 +120,7 @@ describe("F-065 BR-134 v2 BR-100 v3 mixed-case e-mail domains end to end", () =>
     expect(rotated).toEqual(expect.any(String));
     await useToken(f, rotated);
     for (const token of [login.accessToken, rotated]) {
+      expect(payloadOf(token).sub).toBe("other");
       expect(payloadOf(token).email).toBe(E254_UPPER);
       expect(payloadOf(token).email_verified).toBe(true);
       expect(Buffer.byteLength(token)).toBeLessThanOrEqual(4096);
