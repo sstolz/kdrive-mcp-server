@@ -208,6 +208,17 @@ export function hasMatchingKey(
  * BR-098–BR-100: validates an access token for this resource and authorizes
  * its identity. Checks run in the order fixed by F-008 v1.
  */
+/** BR-100 v3: a string `email` whose match key is listed, verified `true`. */
+function emailMatches(
+  payload: Record<string, unknown>,
+  keys: ReadonlySet<string>,
+): boolean {
+  if (typeof payload.email !== "string" || payload.email_verified !== true)
+    return false;
+  const key = emailMatchKey(payload.email);
+  return key !== undefined && keys.has(key);
+}
+
 export function createAccessTokenValidator(
   options: ValidatorOptions,
 ): AccessTokenValidator {
@@ -260,15 +271,8 @@ export function createAccessTokenValidator(
     const bySubject = subjects.some(
       (entry) => entry.iss === identityIssuer && entry.sub === sub,
     );
-    const emailKey =
-      typeof payload.email === "string"
-        ? emailMatchKey(payload.email)
-        : undefined;
-    const byEmail =
-      emailKey !== undefined &&
-      emails.has(emailKey) &&
-      payload.email_verified === true;
-    if (!bySubject && !byEmail) return reject("identity", 403);
+    if (!bySubject && !emailMatches(payload, emails))
+      return reject("identity", 403);
     return { ok: true, identity: { iss: identityIssuer, sub } };
   };
 }

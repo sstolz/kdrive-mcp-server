@@ -8,7 +8,7 @@ export function emailMatchKey(value: string): string | undefined {
   const at = value.indexOf("@");
   if (at < 0 || at !== value.lastIndexOf("@")) return undefined;
   const domain = value.slice(at + 1);
-  // eslint-disable-next-line no-control-regex -- BR-134 v2: any code point above U+007F leaves the key undefined
+  // Any code point above U+007F in the domain leaves the key undefined.
   if (/[^\u0000-\u007F]/u.test(domain)) return undefined;
   return `${value.slice(0, at + 1)}${domain.replace(/[A-Z]/gu, (letter) =>
     String.fromCharCode(letter.charCodeAt(0) + 0x20),
