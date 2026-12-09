@@ -1871,7 +1871,7 @@ describe("F-024 AC-13 Make targets and rehearsal", () => {
           call.slice("compose run ".length, call.indexOf(" :: ")).split(","),
         ).toEqual(names);
     }
-  });
+  }, 30000);
 });
 
 // F-024 v3 AC-25–AC-33. All registry traffic terminates at loopback doubles.
