@@ -2,11 +2,14 @@
 id: F-065
 title: Allowlisted e-mail domains match case-insensitively
 ticket: "#192"
-status: frozen
+status: done
 version: 1
 ---
 
 # F-065 — Allowlisted e-mail domains match case-insensitively
+
+This version was accepted on main `2158478` on 2026-12-09
+([#192 acceptance](https://github.com/sstolz/kdrive-mcp-server/issues/192#issuecomment-7557419023)).
 
 Author: Claude Opus 5.5 (effort unknown), spec phase, 2026-12-09.
 Base: branch `feat/192-email-domain-case` (main `5fad575`).
