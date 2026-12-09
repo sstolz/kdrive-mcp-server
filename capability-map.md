@@ -333,7 +333,7 @@ subject entry over the 257-byte JSON `sub` allowance; the callback refuses a
 `sub` over that allowance; `email` is emitted only within 256 JSON bytes and
 `email_verified` only beside it and only when boolean. Accepted on main `80a5166` on 2026-12-09 ([#191 acceptance](https://github.com/sstolz/kdrive-mcp-server/issues/191#issuecomment-7549089883)).
 
-Provisional, pending acceptance: [BR-134 v2](business-rules/BR-134.md) and
+[BR-134 v2](business-rules/BR-134.md) and
 [BR-100 v3](business-rules/BR-100.md) of
 [F-065 v1](features/F-065-email-domain-case.md) (#192) extend this scope: in
 `proxy` mode the callback, the refresh check and the bearer verifier compare
@@ -341,7 +341,7 @@ an e-mail claim with the allowlist through one shared match key, so the domain
 matches ignoring ASCII case while the local part matches exactly; a claim
 with zero or several `@` or a non-ASCII domain never matches, and
 `email_verified` must be `true`. The stored and emitted `email` stays the
-provider's original string.
+provider's original string. Accepted on main `2158478` on 2026-12-09 ([#192 acceptance](https://github.com/sstolz/kdrive-mcp-server/issues/192#issuecomment-7557419023)).
 
 BR-127 v2 and BR-143 v5 tighten registration and capacity-event behavior
 under F-052; these versions were accepted on main `019f0f5` on 2026-11-25 ([#72 acceptance](https://github.com/sstolz/kdrive-mcp-server/issues/72#issuecomment-7147678234)).
