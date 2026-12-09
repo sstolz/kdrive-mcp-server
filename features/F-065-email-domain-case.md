@@ -82,8 +82,15 @@ letters in the domain part.
   bearer admission and an MCP tool call.
 - Records prepared as pending (AGENTS.md §6): `business-rules/README.md`
   (BR-100 v3 and BR-134 v2 rows, counts, next free F-066),
-  `docs/spec-index.md`, `CHANGELOG.md` (Unreleased, Fixed) and the
-  capability-map entry.
+  `docs/spec-index.md`, `CHANGELOG.md` (Unreleased, Fixed, worded as a
+  behaviour change: allowlisted e-mails now match when the provider's domain
+  differs only in ASCII case) and the capability-map entry.
+- Public docs that state the matching contract: `README.md` (the e-mail
+  allowlist passage, "requires an exact address match") and
+  `docs/deployment.md` ("E-mail entries require an exact address match"),
+  rewritten to: the local part matches exactly, the domain matches
+  ignoring ASCII case, a domain with any non-ASCII character never matches,
+  and `email_verified` must be `true`.
 
 ### Out of scope
 
@@ -188,10 +195,14 @@ ASCII `k`) and U+0130; tests use those code points, never ASCII letters.
   `user@example.com.`, `user@example.co`, ` user@example.com`, `user`,
   `user@@example.com`, `user@example.com@example.com` → 302
   `access_denied`, no code, `identity_refused`. And Given `harness` with the
-  raw, unresolved entries `bad` and `x@Kdrive.test` (keys undefined), When
-  the callback receives the claims `bad` and `x@Kdrive.test` with
+  raw, unresolved entries `bad` and `x@\u212Adrive.test` (U+212A KELVIN SIGN;
+  keys undefined), When the callback receives the claims `bad`,
+  `x@\u212Adrive.test` and the array `["user@EXAMPLE.com"]`, each with
   `email_verified` `true`, Then each → 302 `access_denied`, no code (two
-  undefined keys never match). Verified by: `BR-134 v2 AC-04
+  undefined keys never match; a non-string claim is never coerced). And as
+  a positive control, Given the raw entry `x@Kdrive.test` (ASCII `K`, key
+  `x@kdrive.test`), When the claim is `x@kDRIVE.test`, Then a code is
+  issued. Verified by: `BR-134 v2 AC-04
   domain case is ignored at the callback; local part, malformed and other
   addresses are refused` in `tests/auth/proxy-callback.test.ts`.
 - **AC-05** (BR-134 v2) — fail closed on non-ASCII domains. Given `harness`
@@ -220,7 +231,8 @@ ASCII `k`) and U+0130; tests use those code points, never ASCII letters.
   `allowedEmails: ["User@EXAMPLE.com", "bad", "x@\u212Adrive.test"]` and no
   matching subject, When signed tokens with `email_verified` `true` and
   `email` `User@example.COM`, `user@example.com`, `bad`, `x@kdrive.test`,
-  `x@\u212Adrive.test` and a non-string `email` are validated, Then only
+  `x@\u212Adrive.test` and the non-string `email` `["User@example.COM"]` are
+  validated, Then only
   `User@example.COM` is accepted; every other is 403 `identity`. Verified by:
   `BR-100 v3 AC-07 entries and claims are compared by match key; entries
   without a key match nothing` in `tests/auth/access-token.test.ts`.
@@ -238,7 +250,7 @@ ASCII `k`) and U+0130; tests use those code points, never ASCII letters.
   both import the match-key function from one module and neither contains
   another e-mail comparison (`includes(identity.email`,
   `emails.has(payload.email)` on raw strings). Verified by:
-  `grep -nE "includes\(identity\.email|emails\.has\(payload\.email" src/`
+  `grep -rnE "includes\(identity\.email|emails\.has\(payload\.email" src/`
   returns nothing, and `grep -n "email-match" src/auth/access-token.ts
   src/auth/proxy/proxy.ts` finds exactly one import in each file; AC-02 and
   AC-03 exercise both sites through one configuration.
@@ -304,6 +316,15 @@ ASCII `k`) and U+0130; tests use those code points, never ASCII letters.
   it in `src/config-values.ts` (the auth modules would depend on
   configuration parsing).
 
+- **Compatibility.** The authorized set widens only to claims that differ
+  from an allowlist entry in the ASCII case of the domain; every claim that
+  matched before still matches, and no claim with a different local part,
+  a non-ASCII domain or `email_verified` other than `true` is admitted.
+  Residual risk, accepted: a provider that lets two accounts hold verified
+  addresses differing only in domain case (domains are case-insensitive in
+  DNS, so both name the same mail domain). Rolling back to the exact match
+  revokes such families at their next refresh (fail closed).
+
 ## Open questions
 
 None.
@@ -317,3 +338,17 @@ retained:
    callback, so two undefined match keys can never authorize.
 2. AC-09 is verified by two named `grep` commands, re-runnable on `main`.
 3. Scope lists the pending record updates.
+
+Decision pass `192-spec-decision-1-fable` (changes: two major, two minor),
+all retained:
+
+1. AC-04 used an ASCII `K` where U+212A was meant, so its key was defined
+   and the expected refusal contradicted BR-134 v2. It now writes
+   `x@\u212Adrive.test` as AC-07 does, and adds an ASCII positive control.
+2. The public docs (`README.md`, `docs/deployment.md`) that promise an
+   exact match join the scope with the new wording; a Compatibility
+   decision states the widening and its accepted residual risk; the
+   changelog line is worded as a behaviour change.
+3. AC-09's first `grep` gains `-r`, so it really scans `src/`.
+4. AC-04 and AC-07 name a non-string claim (an array) that must be
+   refused, pinning the string gate against coercion.
