@@ -10,7 +10,7 @@ describe("F-065 BR-134 v2 e-mail match key", () => {
       ["user@EXAMPLE.com", "user@example.com"],
       ["USER@example.com", "USER@example.com"],
       ["user@xn--BCHER-KVA.example", "user@xn--bcher-kva.example"],
-      ["üser@example.com", "üser@example.com"],
+      ["\u00FCser@example.com", "\u00FCser@example.com"],
     ];
     for (const [value, key] of keyed) expect(emailMatchKey(value)).toBe(key);
 
@@ -19,10 +19,10 @@ describe("F-065 BR-134 v2 e-mail match key", () => {
       "",
       "a@b@example.com",
       '"a@b"@example.com',
-      "user@Kdrive.test",
-      "user@EXÄMPLE.com",
-      "user@exämple.com",
-      "user@İ.test",
+      "user@\u212Adrive.test",
+      "user@EX\u00C4MPLE.com",
+      "user@ex\u00E4mple.com",
+      "user@\u0130.test",
     ])
       expect(emailMatchKey(value)).toBeUndefined();
 

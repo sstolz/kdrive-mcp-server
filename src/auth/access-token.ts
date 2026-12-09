@@ -204,10 +204,6 @@ export function hasMatchingKey(
   return keys.some((key) => keyMatches(key, alg, kid));
 }
 
-/**
- * BR-098–BR-100: validates an access token for this resource and authorizes
- * its identity. Checks run in the order fixed by F-008 v1.
- */
 /** BR-100 v3: a string `email` whose match key is listed, verified `true`. */
 function emailMatches(
   payload: Record<string, unknown>,
@@ -219,6 +215,10 @@ function emailMatches(
   return key !== undefined && keys.has(key);
 }
 
+/**
+ * BR-098–BR-100: validates an access token for this resource and authorizes
+ * its identity. Checks run in the order fixed by F-008 v1.
+ */
 export function createAccessTokenValidator(
   options: ValidatorOptions,
 ): AccessTokenValidator {

@@ -423,7 +423,7 @@ describe("F-065 BR-100 v3 e-mail match key at the verifier", () => {
     const { key, validate } = await keyedSetup([
       "User@EXAMPLE.com",
       "bad",
-      "x@Kdrive.test",
+      "x@\u212Adrive.test",
     ]);
     const token = async (email: unknown) =>
       await validate(
@@ -438,7 +438,7 @@ describe("F-065 BR-100 v3 e-mail match key at the verifier", () => {
       "user@example.com",
       "bad",
       "x@kdrive.test",
-      "x@Kdrive.test",
+      "x@\u212Adrive.test",
       ["User@example.COM"],
     ])
       expect(await token(email)).toEqual(rejected(403, "identity"));

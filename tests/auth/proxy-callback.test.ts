@@ -428,7 +428,7 @@ describe("F-065 BR-134 v2 e-mail match key at the callback", () => {
     ])
       await expectRefused(emails, { email, email_verified: true });
 
-    const raw = ["bad", "x@Kdrive.test"];
+    const raw = ["bad", "x@\u212Adrive.test"];
     for (const email of raw)
       await expectRefused(raw, { email, email_verified: true });
 
@@ -441,10 +441,10 @@ describe("F-065 BR-134 v2 e-mail match key at the callback", () => {
   it("BR-134 v2 AC-05 a non-ASCII domain never matches, including one whose Unicode lowercase is ASCII", async () => {
     const emails = await resolvedEmails("user@kdrive.test,user@example.com");
     for (const email of [
-      "user@Kdrive.test",
-      "user@KDRIVE.test",
-      "user@exämple.com",
-      "user@EXÄMPLE.com",
+      "user@\u212Adrive.test",
+      "user@\u212ADRIVE.test",
+      "user@ex\u00E4mple.com",
+      "user@EX\u00C4MPLE.com",
     ])
       await expectRefused(emails, { email, email_verified: true });
     await expectCode(emails, {
