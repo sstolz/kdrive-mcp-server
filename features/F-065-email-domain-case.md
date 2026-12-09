@@ -2,7 +2,7 @@
 id: F-065
 title: Allowlisted e-mail domains match case-insensitively
 ticket: "#192"
-status: ready-for-freeze
+status: frozen
 version: 1
 ---
 
@@ -11,7 +11,7 @@ version: 1
 Author: Claude Opus 5.5 (effort unknown), spec phase, 2026-12-09.
 Base: branch `feat/192-email-domain-case` (main `5fad575`).
 IDs: F-065; BR-134 v2 and BR-100 v3 (version bumps); BR-023 v5, BR-138 v2,
-BR-300 v1, BR-301 v1 and BR-487 v1 cited, unchanged; AC-01–AC-09. No new BR:
+BR-300 v1, BR-301 v1 and BR-487 v1 cited, unchanged; AC-01–AC-10. No new BR:
 the match key is part of the BR-134 email match, and BR-100 v3 cites it. No
 ADR: a comparison function, cheap to reverse. Next free IDs given on the base:
 F-065, BR-489 (none allocated here).
@@ -121,7 +121,7 @@ letters in the domain part.
   check of BR-301 apply this rule through the same function; the subject
   match, the refusal responses and the events are those of v1. The key is
   computed for comparison only: the stored identity and the emitted `email`
-  claim are the provider's original string. Verified by: AC-01–AC-08.
+  claim are the provider's original string. Verified by: AC-01–AC-08, AC-10.
 - **BR-100 v3** — The bearer verifier's e-mail match uses the BR-134 v2 match
   key: a token matches by e-mail when `email` is a string, `email_verified` is
   the boolean `true`, and the match key of `email` is defined and in the set
@@ -193,13 +193,13 @@ ASCII `k`) and U+0130; tests use those code points, never ASCII letters.
   When the callback receives each claim with `email_verified` `true`, Then:
   `user@EXAMPLE.com` and `user@Example.Com` → a code; `User@example.com`,
   `user@example.com.`, `user@example.co`, ` user@example.com`, `user`,
-  `user@@example.com`, `user@example.com@example.com` → 302
+  `user@@example.com`, `user@example.com@example.com` and the array
+  `["user@EXAMPLE.com"]` (a non-string claim is never coerced) → 302
   `access_denied`, no code, `identity_refused`. And Given `harness` with the
   raw, unresolved entries `bad` and `x@\u212Adrive.test` (U+212A KELVIN SIGN;
-  keys undefined), When the callback receives the claims `bad`,
-  `x@\u212Adrive.test` and the array `["user@EXAMPLE.com"]`, each with
-  `email_verified` `true`, Then each → 302 `access_denied`, no code (two
-  undefined keys never match; a non-string claim is never coerced). And as
+  keys undefined), When the callback receives the claims `bad` and
+  `x@\u212Adrive.test`, each with `email_verified` `true`, Then each → 302
+  `access_denied`, no code (two undefined keys never match). And as
   a positive control, Given the raw entry `x@Kdrive.test` (ASCII `K`, key
   `x@kdrive.test`), When the claim is `x@kDRIVE.test` with `email_verified`
   `true`, Then a code is issued. Verified by: `BR-134 v2 AC-04
@@ -254,6 +254,11 @@ ASCII `k`) and U+0130; tests use those code points, never ASCII letters.
   returns nothing, and `grep -n "email-match" src/auth/access-token.ts
   src/auth/proxy/proxy.ts` finds exactly one import in each file; AC-02 and
   AC-03 exercise both sites through one configuration.
+- **AC-10** (BR-134 v2, public docs) — Given the repository, When
+  `grep -n "exact address match" README.md docs/deployment.md` runs, Then it
+  returns nothing, and both files state the BR-134 v2 rule (exact local
+  part, ASCII-case-insensitive domain, non-ASCII domain never matches,
+  `email_verified` `true`). Verified by: that command and the PR review.
 
 ## Handoffs
 
@@ -355,3 +360,9 @@ all retained:
 
 Review `192-spec-review-2-claude` (approve, one minor finding), retained:
 the AC-04 positive control states `email_verified` `true`.
+
+Decision pass `192-spec-decision-2-fable` (approve, two minor findings),
+both retained: the array claim moved to the first AC-04 clause, whose
+resolved entry `user@example.com` a coerced claim would match, so the
+refusal really pins the string gate; AC-10 checks the public-doc rewrite
+with a re-runnable command.
