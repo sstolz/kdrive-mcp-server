@@ -201,8 +201,8 @@ ASCII `k`) and U+0130; tests use those code points, never ASCII letters.
   `email_verified` `true`, Then each → 302 `access_denied`, no code (two
   undefined keys never match; a non-string claim is never coerced). And as
   a positive control, Given the raw entry `x@Kdrive.test` (ASCII `K`, key
-  `x@kdrive.test`), When the claim is `x@kDRIVE.test`, Then a code is
-  issued. Verified by: `BR-134 v2 AC-04
+  `x@kdrive.test`), When the claim is `x@kDRIVE.test` with `email_verified`
+  `true`, Then a code is issued. Verified by: `BR-134 v2 AC-04
   domain case is ignored at the callback; local part, malformed and other
   addresses are refused` in `tests/auth/proxy-callback.test.ts`.
 - **AC-05** (BR-134 v2) — fail closed on non-ASCII domains. Given `harness`
@@ -352,3 +352,6 @@ all retained:
 3. AC-09's first `grep` gains `-r`, so it really scans `src/`.
 4. AC-04 and AC-07 name a non-string claim (an array) that must be
    refused, pinning the string gate against coercion.
+
+Review `192-spec-review-2-claude` (approve, one minor finding), retained:
+the AC-04 positive control states `email_verified` `true`.
