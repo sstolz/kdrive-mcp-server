@@ -1515,3 +1515,181 @@ describe("F-063 BR-486 CIMD completion errors reach the authorize request", () =
     });
   }, 15_000);
 });
+
+// F-066 (#193): BR-308 v2, the authorization snapshot carries exactly the
+// selected redirect URI, the omission flag and the kept grants.
+describe("BR-308 v2 the authorization snapshot", () => {
+  const KEYS = [
+    "cimdGrants",
+    "clientId",
+    "codeChallenge",
+    "redirectOmittable",
+    "redirectUri",
+    "resource",
+    "state",
+  ];
+
+  function serve(meta: FakeMetadata, extra: Record<string, unknown>): void {
+    meta.serve.set(CIMD_URL, {
+      body: cimdDocument(CIMD_URL, extra),
+      cacheControl: ["no-store"],
+    });
+  }
+
+  type Setup = Awaited<ReturnType<typeof setup>>;
+
+  /** Approves the consent of `page`, runs the callback, returns the code. */
+  async function complete(
+    h: Setup["h"],
+    page: ProxyResponse,
+    between: { approved?: () => void } = {},
+  ): Promise<string> {
+    const cookie = `__Host-kdrive-oauth=${h.cookieOf(page)}`;
+    const upstreamRedirect = await h.proxy.consent({
+      form: new URLSearchParams({
+        consent: h.consentId(page),
+        decision: "approve",
+      }),
+      cookie,
+    });
+    expect(upstreamRedirect.status).toBe(302);
+    between.approved?.();
+    const done = await h.callback({ page, cookie, upstreamRedirect });
+    expect(done.status).toBe(302);
+    const code = new URL(header(done, "location") ?? "").searchParams.get(
+      "code",
+    );
+    expect(code).toBeTruthy();
+    return code ?? "";
+  }
+
+  const redeem = (h: Setup["h"], code: string, redirect?: string) =>
+    h.redeem(
+      { code, verifier: VERIFIER, redirect: redirect ?? "", client: cimd() },
+      redirect === undefined ? { redirect_uri: undefined } : {},
+    );
+
+  function requestOf(entries: unknown): Record<string, unknown> {
+    const list = entries as Array<
+      [string, { request: Record<string, unknown> }]
+    >;
+    expect(list).toHaveLength(1);
+    return list[0]?.[1].request ?? {};
+  }
+
+  it("BR-308 v2 AC-04 the consent, flow and code carry exactly the selected URI, the omission flag and the kept grants", async () => {
+    const { h, meta, authorize } = await setup();
+    serve(meta, {
+      redirect_uris: [CLAUDE, LOOPBACK],
+      grant_types: ["authorization_code", "refresh_token"],
+    });
+    const page = await authorize();
+    expect(page.status).toBe(200);
+    const state = () => proxyStateSnapshot(h.proxy) as Record<string, unknown>;
+    const requests = [requestOf(state().consents)];
+    await complete(h, page, {
+      approved: () => requests.push(requestOf(state().flows)),
+    });
+    requests.push(requestOf(state().codes));
+    expect(requests).toHaveLength(3);
+    for (const request of requests) {
+      expect(Object.keys(request).sort()).toEqual(KEYS);
+      expect(request.redirectUri).toBe(CLAUDE);
+      expect(request.redirectOmittable).toBe(false);
+      expect(request.cimdGrants).toEqual([
+        "authorization_code",
+        "refresh_token",
+      ]);
+      const values = Object.values(request).flat();
+      expect(values).not.toContain("Synthetic CIMD client");
+      expect(values).not.toContain(LOOPBACK);
+    }
+  });
+
+  it("BR-308 v2 AC-05 the omission flag of the authorize-time resolution decides redemption after the document changes", async () => {
+    const grow = await setup();
+    serve(grow.meta, { redirect_uris: [CLAUDE] });
+    const growPage = await grow.authorize();
+    expect(growPage.status).toBe(200);
+    grow.h.clock.advance(61 * SECOND);
+    serve(grow.meta, { redirect_uris: [CLAUDE, LOOPBACK] });
+    expect((await grow.authorize()).status).toBe(200);
+    expect(grow.meta.count(CIMD_URL)).toBe(2);
+    expect(consents(grow.h.proxy)).toHaveLength(2);
+    const growCode = await complete(grow.h, growPage);
+    expect((await redeem(grow.h, growCode)).status).toBe(200);
+    expect(grow.meta.count(CIMD_URL)).toBe(2);
+
+    const shrink = await setup();
+    serve(shrink.meta, { redirect_uris: [CLAUDE, LOOPBACK] });
+    const shrinkPage = await shrink.authorize();
+    expect(shrinkPage.status).toBe(200);
+    shrink.h.clock.advance(61 * SECOND);
+    serve(shrink.meta, { redirect_uris: [CLAUDE] });
+    expect((await shrink.authorize()).status).toBe(200);
+    expect(shrink.meta.count(CIMD_URL)).toBe(2);
+    expect(consents(shrink.h.proxy)).toHaveLength(2);
+    const shrinkCode = await complete(shrink.h, shrinkPage);
+    const omitted = await redeem(shrink.h, shrinkCode);
+    expect(omitted.status).toBe(400);
+    expect(json(omitted).error).toBe("invalid_grant");
+    expect((await redeem(shrink.h, shrinkCode, CLAUDE)).status).toBe(200);
+    expect(shrink.meta.count(CIMD_URL)).toBe(2);
+  });
+
+  it("BR-308 v2 AC-06 refresh eligibility comes from the carried grants in both directions", async () => {
+    const kept = await setup();
+    serve(kept.meta, { grant_types: ["authorization_code", "refresh_token"] });
+    const keptPage = await kept.authorize();
+    expect(keptPage.status).toBe(200);
+    kept.h.clock.advance(61 * SECOND);
+    serve(kept.meta, { grant_types: ["authorization_code"] });
+    expect((await kept.authorize()).status).toBe(200);
+    expect(kept.meta.count(CIMD_URL)).toBe(2);
+    const keptTokens = await redeem(
+      kept.h,
+      await complete(kept.h, keptPage),
+      CLAUDE,
+    );
+    expect(keptTokens.status).toBe(200);
+    expect(typeof json(keptTokens).refresh_token).toBe("string");
+
+    const dropped = await setup();
+    serve(dropped.meta, { grant_types: ["authorization_code"] });
+    const droppedPage = await dropped.authorize();
+    expect(droppedPage.status).toBe(200);
+    dropped.h.clock.advance(61 * SECOND);
+    serve(dropped.meta, {
+      grant_types: ["authorization_code", "refresh_token"],
+    });
+    expect((await dropped.authorize()).status).toBe(200);
+    expect(dropped.meta.count(CIMD_URL)).toBe(2);
+    const droppedTokens = await redeem(
+      dropped.h,
+      await complete(dropped.h, droppedPage),
+      CLAUDE,
+    );
+    expect(droppedTokens.status).toBe(200);
+    expect(json(droppedTokens)).not.toHaveProperty("refresh_token");
+    expect(
+      (proxyStateSnapshot(dropped.h.proxy) as { families: unknown[] }).families,
+    ).toEqual([]);
+  });
+
+  it("BR-308 v2 AC-07 consent, callback and redemption never resolve the client again", async () => {
+    const { h, meta, authorize } = await setup();
+    serve(meta, {});
+    const page = await authorize();
+    expect(page.status).toBe(200);
+    expect(meta.count(CIMD_URL)).toBe(1);
+    meta.serve.set(CIMD_URL, {
+      failure: { reason: "status", status: 404, transient: false },
+    });
+    h.clock.advance(61 * SECOND);
+    expectPage(await authorize(), 400);
+    expect(meta.count(CIMD_URL)).toBe(2);
+    const code = await complete(h, page);
+    expect((await redeem(h, code, CLAUDE)).status).toBe(200);
+    expect(meta.count(CIMD_URL)).toBe(2);
+  });
+});
