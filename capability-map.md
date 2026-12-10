@@ -943,6 +943,14 @@ local configuration and synthetic injected-preflight scope described above;
 no release is established. BR-016 supersedes the original diagnostic invocation
 [BR-001 v1](business-rules/BR-001.md), whose statement remains historical.
 
+Provisional, pending acceptance: [BR-024 v6](business-rules/BR-024.md) of
+[F-067 v1](features/F-067-public-url-host.md) (#202) refuses at startup, with
+`INVALID_VALUE` for `publicUrl`, a public URL whose parsed host is neither a
+bracketed IPv6 literal nor made only of ASCII letters, digits, `-`, `_` and
+`.`, so the `WWW-Authenticate` challenge always carries a well-formed
+protected-resource metadata URL. Underscores, punycode names, IPv4 and
+bracketed IPv6 hosts and ports stay accepted.
+
 ## Automatic GitHub Release (accepted)
 
 [F-056 v1](features/F-056-github-release.md) (#101): validate exact dated

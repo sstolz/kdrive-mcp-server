@@ -105,6 +105,7 @@ override the current Docker-only development contract.
 | F-064 | #191      | `features/F-064-config-token-bounds.md`                 | Done v1, accepted on main 80a5166 (2026-12-09); BR-487 and BR-488 v1, BR-133 v3, BR-138 v2 and BR-023 v5 active; BR-134, BR-158 v1, BR-296, BR-300, BR-301 and BR-305 unchanged                                                                                                                                                                          |
 | F-065 | #192      | `features/F-065-email-domain-case.md`                   | Done v1, accepted on main 2158478 (2026-12-09); BR-134 v2 and BR-100 v3 active; BR-023 v5, BR-138 v2, BR-300 v1, BR-301 v1 and BR-487 v1 unchanged                                                                                                                                                                                                       |
 | F-066 | #193      | `features/F-066-cimd-consent-snapshot.md`               | Done v1, accepted on main 2141d9e (2026-12-10); BR-409 v2 and BR-308 v2 active; BR-137 v3, BR-309 v2, BR-310 v1 and BR-411 v1 unchanged                                                                                                                                                                                                                  |
+| F-067 | #202      | `features/F-067-public-url-host.md`                     | Ready for freeze v1; BR-024 v6 pending acceptance; BR-025 v2, BR-152 v2, BR-155 v1, BR-156 v2, BR-158 v1 and BR-159 v1 unchanged                                                                                                                                                                                                                         |
 
 Version history: [v1 immutable snapshot](../features/history/F-001-v1.md),
 [v2 immutable snapshot](../features/history/F-001-v2.md),
@@ -490,5 +491,17 @@ what the consent, flow and code carry (the selected redirect URI, the
 omission flag and the kept grants) and that refresh eligibility comes from
 the kept grants; the client is never resolved again during the flow.
 BR-137 v3, BR-309 v2, BR-310 v1 and BR-411 v1 are cited and unchanged. No
-ADR. Next free IDs: **F-067, BR-489, ADR-013** (recheck on main before
-freeze/PR).
+ADR. Next free IDs after F-066 were **F-067, BR-489, ADR-013**.
+
+## F-067 v1 — The public URL host is a DNS name or an IP literal (#202)
+
+[F-067 v1](../features/F-067-public-url-host.md) is ready for freeze.
+Implementation record pending actual-main acceptance:
+[BR-024 v6](../business-rules/BR-024.md). Startup refuses, with
+`INVALID_VALUE` for `publicUrl`, a public URL whose parsed host is neither a
+bracketed IPv6 literal nor made only of ASCII letters, digits, `-`, `_` and
+`.`; a `"` in the host had made the `WWW-Authenticate` challenge malformed.
+Underscores, punycode names, IPv4 and bracketed IPv6 hosts and ports stay
+accepted. BR-025 v2, BR-152 v2, BR-155 v1, BR-156 v2, BR-158 v1 and
+BR-159 v1 are cited and unchanged. No ADR. Next free IDs: **F-068, BR-489,
+ADR-013** (recheck on main before freeze/PR).
