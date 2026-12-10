@@ -151,9 +151,8 @@ describe("BR-024 v6 BR-158 public URL challenge (F-067)", () => {
       );
       const prm = await f.send("GET", prmPath, { host: canonical.host });
       expect(prm.status).toBe(200);
-      expect((await bodyJson(prm)).resource).toBe(
-        canonical.href.replace(/\/+$/u, ""),
-      );
+      // No case ends with a slash, so `href` is the canonical public URL.
+      expect((await bodyJson(prm)).resource).toBe(canonical.href);
     },
   );
 });
