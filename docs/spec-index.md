@@ -104,6 +104,7 @@ override the current Docker-only development contract.
 | F-063 | #190      | `features/F-063-cimd-completion-errors.md`              | Done v1, accepted on main 8eadbd8 (2026-12-08); BR-486 v1 active; BR-170 v1 and BR-309 v2 unchanged                                                                                                                                                                                                                                                      |
 | F-064 | #191      | `features/F-064-config-token-bounds.md`                 | Done v1, accepted on main 80a5166 (2026-12-09); BR-487 and BR-488 v1, BR-133 v3, BR-138 v2 and BR-023 v5 active; BR-134, BR-158 v1, BR-296, BR-300, BR-301 and BR-305 unchanged                                                                                                                                                                          |
 | F-065 | #192      | `features/F-065-email-domain-case.md`                   | Done v1, accepted on main 2158478 (2026-12-09); BR-134 v2 and BR-100 v3 active; BR-023 v5, BR-138 v2, BR-300 v1, BR-301 v1 and BR-487 v1 unchanged                                                                                                                                                                                                       |
+| F-066 | #193      | `features/F-066-cimd-consent-snapshot.md`               | Ready for freeze v1; BR-409 v2 and BR-308 v2 pending acceptance; BR-137 v3, BR-309 v1, BR-310 v1 and BR-411 v1 unchanged                                                                                                                                                                                                                                 |
 
 Version history: [v1 immutable snapshot](../features/history/F-001-v1.md),
 [v2 immutable snapshot](../features/history/F-001-v2.md),
@@ -473,5 +474,21 @@ refresh check and the bearer verifier compare e-mail claims and allowlist
 entries through one shared match key: the local part exactly, the domain
 ignoring ASCII case, and no match for zero or several `@` or a non-ASCII
 domain. BR-023 v5, BR-138 v2, BR-300 v1, BR-301 v1 and BR-487 v1 are cited
-and unchanged. No ADR. Next free IDs: **F-066, BR-489, ADR-013** (recheck on
-main before freeze/PR).
+and unchanged. No ADR. Next free IDs after F-065 were **F-066, BR-489,
+ADR-013**.
+
+## F-066 v1 — CIMD consent replacement and authorization snapshot match their rules (#193)
+
+[F-066 v1](../features/F-066-cimd-consent-snapshot.md) is ready for freeze.
+Implementation records are pending actual-main acceptance:
+[BR-409 v2](../business-rules/BR-409.md) and
+[BR-308 v2](../business-rules/BR-308.md). In `proxy` mode a language switch
+replaces the pending consent whenever the six BR-409 fields are equal, even
+when the CIMD document's redirect URI list changed in between; the replacing
+consent's own redirect-omission flag decides redemption. BR-308 names exactly
+what the consent, flow and code carry (the selected redirect URI, the
+omission flag and the kept grants) and that refresh eligibility comes from
+the kept grants; the client is never resolved again during the flow.
+BR-137 v3, BR-309 v1, BR-310 v1 and BR-411 v1 are cited and unchanged. No
+ADR. Next free IDs: **F-067, BR-489, ADR-013** (recheck on main before
+freeze/PR).
