@@ -73,8 +73,12 @@ and checked against the RFC 9110 §5.6.4 `quoted-string` grammar:
   `,`, `;`, `'` and the other kept characters are legal inside a
   quoted-string, and `\` can never reach the host.
 - **Well-formed but unusable:** every other kept character above. None of
-  them can occur in a DNS name or an IP literal, so no client can resolve
-  the host and no certificate can name it; the deployment cannot work.
+  them is valid host-name syntax (RFC 952 and RFC 1123 letters, digits and
+  `-`, plus `_` as tolerated in practice) or part of an IP literal. Public
+  certificate authorities do not certify such a name and standard resolvers
+  do not serve it, so the deployment does not work for ordinary clients (a
+  hosts-file entry or a private CA could serve it, outside any supported
+  setup).
 - **Path:** the parser percent-encodes `"`, space and controls in the
   path, and `url()` refuses `\`; `'` and `|` stay and are legal inside a
   quoted-string.
@@ -113,8 +117,8 @@ of which stay accepted.
 - Tests: the refused characters (AC-01, AC-02), the accepted forms
   (AC-03), the value-before-cross-field order (AC-04) and a well-formed
   challenge for the accepted extremes (AC-05). Tests first: AC-01, AC-02 and
-  AC-04 fail on the base; AC-03 and AC-05 are characterization tests that
-  pass on the base and keep passing.
+  AC-04 fail on the base; AC-03 and AC-05 are characterization tests
+  expected to pass on the base and keep passing.
 - Records prepared as pending (AGENTS.md §6): BR-024 v6 file,
   `business-rules/README.md` (counts, F-067 section), `docs/spec-index.md`,
   `capability-map.md`, `CHANGELOG.md` (Unreleased, Fixed), the
@@ -189,8 +193,12 @@ every request sent with the `Host` equal to the WHATWG `host` of that URL.
   And `KDRIVE_MCP_TRANSPORT=http`, `KDRIVE_MCP_INSECURE_NO_AUTH=1`,
   `MCP_PUBLIC_URL=http://127.0.0.1:3000/mcp` loads with that public URL.
   Verified by: `BR-024 v6 AC-03 accepts and canonicalizes the public URL
-  %s` in `tests/config.test.ts`. Characterization: passes on the base.
-- **AC-04** (BR-024 v6, BR-025 v2) — Given (a) `KDRIVE_MCP_TRANSPORT=http`,
+  %s` in `tests/config.test.ts`. Characterization: expected to pass on the
+  base from the code and the measurement above, not run in the spec phase;
+  run on the base first in the test phase.
+- **AC-04** (BR-024 v6, BR-025 v2) — Given, through the `load` helper of
+  `tests/config.test.ts` (base drive `7` and token `SYNTHETIC_TOKEN`
+  included), (a) `KDRIVE_MCP_TRANSPORT=http`,
   `KDRIVE_MCP_INSECURE_NO_AUTH=1` and `MCP_PUBLIC_URL` =
   `http://mc"p.test:3000/mcp`, and (b) no transport (stdio) and
   `MCP_PUBLIC_URL` = `https://mc"p.test/mcp`, When the
@@ -200,7 +208,8 @@ every request sent with the `Host` equal to the WHATWG `host` of that URL.
   `tests/config.test.ts`. **Fails on the base**: from the code order
   (`validateValues` normalizes values before `crossFields`), the base
   accepts the value and then refuses `CONFLICTING_SETTINGS` (insecure
-  loopback rule; explicit HTTP setting in stdio); not run in the spec phase.
+  loopback rule; explicit HTTP setting in stdio); not run in the spec phase;
+  run on the base first in the test phase.
 - **AC-05** (BR-024 v6, BR-158 v1, BR-155 v1) — Given the HTTP fixture with
   `MCP_PUBLIC_URL` = each of `https://kdrive_mcp:3000/mcp`,
   `https://bücher.example/mcp`, `https://[2001:db8::1]:8443/mcp` and
@@ -213,14 +222,17 @@ every request sent with the `Host` equal to the WHATWG `host` of that URL.
   returns 200 with `resource` equal to the canonical public URL. Verified by:
   `BR-024 v6 BR-158 AC-05 the challenge is a well-formed quoted-string for
   public URL %s` in `tests/http/credentials.test.ts`. Characterization:
-  passes on the base.
+  expected to pass on the base from the code (`handler.ts:240`,
+  `:322–325`) and the measurement above, not run in the spec phase; run on
+  the base first in the test phase.
 
 ## Decisions
 
 - **Refuse at startup; do not escape.** Chosen: BR-024 v6 refuses the host.
   The only breaking character is `"`, and a host holding it (or any other
-  refused character) can never be resolved or certified, so the deployment
-  cannot work whatever the header looks like; refusing at startup names the
+  refused character) is not valid host-name syntax, which public CAs do not
+  certify and standard resolvers do not serve, so the deployment does not
+  work for ordinary clients whatever the header looks like; refusing at startup names the
   setting (`INVALID_VALUE publicUrl`) instead of leaving clients to fail at
   discovery. Once the host is restricted, every PRM URL fits a
   quoted-string: the host holds only `[a-z0-9._-]` or a bracketed hex IPv6,
@@ -258,4 +270,22 @@ every request sent with the `Host` equal to the WHATWG `host` of that URL.
 
 ## Stress-test
 
-_To be filled after the spec review._
+Spec review 1 (`202-spec-review-1-claude`): four minor findings, all
+retained.
+
+- **Minor — overstated "cannot occur in a DNS name".** Retained. DNS labels
+  can carry any octet (RFC 2181), and a hosts-file entry or a private CA can
+  serve such a name. Context, the first decision and the BR-024 v6 rationale
+  now say: not valid host-name syntax (RFC 952/1123, plus `_` as tolerated
+  in practice), which public CAs do not certify and standard resolvers do
+  not serve. The CHANGELOG line follows. The rule is unchanged.
+- **Minor — CHANGELOG lacked a behaviour-change note.** Retained. The entry
+  stays under Fixed and adds "Behaviour change: …", as the F-065 entry does.
+- **Minor — BR-024 v6 examples covered one side of the `%22` boundary
+  only.** Retained. BR-024 adds `https://mc%41p.example/mcp` →
+  `https://mcap.example/mcp` and `https://127.0.0.1:8443/mcp` → itself, and
+  maps each F-067 example to its AC test; both cases were already in AC-03.
+- **Minor — AC-04 context and base claims of AC-03 and AC-05.** Retained.
+  AC-04 now names the `load` helper (base drive and token included); AC-03
+  and AC-05 are marked, like AC-04, as derived from the code, not run in the
+  spec phase, and run on the base first in the test phase.
