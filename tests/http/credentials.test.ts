@@ -3,6 +3,7 @@ import { createOAuthProxy } from "../../src/auth/proxy/index.js";
 import {
   HOST,
   PRM,
+  bodyJson,
   exchange,
   expectError,
   httpFixture,
@@ -120,4 +121,39 @@ describe("BR-158 credential extraction", () => {
     await limit.text();
     expect(spies.verifier).toHaveBeenCalledTimes(1);
   });
+});
+
+// RFC 9110 quoted-string with qdtext only: no `"` and no `\` inside the quotes.
+const quotedString = /^"[\t \x21\x23-\x5b\x5d-\x7e]*"$/u;
+
+describe("BR-024 v6 BR-158 public URL challenge (F-067)", () => {
+  it.each([
+    "https://kdrive_mcp:3000/mcp",
+    "https://bücher.example/mcp",
+    "https://[2001:db8::1]:8443/mcp",
+    "https://service.example/m\"c'|x",
+  ])(
+    "BR-024 v6 BR-158 AC-05 the challenge is a well-formed quoted-string for public URL %s",
+    async (publicUrl) => {
+      const f = await httpFixture({ env: { MCP_PUBLIC_URL: publicUrl } });
+      const canonical = new URL(publicUrl);
+      const prmPath = `/.well-known/oauth-protected-resource${canonical.pathname}`;
+      const prmUrl = `${canonical.origin}${prmPath}`;
+      const response = await f.send("POST", canonical.pathname, {
+        host: canonical.host,
+        body: "{}",
+      });
+      expect(response.status).toBe(401);
+      const challenge = response.headers.get("www-authenticate");
+      expect(challenge).toBe(`Bearer resource_metadata="${prmUrl}"`);
+      expect(challenge?.slice("Bearer resource_metadata=".length)).toMatch(
+        quotedString,
+      );
+      const prm = await f.send("GET", prmPath, { host: canonical.host });
+      expect(prm.status).toBe(200);
+      expect((await bodyJson(prm)).resource).toBe(
+        canonical.href.replace(/\/+$/u, ""),
+      );
+    },
+  );
 });
