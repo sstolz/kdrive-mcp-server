@@ -2,11 +2,14 @@
 id: F-066
 title: CIMD consent replacement and authorization snapshot match their rules
 ticket: "#193"
-status: frozen
+status: done
 version: 1
 ---
 
 # F-066 — CIMD consent replacement and authorization snapshot match their rules
+
+This version was accepted on main `2141d9e` on 2026-12-10
+([#193 acceptance](https://github.com/sstolz/kdrive-mcp-server/issues/193#issuecomment-7582811740)).
 
 Author: Claude Opus 5.5 (effort unknown), spec phase, 2026-12-10.
 Base: branch `feat/193-cimd-consent-snapshot` (main `87db722`).
