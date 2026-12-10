@@ -429,7 +429,11 @@ binds `127.0.0.1`, serves only the MCP endpoint and verifies no credential.
 - The public URL (`MCP_PUBLIC_URL`) must have a nonempty path such as `/mcp`.
   The MCP endpoint is served at that path, and it is also the OAuth issuer and
   the token audience; an origin-only URL is refused at startup
-  (`PUBLIC_URL_PATH_REQUIRED`).
+  (`PUBLIC_URL_PATH_REQUIRED`). Its host must be a DNS name made of ASCII
+  letters, digits, `-`, `_` and `.` (an internationalized name is converted
+  to punycode), an IPv4 address or a bracketed IPv6 address; any other
+  character, even percent-encoded, is refused at startup (`INVALID_VALUE`
+  for `publicUrl`).
 - The reverse proxy's idle timeout for upstream keep-alive connections must be
   below 5 seconds (the server's `keepAliveTimeout`), or a reused socket can
   produce an intermittent 502.

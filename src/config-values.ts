@@ -137,6 +137,8 @@ function root(value: string): RootSelector {
     value: integer(selector, "roots"),
   });
 }
+/** BR-024 v6: the accepted canonical hostnames of `publicUrl`. */
+const publicHost = /^(?:\[[0-9a-f:]+\]|[a-z0-9._-]+)$/u;
 /** The WHATWG parser canonicalizes resources; redirects retain their original bytes. */
 export function url(
   value: string,
@@ -340,8 +342,8 @@ function normalizeText(
     case "httpHost":
       if (!isIP(text)) domain(text, key, true);
       return text;
-    case "publicUrl":
-      return url(
+    case "publicUrl": {
+      const canonical = url(
         text,
         key,
         false,
@@ -349,6 +351,12 @@ function normalizeText(
           selected.insecureNoAuth?.value === "1" ||
           selected.insecureNoAuth?.value === true,
       );
+      // BR-024 v6: the canonical host is a bracketed IPv6 literal or ASCII
+      // `a-z0-9._-` only, so the PRM URL always fits a quoted-string.
+      if (!publicHost.test(new URL(canonical).hostname))
+        fail("INVALID_VALUE", key);
+      return canonical;
+    }
     case "oauthIssuer":
     case "oauthAudience":
       return url(text, key);

@@ -2527,3 +2527,68 @@ describe("F-064 BR-487 and BR-488 proxy token bounds", () => {
     );
   });
 });
+
+describe("BR-024 v6 public URL host (F-067)", () => {
+  const refused = (publicUrl: string) =>
+    load({ ...http, MCP_PUBLIC_URL: publicUrl });
+  it.each(['https://mc"p.test/mcp', "https://mc%22p.test/mcp"])(
+    "BR-024 v6 AC-01 refuses a public URL host holding a double quote (%s)",
+    async (publicUrl) => {
+      await expect(refused(publicUrl)).rejects.toMatchObject(
+        error("INVALID_VALUE", "publicUrl"),
+      );
+    },
+  );
+  it.each([
+    ..."`{}$&'()*+,;=!~".split("").map((c) => `https://mc${c}p.test/mcp`),
+    "https://mc%7Bp.test/mcp",
+  ])(
+    "BR-024 v6 AC-02 refuses a public URL host holding %s",
+    async (publicUrl) => {
+      await expect(refused(publicUrl)).rejects.toMatchObject(
+        error("INVALID_VALUE", "publicUrl"),
+      );
+    },
+  );
+  it.each([
+    ["https://kdrive_mcp:3000/mcp", "https://kdrive_mcp:3000/mcp"],
+    ["https://MC_P.Example/mcp", "https://mc_p.example/mcp"],
+    ["https://bücher.example/mcp", "https://xn--bcher-kva.example/mcp"],
+    ["https://127.0.0.1:8443/mcp", "https://127.0.0.1:8443/mcp"],
+    ["https://[2001:DB8::1]:8443/mcp", "https://[2001:db8::1]:8443/mcp"],
+    ["https://mc%41p.example/mcp", "https://mcap.example/mcp"],
+    ["https://service.example/m\"c'|x", "https://service.example/m%22c'|x"],
+  ])(
+    "BR-024 v6 AC-03 accepts and canonicalizes the public URL %s",
+    async (publicUrl, canonical) => {
+      const c = await load({ ...http, MCP_PUBLIC_URL: publicUrl });
+      expect(c.publicUrl).toBe(canonical);
+    },
+  );
+  it("BR-024 v6 AC-03 accepts and canonicalizes the public URL http://127.0.0.1:3000/mcp", async () => {
+    const c = await load({
+      KDRIVE_MCP_TRANSPORT: "http",
+      KDRIVE_MCP_INSECURE_NO_AUTH: "1",
+      MCP_PUBLIC_URL: "http://127.0.0.1:3000/mcp",
+    });
+    expect(c.publicUrl).toBe("http://127.0.0.1:3000/mcp");
+  });
+  it.each([
+    [
+      "insecure HTTP",
+      {
+        KDRIVE_MCP_TRANSPORT: "http",
+        KDRIVE_MCP_INSECURE_NO_AUTH: "1",
+        MCP_PUBLIC_URL: 'http://mc"p.test:3000/mcp',
+      },
+    ],
+    ["stdio", { MCP_PUBLIC_URL: 'https://mc"p.test/mcp' }],
+  ])(
+    "BR-024 v6 AC-04 a refused public URL host is a value error before cross-field checks (%s)",
+    async (_name, env) => {
+      await expect(load(env)).rejects.toMatchObject(
+        error("INVALID_VALUE", "publicUrl"),
+      );
+    },
+  );
+});
