@@ -2,7 +2,7 @@
 id: F-067
 title: The public URL host is a DNS name or an IP literal
 ticket: "#202"
-status: ready-for-freeze
+status: frozen
 version: 1
 ---
 
@@ -252,7 +252,7 @@ every request sent with the `Host` equal to the WHATWG `host` of that URL.
   (LDH labels, `MCP_HTTP_HOST`) — it refuses `_`, edge hyphens and a
   trailing dot, which may be in use and do not break anything. Rejected:
   refuse only `"` — it fixes the measured break but keeps accepting hosts
-  that cannot work, against the existing pattern of refusing unusable
+  that do not work for ordinary clients, against the existing pattern of refusing unusable
   values at startup.
 - **Check the canonical hostname, not the raw text.** The parser decodes
   `%22` to `"`, so a raw-text check would miss it; the canonical hostname is
@@ -289,3 +289,6 @@ retained.
   AC-04 now names the `load` helper (base drive and token included); AC-03
   and AC-05 are marked, like AC-04, as derived from the code, not run in the
   spec phase, and run on the base first in the test phase.
+- **Minor — rejected-option wording** (202-spec-review-2-claude). Retained:
+  "hosts that cannot work" now reads "hosts that do not work for ordinary
+  clients".

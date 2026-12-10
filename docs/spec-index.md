@@ -495,7 +495,7 @@ ADR. Next free IDs after F-066 were **F-067, BR-489, ADR-013**.
 
 ## F-067 v1 — The public URL host is a DNS name or an IP literal (#202)
 
-[F-067 v1](../features/F-067-public-url-host.md) is ready for freeze.
+[F-067 v1](../features/F-067-public-url-host.md) is frozen.
 Implementation record pending actual-main acceptance:
 [BR-024 v6](../business-rules/BR-024.md). Startup refuses, with
 `INVALID_VALUE` for `publicUrl`, a public URL whose parsed host is neither a

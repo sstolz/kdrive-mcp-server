@@ -1455,7 +1455,7 @@ Next free IDs after F-066 were BR-489, F-067. ADR-013 remains free.
 
 ### F-067 v1 — The public URL host is a DNS name or an IP literal (#202; pending acceptance)
 
-[F-067 v1](../features/F-067-public-url-host.md) is ready for freeze.
+[F-067 v1](../features/F-067-public-url-host.md) is frozen.
 This record is prepared pending actual-main acceptance. BR-025 v2, BR-152 v2,
 BR-155 v1, BR-156 v2, BR-158 v1 and BR-159 v1 are cited and unchanged. No ADR.
 
