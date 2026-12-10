@@ -29,7 +29,7 @@ Two rules of the CIMD authorization flow differ from the code (#193, audit of
   client's kept redirect URI list has exactly one entry, byte-identical to
   the request's `redirect_uri` (`proxy.ts:1065–1067`); `cimdGrants` is the
   resolved client's kept grants (`proxy.ts:1071`).
-- **Kept grants order.** `client-metadata.ts:181–186` builds the kept grants
+- **Kept grants order.** `src/auth/proxy/client-metadata.ts:181–186` builds the kept grants
   in the fixed order `authorization_code`, `refresh_token`, filtered by the
   document's `grant_types`, not in document order. The "same order" clause of
   BR-409 therefore never distinguishes two requests in practice.
@@ -91,7 +91,10 @@ is kept.
   two to one), the unchanged different-grants and different-challenge cases,
   the BR-308 v2 carried properties, redemption from the snapshot when the
   document later changes or its fetch fails, and refresh eligibility in both
-  directions.
+  directions. Tests first: the AC-01 and AC-02 tests fail on the base (the
+  switch adds a consent instead of replacing it) and pass after the change;
+  the AC-03 to AC-07 tests are characterization tests of current behaviour
+  that already pass on the base and keep passing.
 - Records prepared as pending (AGENTS.md §6): BR-409 v2 and BR-308 v2 files,
   `business-rules/README.md` (rows, counts), `docs/spec-index.md`,
   `capability-map.md`, `CHANGELOG.md` (Unreleased, Fixed), and two sentences
@@ -112,6 +115,14 @@ is kept.
   registration, so `redirectOmittable` is equal whenever `clientId` and
   `redirectUri` are; BR-409 v2 changes nothing for them.
 - The BR-409 "same order" clause: kept as written (harmless; see Context).
+- A switch after the document stops keeping the selected `redirect_uri`: it
+  gets the 400 `document` page and replaces nothing, while the earlier
+  consent stays pending and completes under its snapshot. Acceptable: this
+  is BR-308 v2 (later outcomes do not depend on the cache).
+- The replacing consent's flag being more permissive than the replaced one
+  (true after false): acceptable, because the user approves the new page,
+  the bound redirect URI is identical, and the flag equals what a fresh
+  authorize request without `lang` would produce.
 
 ## Business rules
 
@@ -190,9 +201,11 @@ count for the document URL.
   the other `BR-409 AC-05 …` tests stay unchanged.
 - **AC-04** (BR-308 v2) — Given an authorize request for a document with two
   kept URIs and `grant_types` [`authorization_code`, `refresh_token`], When
-  the consent is completed, Then the `request` of the pending consent, of the
-  pending flow and of the code in `proxyStateSnapshot` each have exactly the
-  keys `clientId`, `redirectUri`, `redirectOmittable`, `state`,
+  the consent is completed, with `proxyStateSnapshot` taken at three moments
+  (the consent is deleted when posted and the flow at the callback): its
+  `consents` after the authorize request, its `flows` after the approval and
+  its `codes` after the callback, Then the `request` of the pending consent,
+  of the pending flow and of the code each have exactly the keys `clientId`, `redirectUri`, `redirectOmittable`, `state`,
   `codeChallenge`, `resource`, `cimdGrants` (`state` when sent), with
   `redirectUri` = `CLAUDE`, `redirectOmittable` = false and `cimdGrants` =
   [`authorization_code`, `refresh_token`]; no value of them equals the
@@ -200,8 +213,9 @@ count for the document URL.
   consent, flow and code carry exactly the selected URI, the omission flag and
   the kept grants` in `tests/auth/proxy-cimd.test.ts`.
 - **AC-05** (BR-308 v2, BR-137 v3) — Given a consent obtained with one kept
-  URI, and a second authorize request after 61 s that refetches a document
-  with two kept URIs (fetches 2), When the first consent is completed and its
+  URI, and a second authorize request without `lang` (no replacement) after
+  61 s that refetches a document with two kept URIs (fetches 2, pending
+  consents 2), When the first consent is completed and its
   code redeemed without `redirect_uri`, Then 200 and fetches is still 2. And
   given the converse (two kept URIs, then one), When the code is redeemed
   without `redirect_uri`, Then 400 `invalid_grant`, and with `redirect_uri` =
@@ -237,6 +251,14 @@ count for the document URL.
   leave two pending consents, against the switch's purpose); copy the earlier
   consent's flag into the new consent (the new consent was resolved from the
   current document; mixing two resolutions breaks BR-308's single snapshot).
+  Accepted consequences: the new consent's flag may be more permissive than
+  the replaced one, which is acceptable because the user approves the new
+  page, the bound redirect URI is identical and the flag equals what a fresh
+  authorize request without `lang` would produce; and a switch after the
+  document stops keeping the selected `redirect_uri` gets the 400 `document`
+  page while the earlier consent stays pending and completes under its
+  snapshot, which is acceptable because BR-308 v2 makes later outcomes
+  independent of the cache.
 - **BR-308: version the rule to name what is carried.** Orchestrator
   decision for #193. The carried properties already give every
   later decision BR-308 v1 needs: the redirect check at redemption uses the
@@ -255,4 +277,21 @@ count for the document URL.
 
 ## Stress-test
 
-Left for the spec reviewer's findings and the author's decisions.
+Spec review 1 (`193-spec-review-1-claude`, four minor findings):
+
+- **Minor — AC-04 snapshot timing.** The consent is deleted when posted and
+  the flow at the callback, so one final snapshot cannot show all three.
+  Retained: AC-04 reads `consents` after authorize, `flows` after approval
+  and `codes` after the callback.
+- **Minor — AC-05 second request.** It did not say the second request must
+  not replace the first. Retained: it is an authorize request without
+  `lang`, and pending consents is 2.
+- **Minor — tests first.** The spec did not say which tests fail before the
+  change. Retained: AC-01 and AC-02 fail on the base; AC-03 to AC-07 are
+  characterization tests that pass on the base (Scope, Tests).
+- **Minor — unstated consequences.** Retained: Out of scope and Decisions
+  now state that a switch after the document stops keeping the selected
+  `redirect_uri` gets the 400 `document` page while the earlier consent
+  stays pending under its snapshot, and that the replacing consent's flag
+  can be more permissive, each with why it is acceptable. The
+  `src/auth/proxy/client-metadata.ts` path is written in full.
