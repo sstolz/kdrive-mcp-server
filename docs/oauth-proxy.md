@@ -302,6 +302,11 @@ instead of asking the client to register.
   `OAUTH_ALLOWED_REDIRECT_URIS`; the others are ignored. That allowlist acts on
   CIMD clients only at authorization: removing a URI from it does not cut off a
   CIMD client already holding a refresh family.
+- The document is read once per authorize request. The consent, the callback
+  and the code redemption use what that request kept (the selected redirect
+  URI, whether it may be omitted at the token endpoint, and whether a refresh
+  token is issued) and fetch nothing, whatever the document says by then
+  (BR-308 v2, F-066, pending acceptance).
 - The consent page of a CIMD client shows its client ID URL and
   `Client host: <host>` before the name, which comes from the document and is
   unverified, and says when the client redirects to this computer only.
@@ -487,7 +492,9 @@ English or French. A `lang=en` or `lang=fr` query parameter on the authorize
 or callback request chooses the language; otherwise the browser's
 `Accept-Language` header does, and English is the fallback. The consent page
 has a switcher ("English", "Français") that reloads the same authorize request
-with the other `lang` and replaces its pending consent; the form posts to
+with the other `lang` and replaces its pending consent, also when a CIMD
+client's document changed its redirect URIs in between (F-066, pending
+acceptance); the form posts to
 `/mcp/oauth/consent?lang=xx` so a refusal page keeps the language. Error pages
 have no switcher. `lang` never changes an OAuth outcome or a client redirect,
 and the language is not stored: no cookie, no state-file field, no log field.

@@ -24,12 +24,15 @@ import {
   type PageLanguage,
 } from "../helpers/page-texts.js";
 import {
+  CLAUDE,
   COOKIE,
+  LOOPBACK,
   PUBLIC_URL,
   SECOND,
   harness,
   header,
   headers,
+  json,
   s256,
   type Harness,
   type Registered,
@@ -692,7 +695,7 @@ describe("BR-409 consent replacement after a purge and on every field", () => {
     return { h, meta, serve, first, cookie, link };
   }
 
-  it("BR-409 AC-05 cimdGrants and codeChallenge are compared", async () => {
+  it("BR-409 v2 AC-03 cimdGrants and codeChallenge are compared", async () => {
     const changed = await cimdStart();
     changed.serve({ grant_types: ["authorization_code"] });
     const added = await changed.h.proxy.authorize({
@@ -728,6 +731,152 @@ describe("BR-409 consent replacement after a purge and on every field", () => {
     expect(other.status).toBe(200);
     expect(pendingConsents(h)).toBe(2);
     expect(await consentWith(h, first, cookie)).toBe(302);
+  });
+});
+
+// F-066 (#193): BR-409 v2 compares exactly the rule's fields; the omission
+// flag (BR-137 v3) is the replacing consent's own.
+describe("BR-409 v2 the switch compares the rule's fields only", () => {
+  const DOC = "https://client.example.com/c.json";
+  const OTHER_DOC = "https://client.example.com/d.json";
+  const VERIFIER = "v".repeat(43);
+  const cimdClient = (clientId = DOC, redirect = CLAUDE): Registered => ({
+    clientId,
+    method: "none",
+    redirect,
+  });
+
+  async function start(redirectUris: string[]) {
+    const meta = new FakeMetadata();
+    const serve = (uris: string[], url = DOC) => {
+      meta.serve.set(url, {
+        body: cimdDocument(url, { redirect_uris: uris }),
+        cacheControl: ["no-store"],
+      });
+    };
+    serve(redirectUris);
+    const h = await harness({
+      origins: ["https://client.example.com"],
+      clientMetadata: meta,
+    });
+    const first = await h.proxy.authorize({
+      query: h.authorizeQuery(cimdClient(), challenge),
+    });
+    expect(first.status).toBe(200);
+    const cookie = `${COOKIE}=${h.cookieOf(first)}`;
+    const link = new URLSearchParams(switchHref(first.body) ?? "");
+    expect(link.get("lang")).toBe("fr");
+    return { h, meta, serve, first, cookie, link };
+  }
+
+  /** Approves, runs the callback and returns the code. */
+  async function complete(
+    h: Harness,
+    page: ProxyResponse,
+    cookie: string,
+  ): Promise<string> {
+    const upstreamRedirect = await approval(h, page, cookie);
+    expect(upstreamRedirect.status).toBe(302);
+    const done = await h.callback({ page, cookie, upstreamRedirect });
+    expect(done.status).toBe(302);
+    const code = new URL(header(done, "location") ?? "").searchParams.get(
+      "code",
+    );
+    expect(code).toBeTruthy();
+    return code ?? "";
+  }
+
+  const redeem = (h: Harness, code: string, redirect: string | undefined) =>
+    h.redeem(
+      {
+        code,
+        verifier: VERIFIER,
+        redirect: redirect ?? "",
+        client: cimdClient(),
+      },
+      redirect === undefined ? { redirect_uri: undefined } : {},
+    );
+
+  /** Posts an approval of the consent of `page`. */
+  const approval = (h: Harness, page: ProxyResponse, cookie: string) =>
+    h.proxy.consent({
+      form: new URLSearchParams({
+        consent: h.consentId(page),
+        decision: "approve",
+      }),
+      cookie,
+    });
+
+  async function staleRefused(
+    h: Harness,
+    first: ProxyResponse,
+    cookie: string,
+  ): Promise<void> {
+    const stale = await approval(h, first, cookie);
+    expect(stale.status).toBe(400);
+    expect(stale.body).toContain(`<p>${TEXTS.en.error.consent}</p>`);
+  }
+
+  const approves = async (h: Harness, page: ProxyResponse, cookie: string) =>
+    (await approval(h, page, cookie)).status;
+
+  it("BR-409 v2 AC-01 a switch after the kept redirect URIs grow replaces the consent and the new flag forbids omission", async () => {
+    const { h, meta, serve, first, cookie, link } = await start([CLAUDE]);
+    h.clock.advance(61 * SECOND);
+    serve([CLAUDE, LOOPBACK]);
+    const switched = await h.proxy.authorize({ query: link, cookie });
+    expect(switched.status).toBe(200);
+    expect(meta.count(DOC)).toBe(2);
+    expect(pendingConsents(h)).toBe(1);
+    await staleRefused(h, first, cookie);
+    const code = await complete(h, switched, cookie);
+    const omitted = await redeem(h, code, undefined);
+    expect(omitted.status).toBe(400);
+    expect(json(omitted).error).toBe("invalid_grant");
+    expect((await redeem(h, code, CLAUDE)).status).toBe(200);
+  });
+
+  it("BR-409 v2 AC-02 a switch after the kept redirect URIs shrink to the selected one replaces the consent and the new flag allows omission", async () => {
+    const { h, meta, serve, first, cookie, link } = await start([
+      CLAUDE,
+      LOOPBACK,
+    ]);
+    h.clock.advance(61 * SECOND);
+    serve([CLAUDE]);
+    const switched = await h.proxy.authorize({ query: link, cookie });
+    expect(switched.status).toBe(200);
+    expect(meta.count(DOC)).toBe(2);
+    expect(pendingConsents(h)).toBe(1);
+    await staleRefused(h, first, cookie);
+    const code = await complete(h, switched, cookie);
+    expect((await redeem(h, code, undefined)).status).toBe(200);
+  });
+
+  it("BR-409 v2 AC-03 redirectUri is compared", async () => {
+    const { h, first, cookie } = await start([CLAUDE, LOOPBACK]);
+    const added = await h.proxy.authorize({
+      query: h.authorizeQuery(cimdClient(DOC, LOOPBACK), challenge, {
+        lang: "fr",
+      }),
+      cookie,
+    });
+    expect(added.status).toBe(200);
+    expect(pendingConsents(h)).toBe(2);
+    expect(await approves(h, first, cookie)).toBe(302);
+  });
+
+  it("BR-409 v2 AC-03 clientId is compared", async () => {
+    const { h, serve, first, cookie } = await start([CLAUDE, LOOPBACK]);
+    serve([CLAUDE], OTHER_DOC);
+    const added = await h.proxy.authorize({
+      query: h.authorizeQuery(cimdClient(OTHER_DOC), challenge, {
+        lang: "fr",
+      }),
+      cookie,
+    });
+    expect(added.status).toBe(200);
+    expect(pendingConsents(h)).toBe(2);
+    expect(await approves(h, first, cookie)).toBe(302);
   });
 });
 

@@ -418,6 +418,13 @@ English or French, from the `lang` query parameter, else the browser's
 No cookie, stored preference or CSP change is added. Accepted on actual main
 `901f7af` on 2026-11-14 (#31 comment `31-acceptance-1-orchestrator`).
 
+Provisional, pending acceptance: [BR-409 v2](business-rules/BR-409.md) of
+[F-066 v1](features/F-066-cimd-consent-snapshot.md) (#193) narrows the
+switch's equality to the six named request fields, so the switch replaces the
+pending consent even when a CIMD document changed its redirect URI list in
+between; the replacing consent's own redirect-omission flag decides
+redemption.
+
 ## Accepted — designed OAuth proxy pages
 
 [F-030 v1](features/F-030-oauth-proxy-page-design.md) (#23), BR-399–BR-403 v1
@@ -446,6 +453,13 @@ discovery procedure of the [operator notes](docs/oauth-proxy.md). Accepted on
 actual main `aa540d4` on 2026-11-14 (#3 comment
 `3-acceptance-1-orchestrator`); the owner-run claude.ai check is not done; it
 is unblocked since F-029 (#25) was accepted and follows its procedure (D-13).
+
+Provisional, pending acceptance: [BR-308 v2](business-rules/BR-308.md) of
+[F-066 v1](features/F-066-cimd-consent-snapshot.md) (#193) states exactly
+what the consent, the upstream flow and the code carry from the authorize-time
+resolution (the selected redirect URI, the redirect-omission flag and the kept
+grants), derives refresh eligibility from the kept grants, and keeps the rule
+that the client is never resolved again during the flow. No storage is added.
 
 ## Accepted — direct image codecs
 

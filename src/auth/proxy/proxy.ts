@@ -172,12 +172,15 @@ interface Client {
 interface PendingRequest {
   clientId: string;
   redirectUri: string;
-  /** BR-137 v2: exact single registered URI in the authorization snapshot. */
+  /**
+   * BR-137 v3, BR-308 v2 (b): the selected URI is the client's only kept or
+   * registered redirect URI; derived once by the authorize request.
+   */
   redirectOmittable: boolean;
   state: string | undefined;
   codeChallenge: string;
   resource: string;
-  /** F-028 BR-308: the CIMD client's kept grants, snapshotted at resolution. */
+  /** BR-308 v2 (c): the CIMD client's kept grants, snapshotted at resolution. */
   cimdGrants?: readonly Grant[];
 }
 
@@ -272,14 +275,17 @@ function isHttpsUrl(value: unknown): value is string {
   }
 }
 
-/** BR-409: two pending requests equal in every field. */
+/**
+ * BR-409 v2: two pending requests equal in exactly the rule's fields;
+ * `redirectOmittable` (BR-137 v3) is not compared, and the replacing consent
+ * keeps its own flag.
+ */
 function sameRequest(left: PendingRequest, right: PendingRequest): boolean {
   const grants = (request: PendingRequest) =>
     request.cimdGrants === undefined ? "" : JSON.stringify(request.cimdGrants);
   return (
     left.clientId === right.clientId &&
     left.redirectUri === right.redirectUri &&
-    left.redirectOmittable === right.redirectOmittable &&
     left.state === right.state &&
     left.codeChallenge === right.codeChallenge &&
     left.resource === right.resource &&
@@ -1137,8 +1143,8 @@ export function createOAuthProxy(options: OAuthProxyOptions): OAuthProxy {
   }
 
   /**
-   * BR-409: deletes the oldest live pending consent of this cookie hash whose
-   * request equals `request` in every field, if any.
+   * BR-409 v2: deletes the oldest live pending consent of this cookie hash
+   * whose request equals `request` in the rule's fields (`sameRequest`), if any.
    */
   function replaceConsent(cookieHash: Buffer, request: PendingRequest): void {
     for (const [id, entry] of consents)
