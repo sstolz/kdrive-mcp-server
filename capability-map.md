@@ -943,13 +943,13 @@ local configuration and synthetic injected-preflight scope described above;
 no release is established. BR-016 supersedes the original diagnostic invocation
 [BR-001 v1](business-rules/BR-001.md), whose statement remains historical.
 
-Provisional, pending acceptance: [BR-024 v6](business-rules/BR-024.md) of
+[BR-024 v6](business-rules/BR-024.md) of
 [F-067 v1](features/F-067-public-url-host.md) (#202) refuses at startup, with
 `INVALID_VALUE` for `publicUrl`, a public URL whose parsed host is neither a
 bracketed IPv6 literal nor made only of ASCII letters, digits, `-`, `_` and
 `.`, so the `WWW-Authenticate` challenge always carries a well-formed
 protected-resource metadata URL. Underscores, punycode names, IPv4 and
-bracketed IPv6 hosts and ports stay accepted.
+bracketed IPv6 hosts and ports stay accepted. Accepted on main `f9f5497` on 2026-12-10 ([#202 acceptance](https://github.com/sstolz/kdrive-mcp-server/issues/202#issuecomment-7587559486)).
 
 ## Automatic GitHub Release (accepted)
 
