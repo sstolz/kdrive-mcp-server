@@ -2,11 +2,14 @@
 id: F-067
 title: The public URL host is a DNS name or an IP literal
 ticket: "#202"
-status: frozen
+status: done
 version: 1
 ---
 
 # F-067 — The public URL host is a DNS name or an IP literal
+
+This version was accepted on main `f9f5497` on 2026-12-10
+([#202 acceptance](https://github.com/sstolz/kdrive-mcp-server/issues/202#issuecomment-7587559486)).
 
 Author: Claude Opus 5.5 (effort unknown), spec phase, 2026-12-10.
 Base: branch `feat/202-public-url-host` (main `7161446`).
