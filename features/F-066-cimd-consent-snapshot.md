@@ -10,7 +10,7 @@ version: 1
 
 Author: Claude Opus 5.5 (effort unknown), spec phase, 2026-12-10.
 Base: branch `feat/193-cimd-consent-snapshot` (main `87db722`).
-IDs: F-066; BR-409 v2 and BR-308 v2 (version bumps); BR-137 v3, BR-309 v1,
+IDs: F-066; BR-409 v2 and BR-308 v2 (version bumps); BR-137 v3, BR-309 v2,
 BR-310 v1 and BR-411 v1 cited, unchanged; AC-01–AC-07. No new BR: both
 changes keep the purpose of their rule. No ADR: a comparison function and a
 rule wording, cheap to reverse. Next free IDs given on the base: F-066,
@@ -88,7 +88,8 @@ is kept.
   state how refresh eligibility is derived (BR-308 v2). No storage, field or
   code path is added for it.
 - Tests: the BR-409 v2 equality case in both directions (one kept URI to two,
-  two to one), the unchanged different-grants and different-challenge cases,
+  two to one), the unchanged different-grants, different-challenge, different-redirect and
+  different-client cases,
   the BR-308 v2 carried properties, redemption from the snapshot when the
   document later changes or its fetch fails, and refresh eligibility in both
   directions. Tests first: the AC-01 and AC-02 tests fail on the base (the
@@ -155,7 +156,7 @@ is kept.
   fetch would now succeed. Verified by: AC-04, AC-05, AC-06, AC-07.
 
 Cited, unchanged: BR-137 v3 (redemption order and the omission condition,
-here fed by (b)), BR-309 v1 (freshness and refetch), BR-310 v1 (the CIMD
+here fed by (b)), BR-309 v2 (freshness and refetch), BR-310 v1 (the CIMD
 client at the token endpoint), BR-411 v1 (repeated consent POST, untouched by
 replacement).
 
@@ -167,7 +168,7 @@ Shared definitions. Tests use `harness` (`tests/helpers/proxy.ts`) with
 (fresh 60 s, BR-309), redirect allowlist `CLAUDE`, `LOOPBACK`, `LOCALHOST`.
 "One kept URI" is `redirect_uris` = [`CLAUDE`]; "two kept URIs" is
 [`CLAUDE`, `LOOPBACK`]. Every authorize request uses `redirect_uri` =
-`CLAUDE`. "Switch" is the consent page's switcher link followed with the
+`CLAUDE`, except the AC-03 different-redirect case. "Switch" is the consent page's switcher link followed with the
 page's binding cookie after 61 s. "Complete" means: approve the consent (302
 upstream), run the callback, obtain a code. "Fetches" is the port's call
 count for the document URL.
@@ -198,7 +199,15 @@ count for the document URL.
   Verified by: the existing test `BR-409 AC-05 cimdGrants and codeChallenge
   are compared` renamed `BR-409 v2 AC-03 cimdGrants and codeChallenge are
   compared`, assertions unchanged, in `tests/auth/proxy-language.test.ts`;
-  the other `BR-409 AC-05 …` tests stay unchanged.
+  the other `BR-409 AC-05 …` tests stay unchanged. And given a consent
+  obtained with two kept URIs, When a request with the cookie and `lang`
+  carries the same `state` and `code_challenge` but (a) `redirect_uri` =
+  `LOOPBACK`, or (b) the `client_id` of a second CIMD document (another
+  `https://client.example.com` URL served by the port), Then in each case a
+  consent is added, none is deleted, and the earlier consent still completes
+  (302). Verified by: `BR-409 v2 AC-03 redirectUri is compared` and
+  `BR-409 v2 AC-03 clientId is compared` in
+  `tests/auth/proxy-language.test.ts`.
 - **AC-04** (BR-308 v2) — Given an authorize request for a document with two
   kept URIs and `grant_types` [`authorization_code`, `refresh_token`], When
   the consent is completed, with `proxyStateSnapshot` taken at three moments
@@ -234,10 +243,13 @@ count for the document URL.
   `tests/auth/proxy-cimd.test.ts`.
 - **AC-07** (BR-308 v2) — Given a consent obtained with fetches 1, When the
   port is switched to a failure (`status` 404, not transient) and the clock
-  advanced 61 s (the cached document no longer fresh), and the consent is
-  then approved, the callback run and the code redeemed with `redirect_uri` =
+  advanced 61 s (the cached document no longer fresh), and a second
+  authorize request for the same client gets 400 (fetches 2; the
+  non-transient failure deletes the cache entry,
+  `src/auth/proxy/client-metadata.ts`), and the first consent is then
+  approved, the callback run and the code redeemed with `redirect_uri` =
   `CLAUDE`, Then each step succeeds (302, 302 with a code, 200) and fetches
-  is still 1. Verified by: `BR-308 v2 AC-07 consent, callback and redemption
+  stays 2. Verified by: `BR-308 v2 AC-07 consent, callback and redemption
   never resolve the client again` in `tests/auth/proxy-cimd.test.ts`.
 
 ## Decisions
@@ -295,3 +307,20 @@ Spec review 1 (`193-spec-review-1-claude`, four minor findings):
   stays pending under its snapshot, and that the replacing consent's flag
   can be more permissive, each with why it is acceptable. The
   `src/auth/proxy/client-metadata.ts` path is written in full.
+
+Decision pass 1 (`193-spec-decision-1-fable`, three minor findings):
+
+- **Minor — BR-309 version.** BR-309 was cited as v1 while its active
+  version is v2. Retained: cited as `BR-309 v2` here, in
+  `business-rules/README.md` and in `docs/spec-index.md`.
+- **Minor — AC-03 field coverage.** No test failed an implementation that
+  dropped the `redirectUri` or `clientId` comparison of BR-409 v2. Retained:
+  AC-03 adds a different-redirect case (`LOOPBACK`) and a second-client
+  case, each adding a consent, deleting none, with the earlier consent still
+  completing. Both are characterization tests that pass on the base, whose
+  equality already compares both fields.
+- **Minor — AC-07 refetch.** The test did not show that the client is
+  resolved again after the failure. Retained: after the switch to the
+  failure and 61 s, a second authorize request gets 400 with fetches 2 (the
+  non-transient failure deletes the cache entry); the first consent then
+  completes and fetches stays 2.
