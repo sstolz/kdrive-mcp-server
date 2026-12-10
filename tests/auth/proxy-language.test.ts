@@ -775,13 +775,7 @@ describe("BR-409 v2 the switch compares the rule's fields only", () => {
     page: ProxyResponse,
     cookie: string,
   ): Promise<string> {
-    const upstreamRedirect = await h.proxy.consent({
-      form: new URLSearchParams({
-        consent: h.consentId(page),
-        decision: "approve",
-      }),
-      cookie,
-    });
+    const upstreamRedirect = await approval(h, page, cookie);
     expect(upstreamRedirect.status).toBe(302);
     const done = await h.callback({ page, cookie, upstreamRedirect });
     expect(done.status).toBe(302);
@@ -803,37 +797,28 @@ describe("BR-409 v2 the switch compares the rule's fields only", () => {
       redirect === undefined ? { redirect_uri: undefined } : {},
     );
 
+  /** Posts an approval of the consent of `page`. */
+  const approval = (h: Harness, page: ProxyResponse, cookie: string) =>
+    h.proxy.consent({
+      form: new URLSearchParams({
+        consent: h.consentId(page),
+        decision: "approve",
+      }),
+      cookie,
+    });
+
   async function staleRefused(
     h: Harness,
     first: ProxyResponse,
     cookie: string,
   ): Promise<void> {
-    const stale = await h.proxy.consent({
-      form: new URLSearchParams({
-        consent: h.consentId(first),
-        decision: "approve",
-      }),
-      cookie,
-    });
+    const stale = await approval(h, first, cookie);
     expect(stale.status).toBe(400);
     expect(stale.body).toContain(`<p>${TEXTS.en.error.consent}</p>`);
   }
 
-  async function approves(
-    h: Harness,
-    page: ProxyResponse,
-    cookie: string,
-  ): Promise<number> {
-    return (
-      await h.proxy.consent({
-        form: new URLSearchParams({
-          consent: h.consentId(page),
-          decision: "approve",
-        }),
-        cookie,
-      })
-    ).status;
-  }
+  const approves = async (h: Harness, page: ProxyResponse, cookie: string) =>
+    (await approval(h, page, cookie)).status;
 
   it("BR-409 v2 AC-01 a switch after the kept redirect URIs grow replaces the consent and the new flag forbids omission", async () => {
     const { h, meta, serve, first, cookie, link } = await start([CLAUDE]);
