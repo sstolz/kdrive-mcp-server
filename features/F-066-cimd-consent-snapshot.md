@@ -2,7 +2,7 @@
 id: F-066
 title: CIMD consent replacement and authorization snapshot match their rules
 ticket: "#193"
-status: ready-for-freeze
+status: frozen
 version: 1
 ---
 
@@ -203,7 +203,8 @@ count for the document URL.
   obtained with two kept URIs, When a request with the cookie and `lang`
   carries the same `state` and `code_challenge` but (a) `redirect_uri` =
   `LOOPBACK`, or (b) the `client_id` of a second CIMD document (another
-  `https://client.example.com` URL served by the port), Then in each case a
+  `https://client.example.com` URL served by the port whose document keeps
+  [`CLAUDE`]), Then in each case a
   consent is added, none is deleted, and the earlier consent still completes
   (302). Verified by: `BR-409 v2 AC-03 redirectUri is compared` and
   `BR-409 v2 AC-03 clientId is compared` in
@@ -324,3 +325,6 @@ Decision pass 1 (`193-spec-decision-1-fable`, three minor findings):
   failure and 61 s, a second authorize request gets 400 with fetches 2 (the
   non-transient failure deletes the cache entry); the first consent then
   completes and fetches stays 2.
+- **Minor — AC-03 second document** (193-spec-review-3-claude). Retained:
+  the second CIMD document keeps [`CLAUDE`], so the request with
+  `redirect_uri` = `CLAUDE` is admitted.

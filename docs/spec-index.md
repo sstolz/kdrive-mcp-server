@@ -479,7 +479,7 @@ ADR-013**.
 
 ## F-066 v1 — CIMD consent replacement and authorization snapshot match their rules (#193)
 
-[F-066 v1](../features/F-066-cimd-consent-snapshot.md) is ready for freeze.
+[F-066 v1](../features/F-066-cimd-consent-snapshot.md) is frozen.
 Implementation records are pending actual-main acceptance:
 [BR-409 v2](../business-rules/BR-409.md) and
 [BR-308 v2](../business-rules/BR-308.md). In `proxy` mode a language switch

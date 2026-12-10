@@ -1442,7 +1442,7 @@ Next free IDs after F-065 were BR-489, F-066. ADR-013 remains free.
 
 ### F-066 v1 — CIMD consent replacement and authorization snapshot match their rules (#193; pending acceptance)
 
-[F-066 v1](../features/F-066-cimd-consent-snapshot.md) is ready for freeze.
+[F-066 v1](../features/F-066-cimd-consent-snapshot.md) is frozen.
 This record is prepared pending actual-main acceptance. BR-137 v3, BR-309 v2,
 BR-310 v1 and BR-411 v1 are cited and unchanged. No ADR.
 
