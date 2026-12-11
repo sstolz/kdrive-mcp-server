@@ -832,8 +832,8 @@ Accepted F-037 supersedes the original 429 retry policy: a write receiving 429
 ends as `failed` / `RATE_LIMITED` without automatic retry; a later client
 invocation requires fresh admission and authorization (BR-248 v2).
 As of acceptance on `005b9ba8e5b4115c5b14844e3fc23b7ea8079242`, no write tool
-was registered and no mutator existed (#18–#20; accepted later as F-017 and
-F-018); received-share writes stay denied.
+was registered and no mutator existed (#18–#20; #18 and #19 accepted later as
+F-017 and F-018); received-share writes stay denied.
 
 ## Accepted — production kDrive read adapter
 

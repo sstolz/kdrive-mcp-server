@@ -571,8 +571,8 @@ clients in `auto` negotiation fall back to `initialize` after a 400 on their
   out. Add per-client-IP request and connection limits at the reverse proxy.
   MCP requests have no shared OAuth window, so invalid tokens never block a
   valid one; the MCP and health limits are unchanged.
-- A call inside the MCP server is bounded (F-026, F-038, F-040; BR-070 v5,
-  BR-381, BR-382, BR-384 v2): one invocation per session, at most 4 waiting
+- A call inside the MCP server is bounded (F-026, F-038, F-039; BR-070 v5,
+  BR-380, BR-381, BR-382, BR-384 v2): one invocation per session, at most 4 waiting
   calls, each waiting at most 12,000 ms before `SERVER_BUSY`; once it holds the
   slot, an invocation has a 10,000 ms deadline and a 512 dependency-operation
   budget. The one exception is a mutation run past its intent append, which the
