@@ -516,10 +516,10 @@ export function createPolicy(
     if (
       op.kind === "replace" &&
       // The drive root may be omitted from `parents` (as in children checks).
-      // The `destination.id === 1` empty-`parents` clause is defence in depth:
-      // normalized items list the root sentinel first in `parents`, so only the
-      // root itself has empty `parents`, and the file-type check above refuses
-      // it for `replace`.
+      // For tree items the `destination.id === 1` empty-`parents` clause is
+      // defence in depth: `treeItem` lists the root sentinel first in `parents`,
+      // so only the root itself has empty `parents`, and the file-type check
+      // above refuses it for `replace`.
       (!(
         source!.parents.at(-1)?.id === destination!.id ||
         (destination!.id === 1 && source!.parents.length === 0)
