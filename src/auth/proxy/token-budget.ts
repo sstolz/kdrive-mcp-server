@@ -1,23 +1,34 @@
 // F-064 BR-487 v1: the byte budget of an access token the proxy issues
 // (BR-138 v2), against the bearer admission limit (BR-158 v1). Pure.
 import { MAX_TOKEN_BYTES } from "../../http/limits.js";
+import { CIMD_CLIENT_ID_MAX_BYTES } from "./client-metadata.js";
 
 /** BR-023: the byte bound of one `oauthAllowedEmails` entry. */
 export const EMAIL_ENTRY_MAX_BYTES = 254;
 /** BR-133: the UTF-8 byte bound of the upstream `sub`. */
-const SUB_MAX_BYTES = 255;
-/** BR-305: the byte bound of a CIMD client ID. */
-const CIMD_CLIENT_ID_MAX_BYTES = 1024;
-/** A registered client ID: `random(32)` in base64url. */
-const REGISTERED_CLIENT_ID_LENGTH = 43;
-/** The RFC 7638 SHA-256 thumbprint `kid`, in base64url. */
-const KID_LENGTH = 43;
+export const SUB_MAX_BYTES = 255;
+/** The random bytes of a registered client ID, issued in base64url. */
+export const REGISTERED_CLIENT_ID_RANDOM_BYTES = 32;
+/** The random bytes of an access token `jti`, issued in base64url. */
+export const JTI_RANDOM_BYTES = 16;
+/** A SHA-256 digest: the RFC 7638 thumbprint behind the `kid`. */
+const KID_DIGEST_BYTES = 32;
 /** An ES256 signature in JWS form. */
 const SIGNATURE_BYTES = 64;
-/** `jti`: 16 random bytes in base64url. */
-const JTI_LENGTH = 22;
 /** The smallest 10-digit `iat` or `exp`. */
 const TEN_DIGITS = 1_000_000_000;
+
+/**
+ * BR-138: the protected header of an access token. Lives here, not in
+ * `keys.ts`, so the configuration path never loads the JOSE runtime.
+ */
+export function accessTokenHeader(kid: string): {
+  alg: "ES256";
+  typ: "at+jwt";
+  kid: string;
+} {
+  return { alg: "ES256", typ: "at+jwt", kid };
+}
 
 /** `cs(v)`: the UTF-8 bytes of `v` as a JSON string, quotes included. */
 export function jsonStringBytes(value: string): number {
@@ -28,8 +39,14 @@ function base64urlLength(bytes: number): number {
   return Math.ceil((4 * bytes) / 3);
 }
 
+const REGISTERED_CLIENT_ID_LENGTH = base64urlLength(
+  REGISTERED_CLIENT_ID_RANDOM_BYTES,
+);
+const KID_LENGTH = base64urlLength(KID_DIGEST_BYTES);
+const JTI_LENGTH = base64urlLength(JTI_RANDOM_BYTES);
+
 const HEADER_BYTES = Buffer.byteLength(
-  JSON.stringify({ alg: "ES256", typ: "at+jwt", kid: "k".repeat(KID_LENGTH) }),
+  JSON.stringify(accessTokenHeader("k".repeat(KID_LENGTH))),
 );
 /** Header, signature and the two dots of the compact form: 198. */
 export const TOKEN_OVERHEAD =

@@ -23,7 +23,10 @@ import { createClientMetadataFetch } from "./client-metadata-fetch.js";
 import { loadSigningKey, signAccessToken } from "./keys.js";
 import {
   EMAIL_ALLOWANCE,
+  JTI_RANDOM_BYTES,
+  REGISTERED_CLIENT_ID_RANDOM_BYTES,
   SUB_ALLOWANCE,
+  SUB_MAX_BYTES,
   jsonStringBytes,
 } from "./token-budget.js";
 import { langParameter, pageLanguage, type Language } from "./language.js";
@@ -878,7 +881,7 @@ export function createOAuthProxy(options: OAuthProxyOptions): OAuthProxy {
     const time = now();
     const change = begin(time);
     if (full("clients", liveClients(change).length)) evictClient(change);
-    const id = random(32);
+    const id = random(REGISTERED_CLIENT_ID_RANDOM_BYTES);
     const secret = parsed.method === "none" ? undefined : random(32);
     const client: Client = {
       id,
@@ -1503,7 +1506,7 @@ export function createOAuthProxy(options: OAuthProxyOptions): OAuthProxy {
         (typeof payload.nbf !== "number" || payload.nbf > seconds)) ||
       typeof sub !== "string" ||
       sub === "" ||
-      Buffer.byteLength(sub) > 255 ||
+      Buffer.byteLength(sub) > SUB_MAX_BYTES ||
       // BR-133 v3: every JSON escape counts against the same allowance.
       jsonStringBytes(sub) > SUB_ALLOWANCE
     )
@@ -1750,7 +1753,7 @@ export function createOAuthProxy(options: OAuthProxyOptions): OAuthProxy {
       client_id: client.id,
       iat,
       exp: iat + ACCESS_TTL_SECONDS,
-      jti: random(16),
+      jti: random(JTI_RANDOM_BYTES),
     };
     // BR-138 v2: the optional members only within their allowance; the
     // stored identity is unchanged.
