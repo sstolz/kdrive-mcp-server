@@ -12,6 +12,7 @@ import {
   meetsCimdClientIdSyntax,
 } from "./client-metadata.js";
 import { redirectMatches } from "./redirect.js";
+import { SUB_MAX_BYTES } from "./token-budget.js";
 
 // ---- F-019 constants ------------------------------------------------------
 
@@ -487,7 +488,7 @@ export function validFamily(family: StoredFamily, audience: string): boolean {
     typeof family.clientId === "string" &&
     typeof family.sub === "string" &&
     Buffer.byteLength(family.sub, "utf8") >= 1 &&
-    Buffer.byteLength(family.sub, "utf8") <= 255 &&
+    Buffer.byteLength(family.sub, "utf8") <= SUB_MAX_BYTES &&
     (family.email === null || typeof family.email === "string") &&
     (family.emailVerified === null || validJsonText(family.emailVerified)) &&
     family.resource === audience &&

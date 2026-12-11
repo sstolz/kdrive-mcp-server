@@ -37,9 +37,15 @@ export interface ClientMetadataFetch {
 
 // ---- BR-305: client ID syntax and acceptability --------------------------------
 
+/** BR-305: the byte bound of a CIMD client ID. */
+export const CIMD_CLIENT_ID_MAX_BYTES = 1024;
+
 /** Contract details "CIMD client ID syntax": reads no configuration (BR-311). */
 export function meetsCimdClientIdSyntax(value: string): boolean {
-  if (!value.startsWith("https://") || Buffer.byteLength(value) > 1024)
+  if (
+    !value.startsWith("https://") ||
+    Buffer.byteLength(value) > CIMD_CLIENT_ID_MAX_BYTES
+  )
     return false;
   let url: URL;
   try {

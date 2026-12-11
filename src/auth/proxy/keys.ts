@@ -1,6 +1,7 @@
 import { createHash, createPrivateKey, type KeyObject } from "node:crypto";
 import { SignJWT, type JWK } from "jose";
 import { AuthConfigurationError } from "../access-token.js";
+import { accessTokenHeader } from "./token-budget.js";
 
 /** BR-124: the single fixed message; it never echoes key material. */
 export const SIGNING_KEY_ERROR =
@@ -52,6 +53,6 @@ export function signAccessToken(
   payload: Record<string, unknown>,
 ): Promise<string> {
   return new SignJWT(payload)
-    .setProtectedHeader({ alg: "ES256", typ: "at+jwt", kid: key.kid })
+    .setProtectedHeader(accessTokenHeader(key.kid))
     .sign(key.privateKey);
 }
