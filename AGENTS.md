@@ -361,8 +361,7 @@ work is complex. `PROJECT.md` maps each tier to a concrete model and effort.
 
 ### Writing rules
 
-These rules apply to every artifact: specs, BRs, ADRs, docs, PRs and
-reports.
+These rules apply to every artifact (§0.1).
 
 - **One concept, one term.** Within a single document, each concept carries
   exactly one name, and each term carries exactly one meaning. Flag any
