@@ -224,7 +224,9 @@ branch, go back to step 2, and review again if the code changed.
 - What a review checks:
   - full path: the frozen spec, AC → test mapping, BR coverage, cross-rule
     handoffs (§2), scope, bugs, security;
-  - short path: scope, accuracy, unchanged behaviour, evidence.
+  - short path: scope, accuracy, unchanged behaviour, evidence;
+  - both paths: the writing rules (§7), reported, never applied by the
+    reviewer.
 - An approval from an independent sub-agent counts as the repository's review.
   A separate forge identity is needed only if forge enforcement demands one.
 
@@ -356,6 +358,22 @@ work is complex. `PROJECT.md` maps each tier to a concrete model and effort.
 - **Release only on the user's explicit go** for that version and that commit.
   Synchronize the records, promote Unreleased, bump `VERSION`, and tag
   `vx.y.z`. A build or a tag never authorizes a publication by itself.
+
+### Writing rules
+
+These rules apply to every artifact: specs, BRs, ADRs, docs, PRs and
+reports.
+
+- **One concept, one term.** Within a single document, each concept carries
+  exactly one name, and each term carries exactly one meaning. Flag any
+  concept named two ways (e.g. "user" and "operator", "threshold" and "bar")
+  and any word used in more than one sense. The author picks the term and
+  fixes every occurrence; a reviewer or tool only reports.
+- **Flag sentences over 60 words.** A sentence longer than 60 words often
+  hides a badly split condition or an implicit logical link. Flag it for the
+  author, who decides whether to split it. Do not split it automatically:
+  rewriting can drop a link the punctuation carried, or settle an ambiguity
+  the author left open on purpose.
 
 ## 8. Stop and ask — and only then
 
