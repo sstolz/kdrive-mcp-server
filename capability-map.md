@@ -714,7 +714,9 @@ sessions with a JSON-only 2025-era protocol, an ordered shutdown, and a
 loopback-only unauthenticated mode for local development. Accepted with synthetic tests and one real connection: claude.ai web connected
 through the Infomaniak upstream, listed the ten read-only tools and read the
 synthetic drive of the dev-only acceptance composition. No production kDrive
-adapter and no CLI HTTP runtime exist yet, so a real drive is not served.
+adapter and no CLI HTTP runtime existed as of acceptance on
+`00e6fe340a505ce57967b486a0bda6f7c2f4d2d9`, so a real drive was not served
+then; F-013 and F-014 were accepted later.
 
 ## Accepted — bounded OAuth proxy
 
@@ -725,9 +727,10 @@ Accepted on actual main 3fc14c3bbbd57b3c52ca4b74c07a512720f0d627, 2026-11-03
 (F-002 v3). Transport-independent handlers for authorization-server metadata,
 dynamic registration, consent, the upstream login with Infomaniak or another
 OIDC provider, and the code and refresh grants, plus a verifier for the
-proxy's one-hour access tokens. Accepted with synthetic tests: no HTTP listener
-exists until P-12 mounts the handlers, and no MCP client connection is
-established (#12/#13).
+proxy's one-hour access tokens. Accepted with synthetic tests: as of acceptance
+on `3fc14c3bbbd57b3c52ca4b74c07a512720f0d627`, no HTTP listener existed until
+P-12 mounted the handlers, and no MCP client connection was established
+(#12/#13); F-012 was accepted later.
 
 ## Accepted — multi-architecture HTTP container image
 
@@ -774,8 +777,10 @@ The qualification tooling and the access-token validator in `src/auth/` are
 accepted. Both real providers are `proxy-only`: Infomaniak issues opaque access
 tokens and Gitea access JWTs lack `iss`, `aud` and `sub`, while both return a
 usable ID token. Every matrix client resolves to `proxy`; P-21 is promoted to
-0.2 and Infomaniak is the selected production provider. No HTTP listener or
-OAuth runtime exists, and no MCP client connection is tested.
+0.2 and Infomaniak is the selected production provider. As of acceptance on
+`2cec566ab8e2f030dbbbf47f04bf541e5eb48dc4`, no HTTP listener or OAuth runtime
+existed, and no MCP client connection was tested; F-010 and F-012 were accepted
+later.
 
 ## Accepted injected scope — bounded raw content and resources
 
@@ -826,8 +831,9 @@ each upstream write and reports timeouts and 5xx as `uncertain`.
 Accepted F-037 supersedes the original 429 retry policy: a write receiving 429
 ends as `failed` / `RATE_LIMITED` without automatic retry; a later client
 invocation requires fresh admission and authorization (BR-248 v2).
-No write tool is registered yet and no mutator exists (#18–#20); received-share
-writes stay denied.
+As of acceptance on `005b9ba8e5b4115c5b14844e3fc23b7ea8079242`, no write tool
+was registered and no mutator existed (#18–#20; #18 and #19 accepted later as
+F-017 and F-018); received-share writes stay denied.
 
 ## Accepted — production kDrive read adapter
 

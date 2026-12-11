@@ -2,7 +2,7 @@
 
 These notes cover the `proxy` mode of [F-010 v1](../features/F-010-oauth-proxy.md).
 They contain no secret and no key-generation output. The proxy handlers are
-transport-independent; [F-012 v1](../features/F-012-authenticated-http.md) (P-12)
+transport-independent; [F-012 v2](../features/F-012-authenticated-http.md) (P-12)
 mounts them on HTTP routes (see "HTTP server" below).
 
 ## Signing key (`OAUTH_SIGNING_KEY_FILE`)
@@ -306,7 +306,7 @@ instead of asking the client to register.
   and the code redemption use what that request kept (the selected redirect
   URI, whether it may be omitted at the token endpoint, and whether a refresh
   token is issued) and fetch nothing, whatever the document says by then
-  (BR-308 v2, F-066, pending acceptance).
+  (BR-308 v2, F-066, accepted on main `2141d9e`).
 - The consent page of a CIMD client shows its client ID URL and
   `Client host: <host>` before the name, which comes from the document and is
   unverified, and says when the client redirects to this computer only.
@@ -383,10 +383,13 @@ instead of asking the client to register.
   they expire (one hour) unless the signing key is replaced.
 - With `OAUTH_STATE_FILE`, CIMD refresh families are stored with the URL as
   client ID and no client row. The file is at format version 2 while it holds
-  a CIMD family, and at version 1 otherwise. An older release refuses a
-  version 2 file with `OAUTH_STATE_VERSION`. To downgrade: remove the origins,
-  start this release once, then downgrade; that start purges the CIMD
-  families and writes version 1.
+  a CIMD family: it is promoted in the transaction that inserts one. While the
+  instance runs, the version is never lowered, even after the last CIMD family
+  is removed; it is recalculated only at the next successful startup, after
+  the startup purge (version 1 when no CIMD family remains). An older release
+  refuses a version 2 file with `OAUTH_STATE_VERSION`. To downgrade: remove the
+  origins, start this release once, then downgrade; that start must succeed,
+  since it purges the CIMD families and writes version 1.
 
 ### Accepted residual risks
 
@@ -413,7 +416,7 @@ instead of asking the client to register.
   it; the page does not clip it, since that would change the page's style and
   its Content-Security-Policy hash.
 
-## HTTP server (F-012, pending acceptance)
+## HTTP server (F-012 v2, accepted on main `7b8b52d`)
 
 `src/http/` serves the proxy and the MCP endpoint over Streamable HTTP in
 `proxy` mode only (`delegate` and `delegate-static` are refused at startup). The
@@ -525,11 +528,11 @@ clients in `auto` negotiation fall back to `initialize` after a 400 on their
 - Bodies: 262,144 bytes on the MCP endpoint, 32,768 bytes on registration,
   consent and token; headers 16,384 bytes; request target 8,192 bytes;
   `headersTimeout` 10 s, `requestTimeout` 30 s, at most 256 connections.
-- At most 100 header lines per request (F-053 v2, pending acceptance): 101 to
+- At most 100 header lines per request (F-053 v2, accepted on main `4492616`): 101 to
   2,000 lines get 431 `invalid_request` with `Connection: close` before any
   other check; more than 2,000 lines get Node's own 431 with an empty body
   and no `request_refused` event.
-- A client disconnect (F-053, pending acceptance) cancels that request's
+- A client disconnect (F-053 v2, accepted on main `4492616`) cancels that request's
   queued tool call, resource read or write that has not started; it returns
   `ACCESS_DENIED` with no kDrive request and no audit record. A call that has
   started runs to completion, a write included, and its result is discarded.
@@ -568,8 +571,12 @@ clients in `auto` negotiation fall back to `initialize` after a 400 on their
   out. Add per-client-IP request and connection limits at the reverse proxy.
   MCP requests have no shared OAuth window, so invalid tokens never block a
   valid one; the MCP and health limits are unchanged.
-- Nothing bounds the duration of a call inside the MCP server (may be stale since F-026/F-038/F-040;
-  see #81).
+- A call inside the MCP server is bounded (F-026, F-038, F-039; BR-070 v5,
+  BR-380, BR-381, BR-382, BR-384 v2): one invocation per session, at most 4 waiting
+  calls, each waiting at most 12,000 ms before `SERVER_BUSY`; once it holds the
+  slot, an invocation has a 10,000 ms deadline and a 512 dependency-operation
+  budget. The one exception is a mutation run past its intent append, which the
+  F-016 audit gate bounds instead.
 
 ### Owner-run acceptance composition
 

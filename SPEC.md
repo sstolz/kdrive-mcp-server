@@ -309,8 +309,9 @@ sous sa forme canonique), expiration, puis identité autorisée.
 
 - `OAUTH_ALLOWED_SUBJECTS` liste les `sub` de `OAUTH_ISSUER`. Le couple `(iss, sub)` est
   l'identifiant de référence.
-- `OAUTH_ALLOWED_EMAILS` est un mécanisme distinct, facultatif : comparaison exacte de l'adresse,
-  avec `email_verified` vrai obligatoire. Une adresse pouvant changer ou être réattribuée, ce
+- `OAUTH_ALLOWED_EMAILS` est un mécanisme distinct, facultatif : l'adresse est comparée par une
+  clé dont le domaine est replié en minuscules ASCII (partie locale exacte, aucun autre repli
+  Unicode), avec `email_verified` vrai obligatoire (BR-134 v2). Une adresse pouvant changer ou être réattribuée, ce
   mécanisme est déconseillé dans la documentation.
 - Refus de démarrer si les deux listes sont vides.
 - `401` avec `WWW-Authenticate` conforme pour un jeton absent, invalide ou expiré ; `403` pour une
@@ -345,7 +346,9 @@ sous sa forme canonique), expiration, puis identité autorisée.
 
 Variables : `OAUTH_MODE`, `OAUTH_ISSUER`, `OAUTH_AUDIENCE`, `OAUTH_ALLOWED_SUBJECTS`,
 `OAUTH_ALLOWED_EMAILS`, et en mode `proxy` : `OAUTH_UPSTREAM_CLIENT_ID`,
-`OAUTH_UPSTREAM_CLIENT_SECRET(_FILE)`, `OAUTH_SIGNING_KEY_FILE`, `OAUTH_ALLOWED_REDIRECT_URIS`, et en option `OAUTH_STATE_FILE`.
+`OAUTH_UPSTREAM_CLIENT_SECRET(_FILE)`, `OAUTH_SIGNING_KEY_FILE`, `OAUTH_ALLOWED_REDIRECT_URIS`, et en option `OAUTH_STATE_FILE` et `OAUTH_ALLOWED_CLIENT_ID_ORIGINS`
+(liste facultative, vide par défaut, d'origines `https` autorisées pour les `client_id` CIMD ; admise
+seulement en mode `proxy`, F-028, BR-291).
 
 Le jeton Infomaniak ne quitte jamais le serveur ; le jeton OAuth du client n'est jamais transmis à
 Infomaniak.
