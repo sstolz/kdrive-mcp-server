@@ -34,8 +34,9 @@ effect was visible on the immediate read-back. No response of run `r20261104c`
 - `conflict=rename` creates `<base> (1)`. `conflict=version` keeps the ID and
   replaces the content (new version).
 - Names are case-sensitive: `p16-F1` coexists with `p16-f1`.
-- A file named like an existing folder was accepted (200); its stored name is
-  not established.
+- A file named like an existing folder was accepted (200) but stored under
+  another name, and the server reported `uncertain` (owner-run acceptance,
+  2026-11-10; see `learnings.md`).
 - `total_size` larger than the body: 400 `upload_failed_error`, nothing
   created. A 0-byte upload and a 1 MiB upload were accepted.
 - Rename or move onto an existing name: **409 `conflict_error`**, no change.

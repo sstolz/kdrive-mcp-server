@@ -516,6 +516,9 @@ export function createPolicy(
     if (
       op.kind === "replace" &&
       // The drive root may be omitted from `parents` (as in children checks).
+      // The `destination.id === 1` empty-`parents` clause is defence in depth:
+      // the independent path check below (`join(...) !== source.path`) currently
+      // refuses every case it covers.
       (!(
         source!.parents.at(-1)?.id === destination!.id ||
         (destination!.id === 1 && source!.parents.length === 0)
