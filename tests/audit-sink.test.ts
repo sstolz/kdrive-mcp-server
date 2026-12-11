@@ -519,15 +519,26 @@ describe("BR-242 ordering and concurrent writers", () => {
   it("TestBR242_two_processes_appending_8000_byte_records_never_share_a_line", async () => {
     const path = join(directory(), "audit.log");
     const child = (label: string) =>
-      new Promise<number | null>((done) => {
+      new Promise<{ code: number | null; stderr: string }>((done) => {
         const process_ = spawn(
           process.execPath,
           [resolve("tests/helpers/audit-child.mjs"), path, label, "1000"],
-          { stdio: ["ignore", "ignore", "inherit"] },
+          { stdio: ["ignore", "ignore", "pipe"] },
         );
-        process_.on("exit", done);
+        let stderr = "";
+        process_.stderr.on("data", (chunk: Buffer) => {
+          stderr += String(chunk);
+        });
+        process_.on("close", (code) => {
+          done({ code, stderr });
+        });
       });
-    expect(await Promise.all([child("a"), child("b")])).toEqual([0, 0]);
+    const children = await Promise.all([child("a"), child("b")]);
+    // The children's stderr explains a failure; it does not fail the test.
+    expect(
+      children.map(({ code }) => code),
+      children.map(({ stderr }) => stderr).join("\n"),
+    ).toEqual([0, 0]);
     const lines = readFileSync(path, "utf8").split("\n");
     expect(lines.pop()).toBe("");
     expect(lines).toHaveLength(2000);

@@ -13,10 +13,18 @@ const record = (index, sub) => ({
 });
 const base = serializeAuditRecord(record(0, label)).length;
 const sub = label + "x".repeat(8000 - base);
+// Bounded callers, as in production (#218): each append's 5,000 ms deadline
+// runs from its call, so queueing all records at once made the last ones
+// expire under a loaded test suite. Batches keep in-process queueing and
+// cross-process interleaving, and call order is still the record order.
+const BATCH = 16;
 const sink = await openFileSink(path);
-await Promise.all(
-  Array.from({ length: Number(count) }, (_, index) =>
-    sink.append(record(index, sub)),
-  ),
-);
+for (let start = 0; start < Number(count); start += BATCH) {
+  await Promise.all(
+    Array.from(
+      { length: Math.min(BATCH, Number(count) - start) },
+      (_, offset) => sink.append(record(start + offset, sub)),
+    ),
+  );
+}
 await sink.close();
