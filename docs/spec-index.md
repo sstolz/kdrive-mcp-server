@@ -507,8 +507,8 @@ bracketed IPv6 literal nor made only of ASCII letters, digits, `-`, `_` and
 `.`; a `"` in the host had made the `WWW-Authenticate` challenge malformed.
 Underscores, punycode names, IPv4 and bracketed IPv6 hosts and ports stay
 accepted. BR-025 v2, BR-152 v2, BR-155 v1, BR-156 v2, BR-158 v1 and
-BR-159 v1 are cited and unchanged. No ADR. Next free IDs: **F-068, BR-489,
-ADR-013**.
+BR-159 v1 are cited and unchanged. No ADR. Next free IDs after F-067 were
+**F-068, BR-489, ADR-013**.
 
 ## F-068 v1 — CI records paths without BACKLOG.md (#220)
 
