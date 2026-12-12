@@ -442,6 +442,20 @@ describe("BR-213 sanitizer", () => {
     },
   );
 
+  // BR-213 v5: the fixed names also print where a walked member has them.
+  it("TestBR213v5_a_nested_fixed_name_prints_in_a_location", () => {
+    const recording = oneHop(
+      {},
+      { json: { data: { format: "58", origin: "59", drives: "61" } } },
+    );
+    const message = failure(check(recording, [58, 59, 61]));
+    expect(message).toBe(
+      leak(
+        "real ID of 2 digits at exchanges[0].hops[0].json.data.format; real ID of 2 digits at exchanges[0].hops[0].json.data.origin; real ID of 2 digits at exchanges[0].hops[0].json.data.drives",
+      ),
+    );
+  });
+
   it.each([
     [
       "limit=200",
