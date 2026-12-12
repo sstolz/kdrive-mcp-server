@@ -2,7 +2,7 @@
 id: F-068
 title: CI records paths without BACKLOG.md
 ticket: "#220"
-status: draft
+status: frozen
 version: 1
 ---
 
@@ -113,3 +113,13 @@ Spec review round 1 (`220-spec-review-1-opus`, changes):
   Retained: the Context now states why it fails closed.
 - minor (writing rules) — "costly jobs" and "heavy jobs" named one concept.
   Retained: "heavy jobs" throughout, Decisions included.
+
+Spec review round 2 (`220-spec-review-2-opus`, approve):
+
+- minor (writing rules) — the BR-226 item of Scope 4 is one sentence of about
+  65 words. Rejected: it is a checklist of record items separated by
+  semicolons, with no condition or logical link to split; the approved
+  wording is kept.
+
+Frozen on 2026-12-12 at the approved contract of `8e23c94`, after
+`220-spec-review-2-opus` (#220).
