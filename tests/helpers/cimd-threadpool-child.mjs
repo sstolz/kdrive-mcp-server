@@ -11,6 +11,11 @@ const port = createClientMetadataFetch({
   dnsServers: [`127.0.0.1:${dnsPort}`],
   addressPolicy: { allows: () => true },
 });
+// Node arms timers against its cached loop clock, which lags the wall clock
+// by the synchronous work done since its last update (the module loading
+// above). Let one loop turn refresh it, so a deadline measured with
+// Date.now() from here does not appear to fire early (#212).
+await new Promise((resolve) => setImmediate(resolve));
 const start = Date.now();
 const signal = new AbortController().signal;
 const fetches = [1, 2, 3, 4].map((n) =>
