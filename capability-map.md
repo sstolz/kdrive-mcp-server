@@ -3,7 +3,7 @@
 ## Accepted — Acceptance and sanitizer tooling hardening
 
 [F-061 v1](features/F-061-acceptance-tooling-hardening.md) (#78),
-[BR-213 v4](business-rules/BR-213.md), [BR-215 v3](business-rules/BR-215.md), [BR-276 v2](business-rules/BR-276.md), [BR-287 v3](business-rules/BR-287.md), [BR-460 v2](business-rules/BR-460.md), [BR-483 v1](business-rules/BR-483.md)
+[BR-213 v5](business-rules/BR-213.md) (v5 from [F-070 v1](features/F-070-printable-leak-locations.md), #221), [BR-215 v3](business-rules/BR-215.md), [BR-276 v2](business-rules/BR-276.md), [BR-287 v3](business-rules/BR-287.md), [BR-460 v2](business-rules/BR-460.md), [BR-483 v1](business-rules/BR-483.md)
 are active: per-attempt timing correlation, pre-escape recording name-leak
 checks, closed setup-failure reasons, isolated upload rehearsals, launcher
 metadata validation before evidence preparation and bounded timeout rehearsals.
