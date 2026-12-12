@@ -2,9 +2,12 @@
 id: F-069
 title: Pre-intent bound failures in the mutation rules
 ticket: "#219"
-status: frozen
+status: done
 version: 1
 ---
+
+This version was accepted on main `ce56138` on 2026-12-12
+([#219 acceptance](https://github.com/sstolz/kdrive-mcp-server/issues/219#issuecomment-7651971181)).
 
 ## Context
 

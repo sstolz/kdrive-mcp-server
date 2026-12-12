@@ -110,7 +110,7 @@ override the current Docker-only development contract.
 | F-066 | #193           | `features/F-066-cimd-consent-snapshot.md`               | Done v1, accepted on main 2141d9e (2026-12-10); BR-409 v2 and BR-308 v2 active; BR-137 v3, BR-309 v2, BR-310 v1 and BR-411 v1 unchanged                                                                                                                                                                                                                  |
 | F-067 | #202           | `features/F-067-public-url-host.md`                     | Done v1, accepted on main f9f5497 (2026-12-10); BR-024 v6 active; BR-025 v2, BR-152 v2, BR-155 v1, BR-156 v2, BR-158 v1 and BR-159 v1 unchanged                                                                                                                                                                                                          |
 | F-068 | #220           | `features/F-068-ci-records-paths.md`                    | Done v1, accepted on main be241e3 (2026-12-12); BR-226 v3 active                                                                                                                                                                                                                                                                                         |
-| F-069 | #219           | `features/F-069-pre-intent-limit-exceeded.md`           | Frozen v1; BR-250 v3 and BR-246 v2 pending acceptance; BR-070 v5 unchanged                                                                                                                                                                                                                                                                               |
+| F-069 | #219           | `features/F-069-pre-intent-limit-exceeded.md`           | Done v1, accepted on main ce56138 (2026-12-12); BR-250 v3 and BR-246 v2 active; BR-070 v5 unchanged                                                                                                                                                                                                                                                      |
 
 Version history: [v1 immutable snapshot](../features/history/F-001-v1.md),
 [v2 immutable snapshot](../features/history/F-001-v2.md),
@@ -522,12 +522,11 @@ rule is cited. No ADR. Next free IDs after F-068 were **F-069, BR-489, ADR-013**
 
 ## F-069 v1 — Pre-intent bound failures in the mutation rules (#219)
 
-[F-069 v1](../features/F-069-pre-intent-limit-exceeded.md) is frozen.
-Implementation records pending actual-main acceptance:
-[BR-250 v3](../business-rules/BR-250.md) and
+[F-069 v1](../features/F-069-pre-intent-limit-exceeded.md) is done.
+Accepted on main `ce56138` on 2026-12-12 ([#219 acceptance](https://github.com/sstolz/kdrive-mcp-server/issues/219#issuecomment-7651971181)).
+Active rules: [BR-250 v3](../business-rules/BR-250.md) and
 [BR-246 v2](../business-rules/BR-246.md). A navigation bound failure before
-the intent append is a third interruption before the intent
-append: the run returns
-`failed` / `LIMIT_EXCEEDED` with zero records and zero attempts, as F-041
-AC-08 already required. No code changes. BR-070 v5 is cited and unchanged.
-No ADR. Next free IDs: **F-070, BR-489, ADR-013**.
+the intent append is a third interruption: the run returns `failed` /
+`LIMIT_EXCEEDED` with zero records and zero attempts, as F-041 AC-08 already
+required. No code changes. BR-070 v5 is cited and unchanged. No ADR. Next
+free IDs: **F-070, BR-489, ADR-013**.
