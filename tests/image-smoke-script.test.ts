@@ -36,7 +36,8 @@ f=$STUB_FAIL
 cmd=$1
 shift
 case "$cmd" in
-run)
+create)
+  if test "$f" = create-failure; then exit 1; fi
   n=$(cat "$s/n" 2> /dev/null || printf 0)
   n=$((n + 1))
   printf '%s' "$n" > "$s/n"
@@ -53,6 +54,10 @@ run)
   printf '%s' "$kind" > "$s/kind-cid$n"
   printf '%s\n' "cid$n" >> "$s/started"
   printf '%s\n' "cid$n"
+  ;;
+start)
+  if test "$f" = start-failure; then exit 1; fi
+  printf '%s\n' "$1"
   ;;
 wait)
   kind=$(cat "$s/kind-$1")
@@ -126,7 +131,12 @@ function runSmoke(fail = "") {
     .split("\n")
     .filter(Boolean)
     .map((line) => line.split(SEPARATOR).slice(0, -1));
-  const started = readFileSync(join(state, "started"), "utf8")
+  const startedFile = join(state, "started");
+  const started = (
+    readdirSync(state).includes("started")
+      ? readFileSync(startedFile, "utf8")
+      : ""
+  )
     .split("\n")
     .filter(Boolean);
   return { result, calls, started };
@@ -150,10 +160,10 @@ describe("F-013 AC-06 image smoke runner", () => {
   it("BR-176 BR-180 starts the smoke container with the hardened flags and exec'd Node", () => {
     const { result, calls, started } = runSmoke();
     expect(result.status, result.stderr).toBe(0);
-    const runs = calls.filter((call) => call[0] === "run");
+    const runs = calls.filter((call) => call[0] === "create");
     expect(runs).toHaveLength(8);
     for (const run of runs) {
-      expect(run.slice(0, 2 + FLAGS.length)).toEqual(["run", "-d", ...FLAGS]);
+      expect(run.slice(0, 1 + FLAGS.length)).toEqual(["create", ...FLAGS]);
       expect(run).not.toContain("--init");
       expect(run).not.toContain("--privileged");
       expect(run).not.toContain("-p");
@@ -161,7 +171,7 @@ describe("F-013 AC-06 image smoke runner", () => {
     }
     const smoke =
       runs.find((run) => run.includes("kdrive-mcp-server:smoke-amd64")) ?? [];
-    expect(smoke[2 + FLAGS.length]).toBe("--health-interval=2s");
+    expect(smoke[1 + FLAGS.length]).toBe("--health-interval=2s");
     expect(
       runs.filter((run) => run.some((arg) => arg.startsWith("--health"))),
     ).toEqual([smoke]);
@@ -176,7 +186,7 @@ describe("F-013 AC-06 image smoke runner", () => {
       /^node -e "[^"]+" && exec node \/app\/scripts\/http-acceptance\.ts$/u,
     );
     const settings = smoke
-      .slice(3 + FLAGS.length, -5)
+      .slice(2 + FLAGS.length, -5)
       .filter((arg) => arg !== "-e");
     expect(settings).toEqual(
       expect.arrayContaining([
@@ -217,10 +227,9 @@ describe("F-013 AC-06 image smoke runner", () => {
   it("BR-180 v2 BR-181 v2 AC-08 runs the health checks before SIGTERM with a no-server probe container", () => {
     const { result, calls } = runSmoke();
     expect(result.status, result.stderr).toBe(0);
-    const runs = calls.filter((call) => call[0] === "run");
+    const runs = calls.filter((call) => call[0] === "create");
     expect(runs.at(-1)).toEqual([
-      "run",
-      "-d",
+      "create",
       ...FLAGS,
       "--entrypoint",
       "node",
@@ -334,6 +343,52 @@ describe("F-013 AC-06 image smoke runner", () => {
       }
     },
   );
+
+  // F-071 AC-01: create, then start the printed ID, never run.
+  it("TestBR180_v3_every_container_is_created_then_started", () => {
+    const { result, calls } = runSmoke();
+    expect(result.status, result.stderr).toBe(0);
+    expect(calls.some((call) => call[0] === "run")).toBe(false);
+    const creates = calls.flatMap((call, index) =>
+      call[0] === "create" ? [index] : [],
+    );
+    expect(creates).toHaveLength(8);
+    creates.forEach((index, n) => {
+      expect(calls[index]?.slice(0, 1 + FLAGS.length)).toEqual([
+        "create",
+        ...FLAGS,
+      ]);
+      expect(calls[index + 1]).toEqual(["start", `cid${String(n + 1)}`]);
+    });
+    expect(result.stdout).toBe("image-smoke linux/amd64: all checks passed\n");
+  });
+
+  // F-071 AC-02: a container whose start fails is still removed.
+  it("TestBR182_v2_a_container_that_fails_to_start_is_removed", () => {
+    const { result, calls } = runSmoke("start-failure");
+    expect(result.status).not.toBe(0);
+    expect(result.stderr.trim().split("\n")).toEqual([
+      "image-smoke linux/amd64: check failed: runtime-version",
+    ]);
+    expect(
+      calls.filter(
+        (call) =>
+          (call[0] === "wait" || call[0] === "logs") && call.includes("cid1"),
+      ),
+    ).toEqual([]);
+    expect(removed(calls)).toEqual(["cid1"]);
+  });
+
+  // F-071 AC-03: a failed create records nothing to remove.
+  it("TestBR182_v2_a_failed_create_records_nothing", () => {
+    const { result, calls, started } = runSmoke("create-failure");
+    expect(result.status).not.toBe(0);
+    expect(result.stderr.trim().split("\n")).toEqual([
+      "image-smoke linux/amd64: check failed: runtime-version",
+    ]);
+    expect(started).toEqual([]);
+    expect(calls.some((call) => call[0] === "rm")).toBe(false);
+  });
 
   it("BR-182 rejects an unsupported platform before calling docker", () => {
     const result = spawnSync(
