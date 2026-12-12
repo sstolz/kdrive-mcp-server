@@ -28,7 +28,7 @@ describe("BR-226 scripts/ci-changes.sh", () => {
     [
       "records-only PR",
       "pull_request",
-      ["runs/x.md", "BACKLOG.md"],
+      ["runs/x.md", "CHANGELOG.md"],
       "heavy=false\nimage=false\n",
     ],
     [
@@ -61,7 +61,6 @@ describe("BR-226 scripts/ci-changes.sh", () => {
         "business-rules/BR-1.md",
         "architecture-decisions/ADR-1.md",
         "learnings.md",
-        "BACKLOG.md",
         "CHANGELOG.md",
         "capability-map.md",
       ],
@@ -70,6 +69,14 @@ describe("BR-226 scripts/ci-changes.sh", () => {
   ])("BR-226 classifies %s", (_name, event, paths, expected) => {
     expect(classify(event, paths)).toBe(expected);
   });
+
+  // F-068 AC-01: BACKLOG.md was removed (#6), so it is no longer a records path.
+  it.each<[string[]]>([[["BACKLOG.md"]], [["runs/x.md", "BACKLOG.md"]]])(
+    "BR-226 v3 BACKLOG.md is not a records path (%j)",
+    (paths) => {
+      expect(classify("pull_request", paths)).toBe("heavy=true\nimage=false\n");
+    },
+  );
 
   it("BR-226 a path `runs` without a slash is not a records path", () => {
     expect(classify("pull_request", ["runs"])).toMatch(/^heavy=true\n/u);
@@ -156,7 +163,7 @@ describe("BR-226 make ci-changes", () => {
   }
 
   it("BR-226 feeds the PR diff to the classifier and appends to GITHUB_OUTPUT", () => {
-    const f = fixture("printf 'runs/x.md\\000BACKLOG.md\\000'");
+    const f = fixture("printf 'runs/x.md\\000CHANGELOG.md\\000'");
     const result = f.run({
       GITHUB_OUTPUT: f.output,
       GITHUB_EVENT_NAME: "pull_request",

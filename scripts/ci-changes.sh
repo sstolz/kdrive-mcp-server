@@ -15,7 +15,7 @@ while IFS= read -r path || test -n "$path"; do
   count=$((count + 1))
   case "$path" in
     runs/* | features/* | business-rules/* | architecture-decisions/* | \
-      learnings.md | BACKLOG.md | CHANGELOG.md | capability-map.md) ;;
+      learnings.md | CHANGELOG.md | capability-map.md) ;;
     *) heavy=true ;;
   esac
   case "$path" in

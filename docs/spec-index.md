@@ -109,6 +109,7 @@ override the current Docker-only development contract.
 | F-065 | #192           | `features/F-065-email-domain-case.md`                   | Done v1, accepted on main 2158478 (2026-12-09); BR-134 v2 and BR-100 v3 active; BR-023 v5, BR-138 v2, BR-300 v1, BR-301 v1 and BR-487 v1 unchanged                                                                                                                                                                                                       |
 | F-066 | #193           | `features/F-066-cimd-consent-snapshot.md`               | Done v1, accepted on main 2141d9e (2026-12-10); BR-409 v2 and BR-308 v2 active; BR-137 v3, BR-309 v2, BR-310 v1 and BR-411 v1 unchanged                                                                                                                                                                                                                  |
 | F-067 | #202           | `features/F-067-public-url-host.md`                     | Done v1, accepted on main f9f5497 (2026-12-10); BR-024 v6 active; BR-025 v2, BR-152 v2, BR-155 v1, BR-156 v2, BR-158 v1 and BR-159 v1 unchanged                                                                                                                                                                                                          |
+| F-068 | #220           | `features/F-068-ci-records-paths.md`                    | Frozen v1; BR-226 v3 pending acceptance                                                                                                                                                                                                                                                                                                                  |
 
 Version history: [v1 immutable snapshot](../features/history/F-001-v1.md),
 [v2 immutable snapshot](../features/history/F-001-v2.md),
@@ -506,5 +507,15 @@ bracketed IPv6 literal nor made only of ASCII letters, digits, `-`, `_` and
 `.`; a `"` in the host had made the `WWW-Authenticate` challenge malformed.
 Underscores, punycode names, IPv4 and bracketed IPv6 hosts and ports stay
 accepted. BR-025 v2, BR-152 v2, BR-155 v1, BR-156 v2, BR-158 v1 and
-BR-159 v1 are cited and unchanged. No ADR. Next free IDs: **F-068, BR-489,
-ADR-013**.
+BR-159 v1 are cited and unchanged. No ADR. Next free IDs after F-067 were
+**F-068, BR-489, ADR-013**.
+
+## F-068 v1 — CI records paths without BACKLOG.md (#220)
+
+[F-068 v1](../features/F-068-ci-records-paths.md) is frozen.
+Implementation record pending actual-main acceptance:
+[BR-226 v3](../business-rules/BR-226.md). `BACKLOG.md`, removed from this
+repository (#6), is no longer a records path of `scripts/ci-changes.sh`: a
+pull request that lists it gets `heavy=true`; `image` is unchanged. No other
+rule is cited. No ADR. Next free IDs: **F-069, BR-489, ADR-013** (recheck on
+main before PR).
