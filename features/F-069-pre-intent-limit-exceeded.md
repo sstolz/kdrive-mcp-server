@@ -2,7 +2,7 @@
 id: F-069
 title: Pre-intent bound failures in the mutation rules
 ticket: "#219"
-status: draft
+status: frozen
 version: 1
 ---
 
@@ -162,8 +162,8 @@ Spec review round 1 (`219-spec-review-1-opus`, changes):
   Verification cites the existing BR-250 tests.
 - minor — the mutation's own `execute` call can be the refused call.
   Partly retained: BR-250 Verification cites the F-041 AC-08 row as
-  evidence of a bound failure in navigation. That row cannot tell a refused
-  read from a refused `execute`, so no test pins the `execute` path; an
+  evidence of a bound failure in navigation. That row cannot tell a bound
+  failure on a read from one on `execute`, so no test pins the `execute` path; an
   example for it is rejected and this is a documented residual risk. Its
   impact is low: the code takes the same settle read for both.
 - minor — the order among codes. Retained: left unspecified, with the
@@ -183,3 +183,12 @@ Spec review round 2 (`219-spec-review-2-opus`, approve, four minors):
   if no intent append has started.
 - "would exceed" for the 256-entry bound. Retained: "exceeds or would
   exceed".
+
+Spec review round 3 (`219-spec-review-3-opus`, approve, one minor):
+
+- writing rules — "a refused read" and "a refused `execute`" renamed the
+  defined bound failure. Retained: the Stress-test line now says "a bound
+  failure on a read from one on `execute`".
+
+Frozen on 2026-12-12 at the approved contract of `b293406`, after
+`219-spec-review-3-opus` (#219).
