@@ -10,15 +10,18 @@ version: 1
 
 `scripts/ci-changes.sh` classifies the changed paths of a CI run (BR-226 v2).
 A pull request whose paths are all records paths gets `heavy=false` and skips
-the costly jobs. The records paths still include `BACKLOG.md`, although that
+the heavy jobs. The records paths still include `BACKLOG.md`, although that
 file was removed from this repository (#6, PROJECT.md D-12). This is harmless
 today but leaves a dead entry in a CI contract: a pull request that recreated
 `BACKLOG.md` would skip the heavy jobs for a file the project no longer keeps.
 The users affected are the maintainers whose pull requests run CI.
 
-Split from #81. This is the light full path, as directed for #220, and is not
-security-sensitive: the change only removes a path from the list that can turn
-`heavy` to `false`, so every affected pull request runs more jobs, never fewer.
+Split from #81. AGENTS.md §1 sends a change to the CI contract to the full
+path; #220 directs the light full path instead. That is acceptable because the
+change only removes a path from the list that can turn `heavy` to `false`: it
+fails closed, so every affected pull request runs more jobs, never fewer. For
+the same reason the ticket is not security-sensitive: `image` is unchanged,
+and the workflow skips a job only when its value is `false`.
 
 Sources: [BR-226 v2](../business-rules/BR-226.md),
 [F-015 v1](F-015-self-hosted-runner.md), `scripts/ci-changes.sh`,
@@ -32,10 +35,21 @@ Sources: [BR-226 v2](../business-rules/BR-226.md),
 3. In `tests/ci-changes.test.ts`, replace `BACKLOG.md` with `CHANGELOG.md` in
    the "records-only PR" case and in the `make ci-changes` fixture, remove it
    from the "every records path" case, and add the AC-01 test.
-4. Records, as pending acceptance for #220: BR-226 v3 (rule, example,
-   verification, history), its `business-rules/README.md` row, the
-   `docs/spec-index.md` row for F-068, and an Unreleased `CHANGELOG.md` line
-   under Changed.
+4. Records, as pending acceptance for #220, following the F-067 precedent
+   (`f9f5497`):
+   - `business-rules/BR-226.md`: frontmatter `version: 3`,
+     `status: pending acceptance`, `source: F-015 v1 / F-034 v2 / F-068 v1`;
+     a v3 paragraph headed "v3 (F-068 v1, #220, pending acceptance; v2 stays
+     the accepted rule until then)"; the v1 example listing `runs/x.md` and
+     `BACKLOG.md` marked "superseded by v3"; a v3 example (`runs/x.md` and
+     `BACKLOG.md` give `heavy=true`, `image=false`) mapped to the AC-01 test;
+     Verification and History lines for v3.
+   - `business-rules/README.md`: the count line (one pending successor
+     version), a per-feature section for F-068 with its table and the next
+     free IDs, and the BR-226 row.
+   - `docs/spec-index.md`: the F-068 table row and a `## F-068 v1` section
+     with its next-free-IDs line.
+   - `CHANGELOG.md`: an Unreleased line under Changed.
 
 ### Out of scope
 
@@ -57,10 +71,12 @@ Sources: [BR-226 v2](../business-rules/BR-226.md),
 
 ## Acceptance criteria
 
-- **AC-01** (BR-226 v3) — Given a `pull_request` listing only `BACKLOG.md`,
-  When `scripts/ci-changes.sh pull_request` runs, Then it prints
-  `heavy=true` then `image=false`. Verified by:
-  `BR-226 v3 BACKLOG.md is not a records path` in `tests/ci-changes.test.ts`.
+- **AC-01** (BR-226 v3) — Given a `pull_request` listing either only
+  `BACKLOG.md`, or `runs/x.md` and `BACKLOG.md`, When
+  `scripts/ci-changes.sh pull_request` runs, Then it prints `heavy=true` then
+  `image=false` in both cases. Verified by:
+  `BR-226 v3 BACKLOG.md is not a records path` (one case per input) in
+  `tests/ci-changes.test.ts`.
 - **AC-02** (BR-226 v3) — Given a `pull_request` listing every remaining
   records path (`runs/a.md`, `features/F-1.md`, `business-rules/BR-1.md`,
   `architecture-decisions/ADR-1.md`, `learnings.md`, `CHANGELOG.md`,
@@ -83,3 +99,17 @@ Sources: [BR-226 v2](../business-rules/BR-226.md),
 ## Open questions
 
 ## Stress-test
+
+Spec review round 1 (`220-spec-review-1-opus`, changes):
+
+- major — the v1 example `runs/x.md` + `BACKLOG.md` becomes false under v3.
+  Retained: Scope 4 marks it superseded and adds the inverted v3 example.
+- minor — the record list was incomplete next to the F-067 precedent.
+  Retained: Scope 4 lists the frontmatter, README and spec-index items.
+- minor — AC-01 did not pin a records path mixed with `BACKLOG.md`.
+  Retained: AC-01 has both inputs. Case variants and renames need nothing:
+  the `case` match is case-sensitive and they already give `heavy=true`.
+- minor — the light full path for a CI-contract change was not justified.
+  Retained: the Context now states why it fails closed.
+- minor (writing rules) — "costly jobs" and "heavy jobs" named one concept.
+  Retained: "heavy jobs" throughout.
