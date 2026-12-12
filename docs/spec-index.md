@@ -112,6 +112,7 @@ override the current Docker-only development contract.
 | F-068 | #220           | `features/F-068-ci-records-paths.md`                    | Done v1, accepted on main be241e3 (2026-12-12); BR-226 v3 active                                                                                                                                                                                                                                                                                         |
 | F-069 | #219           | `features/F-069-pre-intent-limit-exceeded.md`           | Done v1, accepted on main ce56138 (2026-12-12); BR-250 v3 and BR-246 v2 active; BR-070 v5 unchanged                                                                                                                                                                                                                                                      |
 | F-070 | #221           | `features/F-070-printable-leak-locations.md`            | Done v1, accepted on main 489b2f0 (2026-12-12); BR-213 v5 active                                                                                                                                                                                                                                                                                         |
+| F-071 | #236           | `features/F-071-image-smoke-create-start.md`            | Frozen v1; BR-180 v3 and BR-182 v2 pending acceptance                                                                                                                                                                                                                                                                                                    |
 
 Version history: [v1 immutable snapshot](../features/history/F-001-v1.md),
 [v2 immutable snapshot](../features/history/F-001-v2.md),
@@ -541,4 +542,14 @@ Accepted on main `489b2f0` on 2026-12-12 ([#221 acceptance](https://github.com/s
 Active rule: [BR-213 v5](../business-rules/BR-213.md). A failed leak check of the
 recording sanitizer may also print the fixed member names `format`, `origin`
 and `drives` in a location, as the code already does. No code changes. No
-ADR. Next free IDs: **F-071, BR-489, ADR-013**.
+ADR. Next free IDs after F-070 were **F-071, BR-489, ADR-013**.
+
+## F-071 v1 — Image smoke records each container before starting it (#236)
+
+[F-071 v1](../features/F-071-image-smoke-create-start.md) is frozen.
+Implementation records pending actual-main acceptance:
+[BR-180 v3](../business-rules/BR-180.md) and
+[BR-182 v2](../business-rules/BR-182.md). `scripts/image-smoke.sh` creates
+each container, records its ID, then starts it, so cleanup also removes a
+container that fails to start. No ADR. Next free IDs: **F-072, BR-489,
+ADR-013**.

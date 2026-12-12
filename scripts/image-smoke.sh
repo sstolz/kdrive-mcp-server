@@ -67,10 +67,12 @@ health_ok='200|application/json|{"status":"ok"}'
 health_expected=$(printf '%s\n%s\n%s' "$health_ok" "$health_ok" '403|application/json|{"error":"invalid_host"}')
 health_format='{{.Config.Healthcheck.Test}}|{{.Config.Healthcheck.Interval}}|{{.Config.Healthcheck.Timeout}}|{{.Config.Healthcheck.StartPeriod}}|{{.Config.Healthcheck.Retries}}'
 
-# Starts a detached hardened container and records its ID for cleanup.
+# BR-180 v3, BR-182 v2: creates a hardened container, records its ID for
+# cleanup, then starts it, so a container that fails to start is removed too.
 start() {
-  id=$("$docker" run -d $flags "$@") || return 1
+  id=$("$docker" create $flags "$@") || return 1
   started="$started $id"
+  "$docker" start "$id" > /dev/null || return 1
 }
 
 # Waits for a detached container and prints its exit code.
@@ -115,7 +117,7 @@ out=$("$docker" logs "$id" 2>&1) || fail runtime-http
 test "$code" = 1 || fail runtime-http
 test "$out" = 'Configuration error [PREFLIGHT_FAILED] (preflight).' || fail runtime-http
 
-# BR-180 v2/BR-181: the smoke composition with Node as PID 1; Docker runs the
+# BR-180 v3/BR-181: the smoke composition with Node as PID 1; Docker runs the
 # image's health check every 2 s.
 start --health-interval=2s $settings --entrypoint sh "$smoke_image" -c "$gen && exec node /app/scripts/http-acceptance.ts" || fail startup
 smoke=$id
@@ -171,7 +173,7 @@ while :; do
   sleep 1
 done
 
-# F-021 BR-180 v2/BR-181 v2 (10): with no server, the probe fails on connection.
+# F-021 BR-180 v3/BR-181 v2 (10): with no server, the probe fails on connection.
 start --entrypoint node "$runtime_image" /app/dist/healthcheck.js || fail healthcheck-down
 code=$(finish "$id") || fail healthcheck-down
 out=$("$docker" logs "$id" 2>&1) || fail healthcheck-down
