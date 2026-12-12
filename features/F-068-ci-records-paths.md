@@ -93,7 +93,7 @@ Sources: [BR-226 v2](../business-rules/BR-226.md),
   Rejected: keeping it, because D-12 replaced the backlog file with forge
   issues, and a dead entry in a fail-closed list only widens what can skip CI.
 - Version BR-226 rather than write a new BR: the rule's purpose (records-only
-  pull requests skip the costly jobs) is unchanged; only its path list
+  pull requests skip the heavy jobs) is unchanged; only its path list
   narrows.
 
 ## Open questions
@@ -112,4 +112,4 @@ Spec review round 1 (`220-spec-review-1-opus`, changes):
 - minor — the light full path for a CI-contract change was not justified.
   Retained: the Context now states why it fails closed.
 - minor (writing rules) — "costly jobs" and "heavy jobs" named one concept.
-  Retained: "heavy jobs" throughout.
+  Retained: "heavy jobs" throughout, Decisions included.
