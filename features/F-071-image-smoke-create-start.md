@@ -2,7 +2,7 @@
 id: F-071
 title: Image smoke records each container before starting it
 ticket: "#236"
-status: draft
+status: frozen
 version: 1
 ---
 
@@ -40,8 +40,8 @@ Sources: [BR-180 v2](../business-rules/BR-180.md),
    `"$docker" start "$id" > /dev/null`, so the ID that `docker start` prints
    does not reach the script's stdout. A failed `docker create` returns
    failure with nothing recorded; a failed `docker start` returns failure
-   after the ID is recorded. The comments that describe `start()` or cite
-   BR-180 v2 are updated to cite BR-180 v3. Nothing else in the script
+   after the ID is recorded. The `start()` comment describes create-then-start,
+   and the comments citing BR-180 v2 cite v3. Nothing else in the script
    changes.
 2. Version BR-180 to v3 and BR-182 to v2 as specified below.
 3. In `tests/image-smoke-script.test.ts`:
@@ -81,7 +81,7 @@ Sources: [BR-180 v2](../business-rules/BR-180.md),
 
 ## Acceptance criteria
 
-- **AC-01** (BR-180 v3) — Given the stub `docker`, When the smoke runner
+- **AC-01** (BR-180 v3) — Given the stub `docker`, When the script
   passes, Then every container launch is a `create` call whose arguments
   start with the BR-180 hardened flags; the next docker call after each
   `create` is `start cidN`, with the ID that `create` printed; no call is
@@ -91,13 +91,13 @@ Sources: [BR-180 v2](../business-rules/BR-180.md),
   launch tests updated to expect `create`, in
   `tests/image-smoke-script.test.ts`.
 - **AC-02** (BR-182 v2) — Given the stub `docker` whose `start` fails for
-  the first container, When the smoke runner runs, Then it exits non-zero,
+  the first container, When the script runs, Then it exits non-zero,
   names the check `runtime-version` once on stderr, makes no `wait` or
   `logs` call for that container, and removes exactly its ID with
   `docker rm -f`. Verified by:
   `TestBR182_v2_a_container_that_fails_to_start_is_removed`.
 - **AC-03** (BR-182 v2) — Given the stub `docker` whose `create` fails with
-  no output for the first container, When the smoke runner runs, Then it
+  no output for the first container, When the script runs, Then it
   exits non-zero, names the check `runtime-version` once on stderr, and
   makes no `rm` call. Verified by:
   `TestBR182_v2_a_failed_create_records_nothing`.
@@ -127,3 +127,14 @@ Spec review round 1 (`236-spec-review-1-opus`, changes):
   Retained: AC-03, and `runSmoke` reads a missing file as empty; AC-02 also
   asserts no `wait` or `logs` call.
 - minor — stale comments. Retained: Scope 1 updates them.
+
+Spec review round 2 (`236-spec-review-2-opus`, approve, two minors):
+
+- the comment update could be read as a version bump only. Retained: the
+  `start()` comment describes create-then-start.
+- writing rules — "the smoke runner" and "the script" named one concept.
+  Retained: "the script" throughout.
+
+Frozen on 2026-12-13 at the approved contract of `a601789`, after
+`236-spec-review-2-opus` (#236). The two round-2 minors were applied after
+approval, as wording changes with no change of meaning.
