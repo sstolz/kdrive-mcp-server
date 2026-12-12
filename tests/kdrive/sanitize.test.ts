@@ -413,6 +413,35 @@ describe("BR-213 sanitizer", () => {
     },
   );
 
+  // F-070 AC-01: fixed names the sanitizer writes print in a location.
+  it.each([
+    [
+      "format",
+      { ...oneHop({}), format: "kdrive-recording/58" } as unknown as Recording,
+      "format",
+    ],
+    [
+      "origin",
+      { ...oneHop({}), origin: "recorded 58" } as unknown as Recording,
+      "origin",
+    ],
+    [
+      "drives",
+      oneHop(
+        { template: "/2/drive/init" },
+        { json: { data: { drives: [{ id: 58, role: "admin" }] } } },
+      ),
+      "exchanges[0].hops[0].json.data.drives[0].id",
+    ],
+  ])(
+    "TestBR213v5_a_real_ID_location_prints_%s",
+    (_name, recording, location) => {
+      const message = failure(check(recording, [58]));
+      expect(message).toBe(leak(`real ID of 2 digits at ${location}`));
+      expect(message).not.toContain("<member>");
+    },
+  );
+
   it.each([
     [
       "limit=200",
