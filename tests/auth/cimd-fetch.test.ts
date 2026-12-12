@@ -484,7 +484,9 @@ describe("BR-306 c-ares resolution outside the threadpool (AC-14)", () => {
       expect(report.hashAt).toBeLessThan(4000);
       for (const result of report.results) {
         expect(result.outcome.reason).toBe("timeout");
-        expect(result.at).toBeGreaterThanOrEqual(5000);
+        // The 5,000 ms deadline on the monotonic clock; 1 ms allows for the
+        // millisecond truncation of Node's timers (#212).
+        expect(result.at).toBeGreaterThanOrEqual(4999);
       }
       expect(stub.received.length).toBeGreaterThan(0);
       for (const at of stub.received)
