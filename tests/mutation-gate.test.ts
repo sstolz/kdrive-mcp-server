@@ -1043,8 +1043,8 @@ describe("BR-250 cancellation", () => {
     },
   );
 
-  // F-069 AC-01: a navigation bound failure before the intent is a third
-  // interruption, whatever dispatch does next (BR-250 v3, BR-246 v2).
+  // F-069 AC-01: a navigation bound failure before the intent append is a
+  // third interruption, whatever dispatch does next (BR-250 v3, BR-246 v2).
   it.each([
     ["allowed", {}],
     ["denied", { deny: true }],

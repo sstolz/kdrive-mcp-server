@@ -1483,9 +1483,9 @@ Next free IDs after F-068 were BR-489, F-069. ADR-013 remains free.
 This record is prepared pending actual-main acceptance. It records existing
 behaviour; no code changes. BR-070 v5 is cited and unchanged. No ADR.
 
-| Rule                | Version | Scope                                                                 | Status             |
-| ------------------- | ------- | --------------------------------------------------------------------- | ------------------ |
-| [BR-250](BR-250.md) | v3      | A bound failure before the intent is a third interruption, no records | Pending acceptance |
-| [BR-246](BR-246.md) | v2      | A run that BR-250 ends before the intent makes no `denied` record     | Pending acceptance |
+| Rule                | Version | Scope                                                             | Status             |
+| ------------------- | ------- | ----------------------------------------------------------------- | ------------------ |
+| [BR-250](BR-250.md) | v3      | A bound failure before the intent append is a third interruption  | Pending acceptance |
+| [BR-246](BR-246.md) | v2      | A run BR-250 ends before the intent append has no `denied` record | Pending acceptance |
 
 Next free BR-489, F-070. ADR-013 remains free.

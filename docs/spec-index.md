@@ -526,7 +526,8 @@ rule is cited. No ADR. Next free IDs after F-068 were **F-069, BR-489, ADR-013**
 Implementation records pending actual-main acceptance:
 [BR-250 v3](../business-rules/BR-250.md) and
 [BR-246 v2](../business-rules/BR-246.md). A navigation bound failure before
-the intent append is a third pre-intent interruption: the run returns
+the intent append is a third interruption before the intent
+append: the run returns
 `failed` / `LIMIT_EXCEEDED` with zero records and zero attempts, as F-041
 AC-08 already required. No code changes. BR-070 v5 is cited and unchanged.
 No ADR. Next free IDs: **F-070, BR-489, ADR-013**.
