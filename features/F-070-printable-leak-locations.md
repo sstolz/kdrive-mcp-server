@@ -2,9 +2,12 @@
 id: F-070
 title: Printable leak-check locations of the recording sanitizer
 ticket: "#221"
-status: frozen
+status: done
 version: 1
 ---
+
+This version was accepted on main `489b2f0` on 2026-12-12
+([#221 acceptance](https://github.com/sstolz/kdrive-mcp-server/issues/221#issuecomment-7661597379)).
 
 ## Context
 
