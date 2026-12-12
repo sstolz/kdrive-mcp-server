@@ -413,6 +413,49 @@ describe("BR-213 sanitizer", () => {
     },
   );
 
+  // F-070 AC-01: fixed names the sanitizer writes print in a location.
+  it.each([
+    [
+      "format",
+      { ...oneHop({}), format: "kdrive-recording/58" } as unknown as Recording,
+      "format",
+    ],
+    [
+      "origin",
+      { ...oneHop({}), origin: "recorded 58" } as unknown as Recording,
+      "origin",
+    ],
+    [
+      "drives",
+      oneHop(
+        { template: "/2/drive/init" },
+        { json: { data: { drives: [{ id: 58, role: "admin" }] } } },
+      ),
+      "exchanges[0].hops[0].json.data.drives[0].id",
+    ],
+  ])(
+    "TestBR213v5_a_real_ID_location_prints_%s",
+    (_name, recording, location) => {
+      const message = failure(check(recording, [58]));
+      expect(message).toBe(leak(`real ID of 2 digits at ${location}`));
+      expect(message).not.toContain("<member>");
+    },
+  );
+
+  // BR-213 v5: the fixed names also print where a walked member has them.
+  it("TestBR213v5_a_nested_fixed_name_prints_in_a_location", () => {
+    const recording = oneHop(
+      {},
+      { json: { data: { format: "58", origin: "59", drives: "61" } } },
+    );
+    const message = failure(check(recording, [58, 59, 61]));
+    expect(message).toBe(
+      leak(
+        "real ID of 2 digits at exchanges[0].hops[0].json.data.format; real ID of 2 digits at exchanges[0].hops[0].json.data.origin; real ID of 2 digits at exchanges[0].hops[0].json.data.drives",
+      ),
+    );
+  });
+
   it.each([
     [
       "limit=200",
