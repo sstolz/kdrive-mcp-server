@@ -22,12 +22,15 @@ allowlist, the route-table path placeholders and the recording schema
 - `format` and `origin`, the two top-level members of every recording
   (`format` is always `kdrive-recording/1`; `origin` is `recorded` or
   `synthetic`). The check searches both values and reports them at the
-  locations `format` and `origin`.
+  literal locations `format` and `origin`; these two locations do not go
+  through the printable-name check.
 - `drives`, the member of the `/2/drive/init` data that holds the drive list
   (the Recorded-members list names the `id` and `role` of each drive, not the
   list itself).
 
-All three are in the sanitizer's `PRINTABLE_MEMBERS` set, and none can carry
+All three are in the sanitizer's `PRINTABLE_MEMBERS` set, so they also
+print wherever a walked member has one of these names (for example a nested
+`format` key), and none can carry
 recorded data: they are names the sanitizer itself writes. The gap was noted
 during the archive 70 reviews (#81 item, split into #221).
 
@@ -53,20 +56,23 @@ Sources: [BR-213 v4](../business-rules/BR-213.md),
 2. In `tests/kdrive/sanitize.test.ts`, add the AC-01 test. It pins behaviour
    that main already has, so it passes on its first run; the PR states this
    instead of a failing run.
-3. Records, as pending acceptance for #221, following the F-067 precedent
-   (`f9f5497`):
+3. Records, as pending acceptance for #221, following the F-069 precedent
+   (`ce56138`, a test-only BR versioning):
    - `business-rules/BR-213.md`: frontmatter (`version: 5`,
      `status: pending acceptance`, `source` with `F-070 v1`), a v5 paragraph
      headed "v5 (F-070 v1, #221, pending acceptance; v4 stays the accepted
      rule until then)", one example per AC case mapped to its test, and
      Verification and History lines.
-   - `business-rules/README.md`: the count line, a per-feature section for
-     F-070 with its table and the next free IDs, and the past tense for the
-     F-069 next free IDs.
+   - `business-rules/README.md`: the count line (one pending successor
+     version), a per-feature section for F-070 with its table and the next
+     free IDs, and the past tense for the F-069 next free IDs. The F-061
+     row of BR-213 v4 keeps "Active (v4)" until the acceptance sync, which
+     points it to v5.
    - `docs/spec-index.md`: the F-070 row and a `## F-070 v1` section with its
      next-free-IDs line, and the past tense for the F-069 line.
-   - `CHANGELOG.md` and `capability-map.md`: no change, since no behaviour
-     changes.
+   - `CHANGELOG.md`: no change, since no behaviour changes.
+   - `capability-map.md`: its BR-213 v4 citation (line 6) moves to v5 at the
+     acceptance sync, not in the feature PR.
 
 ### Out of scope
 
@@ -77,18 +83,21 @@ Sources: [BR-213 v4](../business-rules/BR-213.md),
 
 ## Business rules
 
-- **BR-213 v5** — v4 holds, except that a failure location may also print
-  the member names `format` and `origin` (the top-level recording members)
-  and `drives` (the `/2/drive/init` drive list), in addition to the names v4
-  allows. Every other member name still prints as `<member>`. Verified by:
-  AC-01.
+- **BR-213 v5** — v4 holds, and: a real ID found in the top-level
+  `format` or `origin` value is reported at the location `format` or
+  `origin`; and a failure location also prints the member names `format`,
+  `origin` and `drives` wherever a walked member has them, in addition to
+  the names v4 allows. Every other member name still prints as `<member>`.
+  Verified by: AC-01, and the existing
+  `TestBR213v2_the_leak_error_lists_every_colliding_real_ID_location` for
+  `<member>`.
 
 ## Acceptance criteria
 
-- **AC-01** (BR-213 v5) — Given a sanitized recording that holds a real ID
-  in one of three places, the `format` value, the `origin` value, or the `id`
-  of a drive in the `/2/drive/init` data, When the leak check runs with that
-  ID, Then the failure message names the real ID's digit count at the
+- **AC-01** (BR-213 v5) — Given a recording passed to the leak check that
+  holds a real ID in the `format` value, the `origin` value, or the `id` of a
+  drive in the `/2/drive/init` data. When the leak check runs with that ID,
+  Then the failure message names the real ID's digit count at the
   location `format`, `origin` or `exchanges[0].hops[0].json.data.drives[0].id`
   respectively, with no `<member>` in it. Verified by:
   `TestBR213v5_a_real_ID_location_prints_%s` in
@@ -105,3 +114,16 @@ Sources: [BR-213 v4](../business-rules/BR-213.md),
 ## Open questions
 
 ## Stress-test
+
+Spec review round 1 (`221-spec-review-1-opus`, approve, five minors):
+
+- the parentheticals read as limits, and the top-level locations do not go
+  through the printable-name check. Retained: Context and BR-213 v5 now
+  separate the literal `format`/`origin` locations from the printable names.
+- "a sanitized recording" in AC-01. Retained: "a recording passed to the
+  leak check".
+- the `<member>` clause had no test. Retained: BR-213 v5 cites the existing
+  v2 test.
+- incomplete records list. Retained: the F-069 precedent, the pending count,
+  the F-061 row and the capability-map citation are now stated.
+- the AC-01 sentence was about 62 words. Retained: split into two sentences.
