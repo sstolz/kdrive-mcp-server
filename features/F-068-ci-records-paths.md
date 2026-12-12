@@ -2,9 +2,12 @@
 id: F-068
 title: CI records paths without BACKLOG.md
 ticket: "#220"
-status: frozen
+status: done
 version: 1
 ---
+
+This version was accepted on main `be241e3` on 2026-12-12
+([#220 acceptance](https://github.com/sstolz/kdrive-mcp-server/issues/220#issuecomment-7650084503)).
 
 ## Context
 
