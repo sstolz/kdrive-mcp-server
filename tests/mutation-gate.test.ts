@@ -1043,6 +1043,64 @@ describe("BR-250 cancellation", () => {
     },
   );
 
+  // F-069 AC-01: a navigation bound failure before the intent is a third
+  // interruption, whatever dispatch does next (BR-250 v3, BR-246 v2).
+  it.each([
+    ["allowed", {}],
+    ["denied", { deny: true }],
+    ["thrown", { throws: true }],
+  ] as const)(
+    "TestBR250_v3_BR246_v2_a_bound_failure_before_the_intent_makes_zero_records_%s",
+    async (_name, outcome) => {
+      let bound = false;
+      const h = harness({
+        ...outcome,
+        beforeExecute: () => {
+          bound = true;
+        },
+      });
+      expect(
+        await h.run({
+          interrupted: () => (bound ? "LIMIT_EXCEEDED" : undefined),
+        }),
+      ).toEqual({
+        result: "failed",
+        op: OP,
+        code: "LIMIT_EXCEEDED",
+        attempts: 0,
+      });
+      expect(h.lines).toEqual([]);
+      expect(h.mutator).not.toHaveBeenCalled();
+    },
+  );
+
+  // F-069 AC-02: the code read when dispatch calls execute is kept.
+  it("TestBR250_v3_the_code_read_at_execute_is_kept", async () => {
+    let reads = 0;
+    let bound = false;
+    const h = harness({
+      beforeExecute: () => {
+        bound = true;
+      },
+    });
+    const result = await h.run({
+      interrupted: () => {
+        if (!bound) return undefined;
+        reads += 1;
+        return reads === 1 ? "LIMIT_EXCEEDED" : "CANCELLED";
+      },
+    });
+    expect(result).toEqual({
+      result: "failed",
+      op: OP,
+      code: "LIMIT_EXCEEDED",
+      attempts: 0,
+    });
+    expect(reads).toBe(1);
+    expect(h.lines).toEqual([]);
+    expect(h.mutator).not.toHaveBeenCalled();
+  });
+
   it.each([
     ["while the intent append is pending", "pending"],
     ["after the intent resolved", "after"],
