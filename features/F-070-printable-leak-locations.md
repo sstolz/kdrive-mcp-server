@@ -2,7 +2,7 @@
 id: F-070
 title: Printable leak-check locations of the recording sanitizer
 ticket: "#221"
-status: draft
+status: frozen
 version: 1
 ---
 
@@ -89,14 +89,14 @@ Sources: [BR-213 v4](../business-rules/BR-213.md),
   `origin` and `drives` wherever a walked member has them, in addition to
   the names v4 allows. Every other member name still prints as `<member>`.
   Verified by: AC-01, and the existing
-  `TestBR213v2_the_leak_error_lists_every_colliding_real_ID_location` for
+  `TestBR213v2_a_member_name_outside_the_allowlists_prints_as_member` for
   `<member>`.
 
 ## Acceptance criteria
 
 - **AC-01** (BR-213 v5) — Given a recording passed to the leak check that
   holds a real ID in the `format` value, the `origin` value, or the `id` of a
-  drive in the `/2/drive/init` data. When the leak check runs with that ID,
+  drive in the `/2/drive/init` data; When the leak check runs with that ID;
   Then the failure message names the real ID's digit count at the
   location `format`, `origin` or `exchanges[0].hops[0].json.data.drives[0].id`
   respectively, with no `<member>` in it. Verified by:
@@ -127,3 +127,15 @@ Spec review round 1 (`221-spec-review-1-opus`, approve, five minors):
 - incomplete records list. Retained: the F-069 precedent, the pending count,
   the F-061 row and the capability-map citation are now stated.
 - the AC-01 sentence was about 62 words. Retained: split into two sentences.
+
+Spec review round 2 (`221-spec-review-2-opus`, approve, two minors):
+
+- the AC-01 Given clause ended as a fragment. Retained: Given, When and Then
+  are now joined by semicolons.
+- a closer test for the `<member>` clause. Retained: BR-213 v5 cites
+  `TestBR213v2_a_member_name_outside_the_allowlists_prints_as_member`.
+
+Frozen on 2026-12-12 at the approved contract of `6cf0da2`, after
+`221-spec-review-2-opus` (#221). The two round-2 minors were applied after
+approval: a punctuation change in AC-01 and a narrower existing-test citation
+in BR-213 v5, with no change of meaning.
