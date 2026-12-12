@@ -36,16 +36,24 @@ Sources: [BR-180 v2](../business-rules/BR-180.md),
 ## Scope
 
 1. In `scripts/image-smoke.sh`, `start()` runs `docker create <flags>
-   <args>`, records the printed ID, then runs `docker start <id>`. A failed
-   `docker create` returns failure with nothing recorded; a failed
-   `docker start` returns failure after the ID is recorded. Nothing else in
-   the script changes.
+   <args>`, records the printed ID, then runs
+   `"$docker" start "$id" > /dev/null`, so the ID that `docker start` prints
+   does not reach the script's stdout. A failed `docker create` returns
+   failure with nothing recorded; a failed `docker start` returns failure
+   after the ID is recorded. The comments that describe `start()` or cite
+   BR-180 v2 are updated to cite BR-180 v3. Nothing else in the script
+   changes.
 2. Version BR-180 to v3 and BR-182 to v2 as specified below.
-3. In `tests/image-smoke-script.test.ts`: the stub `docker` handles
-   `create` (what `run` did) and `start` (succeeds unless the chosen check
-   is `start-failure`); the two tests that assert the launch call expect
-   `create` with the same arguments, minus `-d`, followed by `start`; add
-   the AC-02 test.
+3. In `tests/image-smoke-script.test.ts`:
+   - the stub `docker` handles `create` (what `run` did) and `start`, which
+     prints its argument as Docker does; `create` fails with no output when
+     the chosen check is `create-failure`, and `start` fails when it is
+     `start-failure`;
+   - `runSmoke` reads a missing `started` file as an empty list;
+   - the two tests that assert the launch call expect `create` with the same
+     arguments minus `-d`, and their index-based asserts shift by one
+     (`smoke[1 + FLAGS.length]`, `slice(2 + FLAGS.length, …)`);
+   - add the AC-01, AC-02 and AC-03 tests.
 4. Records, as pending acceptance for #236, following the F-069 precedent
    (`ce56138`): BR-180 and BR-182 (frontmatter with `F-071 v1`, version
    paragraphs, one example per AC, Verification and History lines);
@@ -69,24 +77,30 @@ Sources: [BR-180 v2](../business-rules/BR-180.md),
 - **BR-182 v2** — v1 holds, except that the containers removed on every exit
   path are all the containers the script created, including one whose
   `docker start` failed; it still removes no image, volume or other
-  container. Verified by: AC-02, and the existing BR-182 failure tests.
+  container. Verified by: AC-02, AC-03, and the existing BR-182 failure tests.
 
 ## Acceptance criteria
 
 - **AC-01** (BR-180 v3) — Given the stub `docker`, When the smoke runner
   passes, Then every container launch is a `create` call whose arguments
-  start with the BR-180 hardened flags, each followed by a `start` call for
-  the ID that `create` printed, and no call is `run`. Verified by:
-  `BR-176 BR-180 starts the smoke container with the hardened flags and exec'd Node`
-  and `BR-180 v2 BR-181 v2 AC-08 runs the health checks before SIGTERM with a no-server probe container`,
-  updated to expect `create`, and `TestBR180_v3_every_container_is_created_then_started`
-  in `tests/image-smoke-script.test.ts`.
+  start with the BR-180 hardened flags; the next docker call after each
+  `create` is `start cidN`, with the ID that `create` printed; no call is
+  `run`; and `result.stdout` is exactly
+  `image-smoke linux/amd64: all checks passed` and a newline. Verified by:
+  `TestBR180_v3_every_container_is_created_then_started`, and the two
+  launch tests updated to expect `create`, in
+  `tests/image-smoke-script.test.ts`.
 - **AC-02** (BR-182 v2) — Given the stub `docker` whose `start` fails for
   the first container, When the smoke runner runs, Then it exits non-zero,
-  names the check `runtime-version` once on stderr, and removes exactly that
-  container's ID with `docker rm -f`. Verified by:
-  `TestBR182_v2_a_container_that_fails_to_start_is_removed` in
-  `tests/image-smoke-script.test.ts`.
+  names the check `runtime-version` once on stderr, makes no `wait` or
+  `logs` call for that container, and removes exactly its ID with
+  `docker rm -f`. Verified by:
+  `TestBR182_v2_a_container_that_fails_to_start_is_removed`.
+- **AC-03** (BR-182 v2) — Given the stub `docker` whose `create` fails with
+  no output for the first container, When the smoke runner runs, Then it
+  exits non-zero, names the check `runtime-version` once on stderr, and
+  makes no `rm` call. Verified by:
+  `TestBR182_v2_a_failed_create_records_nothing`.
 
 ## Decisions
 
@@ -99,3 +113,17 @@ Sources: [BR-180 v2](../business-rules/BR-180.md),
 ## Open questions
 
 ## Stress-test
+
+Spec review round 1 (`236-spec-review-1-opus`, changes):
+
+- major — `docker start` prints the ID, which would reach the script's
+  stdout. Retained: Scope 1 redirects it; the stub's `start` prints its
+  argument; AC-01 asserts the exact stdout.
+- minor — the order of `start` after `create`. Retained: AC-01 requires the
+  next call after each `create` to be its `start`.
+- minor — index-based asserts shift without `-d`. Retained: Scope 3 names
+  the two updates.
+- minor — no AC for a failed `create`, and a missing `started` file.
+  Retained: AC-03, and `runSmoke` reads a missing file as empty; AC-02 also
+  asserts no `wait` or `logs` call.
+- minor — stale comments. Retained: Scope 1 updates them.
