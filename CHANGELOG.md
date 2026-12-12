@@ -6,6 +6,8 @@ User-facing changes follow Keep a Changelog and Semantic Versioning.
 
 ### Changed
 
+- #220 / F-068 v1 (pending acceptance): CI no longer treats `BACKLOG.md`, removed from the repository, as a records path; a pull request that lists it runs the heavy jobs (BR-226 v3).
+
 - #191 / F-064 v1 (accepted 2026-12-09 on main `80a5166`; [#191 acceptance](https://github.com/sstolz/kdrive-mcp-server/issues/191#issuecomment-7549089883)): in `proxy` mode, startup now refuses with `LIMIT_EXCEEDED` a configuration whose worst-case access token exceeds 4,096 bytes (naming `publicUrl` or `oauthIssuer`) and an `OAUTH_ALLOWED_SUBJECTS` entry whose JSON size exceeds 257 bytes; the callback refuses an upstream `sub` whose JSON size exceeds 257 bytes. Upgrade note: a `proxy` deployment that started before may now refuse to start (long URLs combined with CIMD origins or an email allowlist, or subject entries of 256 to 1,024 bytes); a user whose `sub` exceeds the allowance can no longer log in through the proxy. See [docs/oauth-proxy.md](docs/oauth-proxy.md#access-token-size-budget-f-064).
 
 - #79 / F-062 v1 (accepted 2026-12-07 on main `c3e7760`; [#79 acceptance](https://github.com/sstolz/kdrive-mcp-server/issues/79#issuecomment-7477178229)): pin checkout to the verified revision, keep PR text out of workflow configuration through stdin event transport, unconditionally quarantine or confine Git metadata before checkout cleanup, and correct optional-runner check-mode diagnostics.
