@@ -16,10 +16,12 @@ rows (its D-1). The store must:
 
 - keep the existing guarantees that a change is committed before the first
   `await` of the request that makes it (BR-137, BR-140);
-- survive a crash without a half-written state, and refuse a second instance
+- survive a crash without a half-written state, and refuse a second process
   on the same file;
-- write one row per change: a refresh family keeps every rotated token hash
-  until it ends (BR-139), about 720 hashes in 30 days at one refresh per hour;
+- write one row per change rather than the whole state. Before F-019 a
+  refresh family kept every rotated token hash until it ended (BR-139 v1),
+  about 720 hashes in 30 days at one refresh per hour; F-019 keeps only the
+  hash of the family's current secret (BR-139 v2);
 - add no dependency to the Docker-only toolchain (F-001 v2) and fit the
   hardened container, whose only writable location is the mount used for the
   audit log (BR-184, BR-239).
@@ -38,8 +40,9 @@ opens the file with `locking_mode=EXCLUSIVE` and `journal_mode=DELETE`, so a
 second process gets `database is locked` (SQLite `errcode` 5), and records
 its format version in `user_version` (BR-295).
 
-The store uses a narrow part of the module: `DatabaseSync` with its
-`readOnly` and `timeout` options, prepared statements and their `changes`
+F-019 D-2 bounds the store to a narrow part of the module: `DatabaseSync`
+with its `readOnly` and `timeout` options (the store opens with
+`timeout: 0`), prepared statements and their `changes`
 result, `exec`, `close`, and the `errcode` of a thrown error. It sits behind a
 port, so a later feature can reimplement it without changing the file format.
 
@@ -56,22 +59,22 @@ upgrade runs the full gate, store tests included.
 
 - **A JSON file rewritten with an atomic rename.** Each refresh would
   rewrite and `fsync` the whole file and its directory, a separate lock file
-  would be needed to enforce one instance, writes would be asynchronous or
+  would be needed to enforce one process, writes would be asynchronous or
   block on whole-file I/O, and crash and corruption handling would be the
   project's own code.
 - **A third-party database package.** It adds a supply-chain dependency and,
   for most SQLite bindings, a native build in the Docker-only toolchain.
 - **Stateless sealed refresh tokens** (F-019 D-3). A self-contained token
   survives restarts without a store, but it cannot detect reuse after
-  rotation, cannot be revoked early (BR-301), and turns the sealing key into
-  a long-lived bearer secret.
+  rotation, cannot be revoked early (BR-301), and turns the signing or
+  sealing key into a long-lived bearer secret.
 
 ## Consequences
 
-- The state survives restarts: clients keep their registration and users
+- When `oauthStateFile` is set, the state survives restarts: clients keep their registration and users
   keep their refresh families until these expire or are revoked.
 - The file is not encrypted at rest (F-019 D-4).
-- One instance per state file. A second process on the same file fails at
+- One process per state file. A second process on the same file fails at
   startup instead of sharing or corrupting the state.
 - A Node upgrade that changes `node:sqlite` must pass the full gate before it
   ships; the narrow API surface bounds what the upgrade can break.
