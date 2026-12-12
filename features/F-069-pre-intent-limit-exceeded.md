@@ -38,8 +38,8 @@ changes.
 
 Terms: the **invocation call budget** is the BR-070 limit of 512 navigation
 calls per invocation; a **bound failure** is a navigation call that fails with
-`LIMIT_EXCEEDED` because it would exceed the invocation call budget, the
-list-page bound or the 256-entry page bound; an **interruption code** is
+`LIMIT_EXCEEDED` because it exceeds or would exceed the invocation call
+budget, the list-page bound or the 256-entry page bound; an **interruption code** is
 `REQUEST_TIMEOUT`, `CANCELLED` or `LIMIT_EXCEEDED`.
 
 Sources: [BR-250 v2](../business-rules/BR-250.md),
@@ -64,7 +64,8 @@ Sources: [BR-250 v2](../business-rules/BR-250.md),
      AC mapped to its test, and Verification and History lines. BR-250
      Verification also cites the F-041 AC-08 `budget-exhaustion` row of
      `TestBR427_AC08_root_reads_share_existing_invocation_bounds` in
-     `tests/invocation-queue.test.ts` as navigation-level evidence. BR-246
+     `tests/invocation-queue.test.ts` as evidence of a bound failure in
+     navigation. BR-246
      Verification also cites the existing
      `TestBR250_a_navigation_%s_at_dispatch_settle_makes_zero_records_denied_%s`
      and `TestBR250_a_cancellation_before_the_intent_makes_zero_records`.
@@ -99,7 +100,9 @@ Sources: [BR-250 v2](../business-rules/BR-250.md),
   like the two others, it makes zero records (no `denied` record, overriding
   BR-246) and zero attempts, and the caller gets `failed` with that code.
   The gate reads the interruption code at two points: when `dispatch` calls
-  `execute`, and when `dispatch` settles, denied, allowed or thrown. A code
+  `execute` with the run's operation, before any intent append, and when
+  `dispatch` settles, denied, allowed or thrown, if no intent append has
+  started. A code
   read at `execute` is kept and returned, and no later interruption replaces
   it; otherwise the code read at settle is returned. Without an interruption
   code, a denial still returns `denied` with code `ACCESS_DENIED` and one
@@ -146,20 +149,37 @@ Sources: [BR-250 v2](../business-rules/BR-250.md),
 Spec review round 1 (`219-spec-review-1-opus`, changes):
 
 - major — the trigger was "the budget is spent", but the code reacts to a
-  refused navigation call, including the page bounds. Retained: BR-250 v3
-  names the bound failure and the Context defines it; the numeric bounds
-  stay with BR-070 (Out of scope).
+  refused navigation call, including the page bounds. Partly retained:
+  BR-250 v3 names the bound failure and the Context defines it. The
+  examples on each side of the 512 boundary are rejected: the numeric
+  bounds belong to BR-070 (Out of scope), and the BR-250 boundary is
+  between a bound failure and none, which AC-01 and the existing BR-246
+  tests cover.
 - major — the rule did not say when the gate reads the interruption code.
   Retained: BR-250 v3 states both read points and that the code read at
   `execute` is kept; AC-02 tests it.
 - minor — BR-246 v2 also covers the two other codes. Retained: BR-246
   Verification cites the existing BR-250 tests.
 - minor — the mutation's own `execute` call can be the refused call.
-  Retained: BR-250 Verification cites the F-041 AC-08 navigation row as
-  composed evidence.
+  Partly retained: BR-250 Verification cites the F-041 AC-08 row as
+  evidence of a bound failure in navigation. That row cannot tell a refused
+  read from a refused `execute`, so no test pins the `execute` path; an
+  example for it is rejected and this is a documented residual risk. Its
+  impact is low: the code takes the same settle read for both.
 - minor — the order among codes. Retained: left unspecified, with the
   kept-at-`execute` sentence in BR-250 v3.
 - minor — capability-map. Retained: Scope 3 states why it does not change.
 - minor (writing rules) — four names for the budget; "result" for both the
   field and a code. Retained: one term each, defined under Terms.
 - minor — number agreement in Scope 2. Retained: fixed.
+
+Spec review round 2 (`219-spec-review-2-opus`, approve, four minors):
+
+- the `execute` path claim. Retained: reworded as above, residual risk.
+- "Retained" for partly applied findings. Retained: marked "partly
+  retained" with the reasons.
+- the `execute` read point. Retained: BR-250 v3 says "with the run's
+  operation, before any intent append", and the settle read applies only
+  if no intent append has started.
+- "would exceed" for the 256-entry bound. Retained: "exceeds or would
+  exceed".
