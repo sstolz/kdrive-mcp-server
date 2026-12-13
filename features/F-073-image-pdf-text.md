@@ -42,7 +42,7 @@ Sources: [BR-173 v2](../business-rules/BR-173.md),
 1. In `scripts/image-smoke.sh`, the `runtime-import` check is replaced by a
    `runtime-pdf` check, at the same place in the order:
    - a fixed probe, held in the script as a quoted heredoc
-     (`probe_pdf`, like the other probes), runs in the runtime image as
+     (`probe_pdf`) of a single line with no newline, like the other probes, runs in the runtime image as
      `node --input-type=module -e "$probe_pdf"` with the BR-180 flags;
    - the probe imports `/app/dist/extraction.js` and
      `/app/dist/extraction-admission.js`, replaces `globalThis.fetch` with
@@ -69,8 +69,9 @@ Sources: [BR-173 v2](../business-rules/BR-173.md),
 3. Version BR-173 to v3 as specified below.
 4. In `tests/image-smoke-script.test.ts`:
    - the stub `docker` classifies the new container as `runtime-pdf`. For
-     `logs` it prints the expected line, or `other` when the chosen
-     failure is `runtime-pdf`; for `wait` it returns 0, or 1 when the
+     `logs` it prints the expected line on stdout and a noise line on
+     stderr, or `other` on stdout when the chosen failure is
+     `runtime-pdf`; for `wait` it returns 0, or 1 when the
      chosen failure is `runtime-pdf-exit`;
    - the check list of the failure test replaces `runtime-import` with
      `runtime-pdf`;
@@ -108,10 +109,11 @@ Sources: [BR-173 v2](../business-rules/BR-173.md),
 ## Acceptance criteria
 
 - **AC-01** (BR-173 v3) — Given the stub `docker`, When the script passes,
-  Then exactly one `create` call runs `node --input-type=module -e` with
-  the script's `probe_pdf` text on the runtime image, after the BR-180
-  flags; no `create` call's arguments contain `extraction-pdf`; and stdout
-  is exactly
+  Then exactly one `create` call has the arguments
+  `<BR-180 flags> --entrypoint node <runtime image> --input-type=module -e <probe_pdf>`,
+  in that order. No `create` call's arguments contain `extraction-pdf`.
+  The run passes although the stub's `runtime-pdf` `logs` call also prints
+  a line on stderr, and stdout is exactly
   `image-smoke linux/amd64: all checks passed` and a newline. Verified by:
   `TestBR173_v3_the_runtime_pdf_check_runs_the_probe`.
 - **AC-02** (BR-173 v3) — Given the stub `docker` whose `runtime-pdf`
@@ -159,8 +161,8 @@ Feasibility (measured 2026-12-13, dev service, built `dist/`): this probe
 on `classicPdf(["kDrive image smoke PDF text"], true)` printed exactly the
 expected line; the base64 PDF is 892 characters.
 
-The 30,000 ms limit is not measured on arm64, which CI runs under
-emulation (`make image-binfmt`); it is chosen below the 60 s startup wait
+The 30,000 ms timeout and deadline are not measured on arm64, which CI runs under
+emulation (`make image-binfmt`); they are chosen below the 60 s startup wait
 that the script already allows the emulated smoke container. AC-05
 measures whether it holds on both platforms.
 
@@ -197,3 +199,12 @@ Spec review round 1 (`238-spec-review-1-opus`, changes):
   `create` call's arguments contain `extraction-pdf`".
 - minor — unstated log read and heredoc extraction. Retained: Scope 1 and
   Scope 4 state both.
+
+Spec review round 2 (`238-spec-review-2-opus`, approve, four minors):
+
+- a multi-line probe would break the call-log match. Retained: `probe_pdf`
+  is one line.
+- "stderr discarded" was unpinned. Retained: the stub's `logs` also prints
+  on stderr, and AC-01 requires the run to pass.
+- AC-01's argument list was loose. Retained: the exact order is stated.
+- "limit" named two values. Retained: "timeout and deadline".
