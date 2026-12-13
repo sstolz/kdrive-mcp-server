@@ -49,8 +49,10 @@ Sources: [BR-173 v2](../business-rules/BR-173.md),
      a function that throws, and decodes a fixed base64 PDF held in the
      probe;
    - it acquires a permit with `acquireExtraction`, calls `runExtraction`
-     with `args: { format: "pdf" }`, a 16,777,216-byte budget, 200,000
-     maximum output characters and a 5,000 ms timeout, and releases the
+     with `args: { format: "pdf" }`, synthetic metadata
+     (`drive_id` 7, `file_id` 3, `etag` `"v1"`, `size_bytes` the PDF
+     length), a 16,777,216-byte budget, 200,000 maximum output characters,
+     a 5,000 ms timeout and a deadline 5,000 ms ahead, and releases the
      permit;
    - it prints one line, `JSON.stringify` of `{ kind, text, pages,
      total_pages }` from the result;
@@ -137,6 +139,10 @@ exits non-zero, and the script fails with `runtime-pdf`. AC-03 sends the
 real probe through the real `dist/` on the host; AC-05 sends it through the
 real runtime image. AC-04 pins the bytes, so a change to the helper cannot
 change the probe silently.
+
+Feasibility (measured 2026-12-13, dev service, built `dist/`): this probe
+on `classicPdf(["kDrive image smoke PDF text"], true)` printed exactly the
+expected line; the base64 PDF is 892 characters.
 
 ## Decisions
 
