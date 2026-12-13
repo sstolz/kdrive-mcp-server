@@ -2,7 +2,7 @@
 id: F-073
 title: The image smoke extracts known PDF text in the runtime image
 ticket: "#238"
-status: draft
+status: frozen
 version: 1
 ---
 
