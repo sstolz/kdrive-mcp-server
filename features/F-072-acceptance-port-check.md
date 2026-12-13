@@ -2,9 +2,12 @@
 id: F-072
 title: The acceptance entry script refuses an invalid port before the build
 ticket: "#237"
-status: frozen
+status: done
 version: 1
 ---
+
+This version was accepted on main `1d80edc` on 2026-12-13
+([#237 acceptance](https://github.com/sstolz/kdrive-mcp-server/issues/237#issuecomment-7667969719)).
 
 ## Context
 

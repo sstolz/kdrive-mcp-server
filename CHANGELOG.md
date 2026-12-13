@@ -16,7 +16,7 @@ User-facing changes follow Keep a Changelog and Semantic Versioning.
 
 ### Fixed
 
-- #237 / F-072 v1 (pending acceptance): `make http-acceptance` now refuses an `HTTP_ACCEPTANCE_PORT` that is not a decimal from 1 to 65535 with no leading zero, with one fixed line before the build; before, a malformed value failed later in `docker compose run` (BR-171 v4).
+- #237 / F-072 v1 (accepted 2026-12-13 on main `1d80edc`; [#237 acceptance](https://github.com/sstolz/kdrive-mcp-server/issues/237#issuecomment-7667969719)): `make http-acceptance` now refuses an `HTTP_ACCEPTANCE_PORT` that is not a decimal from 1 to 65535 with no leading zero, with one fixed line before the build; before, a malformed value failed later in `docker compose run` (BR-171 v4).
 
 - #236 / F-071 v1 (accepted 2026-12-13 on main `6575326`; [#236 acceptance](https://github.com/sstolz/kdrive-mcp-server/issues/236#issuecomment-7662830290)): `make image-smoke` now removes a container that fails to start; it creates each container and records its ID before starting it (BR-180 v3, BR-182 v2).
 
