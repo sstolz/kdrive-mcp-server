@@ -486,8 +486,8 @@ describe("F-013 AC-06 image smoke runner", () => {
     expect(text.split("/FlateDecode")).toHaveLength(2);
     const start = text.indexOf("stream\n") + "stream\n".length;
     const end = text.indexOf("\nendstream");
-    expect(
-      inflateSync(pdf.subarray(start, end)).toString("latin1"),
-    ).toBe(PDF_CONTENT);
+    expect(inflateSync(pdf.subarray(start, end)).toString("latin1")).toBe(
+      PDF_CONTENT,
+    );
   });
 });
