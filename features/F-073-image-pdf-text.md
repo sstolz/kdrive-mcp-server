@@ -52,13 +52,14 @@ Sources: [BR-173 v2](../business-rules/BR-173.md),
      with `args: { format: "pdf" }`, synthetic metadata
      (`drive_id` 7, `file_id` 3, `etag` `"v1"`, `size_bytes` the PDF
      length), a 16,777,216-byte budget, 200,000 maximum output characters,
-     a 5,000 ms timeout and a deadline 5,000 ms ahead, and releases the
+     a 30,000 ms timeout and a deadline 30,000 ms ahead, and releases the
      permit;
    - it prints one line, `JSON.stringify` of `{ kind, text, pages,
      total_pages }` from the result;
-   - the check passes only when the container exits 0 and its stdout is
-     exactly the expected line (below); otherwise the script fails with
-     `runtime-pdf`.
+   - the script reads the container's `docker logs` stdout with stderr
+     discarded, as `runtime-version` does. The check passes only when the
+     container exits 0 and that stdout is exactly the expected line
+     (below); otherwise the script fails with `runtime-pdf`.
 2. The fixed PDF is the output of the test helper
    `classicPdf(["kDrive image smoke PDF text"], true)`: one page, one
    FlateDecode content stream, standard Helvetica with WinAnsiEncoding.
@@ -67,13 +68,16 @@ Sources: [BR-173 v2](../business-rules/BR-173.md),
    `{"kind":"pdf","text":"kDrive image smoke PDF text","pages":[1],"total_pages":1}`.
 3. Version BR-173 to v3 as specified below.
 4. In `tests/image-smoke-script.test.ts`:
-   - the stub `docker` classifies the new container as `runtime-pdf` and,
-     for `logs`, prints the expected line, or `other` when the chosen
-     check is `runtime-pdf`; `wait` returns 1 for `runtime-pdf` when that
-     check is chosen;
+   - the stub `docker` classifies the new container as `runtime-pdf`. For
+     `logs` it prints the expected line, or `other` when the chosen
+     failure is `runtime-pdf`; for `wait` it returns 0, or 1 when the
+     chosen failure is `runtime-pdf-exit`;
    - the check list of the failure test replaces `runtime-import` with
      `runtime-pdf`;
-   - add the AC-01, AC-03 and AC-04 tests.
+   - a test helper extracts `probe_pdf` from exactly one quoted heredoc
+     (`probe_pdf=$(cat << 'EOF'` … `EOF`) of the script, and fails when
+     there is not exactly one;
+   - add the AC-01, AC-02b, AC-03 and AC-04 tests.
 5. Records, as pending acceptance for #238, following the F-069 precedent
    (`ce56138`). BR-173 gets the frontmatter `version: 3`,
    `status: pending acceptance` and `source: F-013 v1 / F-034 v2 / F-073 v1`,
@@ -92,31 +96,42 @@ Sources: [BR-173 v2](../business-rules/BR-173.md),
 
 ## Business rules
 
-- **BR-173 v3** — v2 holds, except its last sentence. In the runtime image,
+- **BR-173 v3** — v2 holds, except the v1 sentence `In the runtime image,
+  node --input-type=module -e "await import('/app/dist/extraction-pdf.js')"
+  exits 0.`, which v3 replaces. In the runtime image,
   under the BR-180 flags, the fixed `probe_pdf` extracts the fixed one-page
   PDF through `acquireExtraction` and `runExtraction`, with `fetch`
   replaced by a throwing function. The container exits 0 and prints exactly
   `{"kind":"pdf","text":"kDrive image smoke PDF text","pages":[1],"total_pages":1}`.
-  The import-only check is removed. Verified by: AC-01 to AC-05.
+  The import-only check is removed. Verified by: AC-01 to AC-05, AC-02b.
 
 ## Acceptance criteria
 
 - **AC-01** (BR-173 v3) — Given the stub `docker`, When the script passes,
   Then exactly one `create` call runs `node --input-type=module -e` with
   the script's `probe_pdf` text on the runtime image, after the BR-180
-  flags; no call imports `extraction-pdf.js` alone; and stdout is exactly
+  flags; no `create` call's arguments contain `extraction-pdf`; and stdout
+  is exactly
   `image-smoke linux/amd64: all checks passed` and a newline. Verified by:
   `TestBR173_v3_the_runtime_pdf_check_runs_the_probe`.
 - **AC-02** (BR-173 v3) — Given the stub `docker` whose `runtime-pdf`
-  container prints `other` and exits 1, When the script runs, Then it exits
-  non-zero, names the check `runtime-pdf` once on stderr and removes only
-  its containers. Verified by: the `runtime-pdf` row of
+  container exits 0 but prints `other`, When the script runs, Then it
+  exits non-zero, names the check `runtime-pdf` once on stderr and removes
+  only its containers. Verified by: the `runtime-pdf` row of
   `BR-181 BR-182 fails on check %s, names it once on stderr and removes only its containers`.
+- **AC-02b** (BR-173 v3) — Given the stub `docker` whose `runtime-pdf`
+  container prints the expected line but exits 1 (`runtime-pdf-exit`),
+  When the script runs, Then it exits non-zero and names the check
+  `runtime-pdf` once on stderr. Verified by:
+  `TestBR173_v3_a_failed_probe_exit_fails_runtime_pdf`.
 - **AC-03** (BR-173 v3, handoff) — Given the built `dist/` of the dev
   service, When the test runs the script's `probe_pdf` with Node, with
   `/app/dist/` replaced by the absolute path of `dist/`, Then stdout is
-  exactly the expected line and a newline. Verified by:
-  `TestBR173_v3_the_probe_extracts_the_known_text`.
+  exactly the expected line and a newline. The probe text imports
+  `/app/dist/extraction.js` and `/app/dist/extraction-admission.js`, calls
+  `acquireExtraction` and `runExtraction`, assigns `globalThis.fetch` a
+  function that throws, and does not contain `extraction-pdf`. Verified
+  by: `TestBR173_v3_the_probe_extracts_the_known_text`.
 - **AC-04** (BR-173 v3) — Given the base64 PDF held in `probe_pdf`, When
   the test decodes it, Then it starts with `%PDF-1.4`, holds one
   `/FlateDecode` stream, and the inflated stream is exactly
@@ -144,6 +159,11 @@ Feasibility (measured 2026-12-13, dev service, built `dist/`): this probe
 on `classicPdf(["kDrive image smoke PDF text"], true)` printed exactly the
 expected line; the base64 PDF is 892 characters.
 
+The 30,000 ms limit is not measured on arm64, which CI runs under
+emulation (`make image-binfmt`); it is chosen below the 60 s startup wait
+that the script already allows the emulated smoke container. AC-05
+measures whether it holds on both platforms.
+
 ## Decisions
 
 - Run the production path (`runExtraction`, worker included), as the
@@ -162,3 +182,18 @@ expected line; the base64 PDF is 892 characters.
 ## Open questions
 
 ## Stress-test
+
+Spec review round 1 (`238-spec-review-1-opus`, changes):
+
+- major — "except its last sentence" named the v2 paragraph. Retained: the
+  BR quotes the v1 sentence that v3 replaces.
+- major — 5,000 ms not measured on emulated arm64. Retained: 30,000 ms,
+  justified against the existing 60 s wait; AC-05 measures it.
+- major — AC-02 failed exit and stdout at once. Retained: AC-02 (exit 0,
+  wrong stdout) and AC-02b (right stdout, exit 1).
+- minor — AC-03 checked only the output. Retained: it asserts the imports,
+  the two calls, the `fetch` replacement and no `extraction-pdf`.
+- minor — ambiguous "imports `extraction-pdf.js` alone". Retained: "no
+  `create` call's arguments contain `extraction-pdf`".
+- minor — unstated log read and heredoc extraction. Retained: Scope 1 and
+  Scope 4 state both.
