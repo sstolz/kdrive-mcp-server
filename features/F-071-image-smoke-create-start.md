@@ -2,9 +2,12 @@
 id: F-071
 title: Image smoke records each container before starting it
 ticket: "#236"
-status: frozen
+status: done
 version: 1
 ---
+
+This version was accepted on main `6575326` on 2026-12-13
+([#236 acceptance](https://github.com/sstolz/kdrive-mcp-server/issues/236#issuecomment-7662830290)).
 
 ## Context
 

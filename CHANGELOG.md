@@ -16,7 +16,7 @@ User-facing changes follow Keep a Changelog and Semantic Versioning.
 
 ### Fixed
 
-- #236 / F-071 v1 (pending acceptance): `make image-smoke` now removes a container that fails to start; it creates each container and records its ID before starting it (BR-180 v3, BR-182 v2).
+- #236 / F-071 v1 (accepted 2026-12-13 on main `6575326`; [#236 acceptance](https://github.com/sstolz/kdrive-mcp-server/issues/236#issuecomment-7662830290)): `make image-smoke` now removes a container that fails to start; it creates each container and records its ID before starting it (BR-180 v3, BR-182 v2).
 
 - #202 / F-067 v1 (accepted 2026-12-10 on main `f9f5497`; [#202 acceptance](https://github.com/sstolz/kdrive-mcp-server/issues/202#issuecomment-7587559486)): startup now refuses, with `INVALID_VALUE` for `publicUrl`, an `MCP_PUBLIC_URL` whose host holds a character outside host-name syntax and IP literals (for example `"`, `{` or `,`, also when percent-encoded); before, a `"` in the host produced a malformed `WWW-Authenticate` challenge that clients could not read. Behaviour change: a public URL whose host holds such a character, which loaded before, now stops startup; host names with letters, digits, `-`, `_` and `.`, internationalized names (converted to punycode), IPv4 and bracketed IPv6 addresses, and ports are accepted as before.
 
