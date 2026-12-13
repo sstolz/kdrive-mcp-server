@@ -1,6 +1,6 @@
 ---
 id: F-072
-title: The acceptance launcher refuses an invalid port before the build
+title: The acceptance entry script refuses an invalid port before the build
 ticket: "#237"
 status: draft
 version: 1
@@ -21,10 +21,10 @@ Every other input of the script is checked before any Docker command or
 Make prerequisite, with one fixed stderr line (BR-171 v2 clause 6). This
 version adds the port to those checks.
 
-The users affected are maintainers who run the acceptance launcher. This is
+The users affected are maintainers who run `make http-acceptance`. This is
 the light full path, as directed for #237 (path set at start). It is not
 security-sensitive: the port stays published on `127.0.0.1` only, and the
-check only refuses values that already failed later.
+check refuses malformed values and leading-zero spellings, nothing else.
 
 Sources: [BR-171 v3](../business-rules/BR-171.md),
 [F-012](F-012-authenticated-http.md), [F-029](F-029-acceptance-launcher-oauth-state.md),
@@ -38,18 +38,21 @@ maximum 65535).
    checks and before the `build` target, the script checks the port. An
    unset or empty `HTTP_ACCEPTANCE_PORT` still selects `3000`. The script
    accepts the value only when it is one to five ASCII digits, with no
-   leading zero, and at most 65535. Otherwise it exits with status 1 and
-   writes exactly one stderr line,
-   `Set HTTP_ACCEPTANCE_PORT to a decimal port from 1 to 65535.`, with no
-   Docker command and no Make prerequisite run. The comments citing
+   leading zero, and at most 65535. The digit test uses the explicit class
+   `[0123456789]`, not a range, so the locale cannot widen it. Otherwise
+   the script exits with status 1 and writes exactly one stderr line,
+   `Set HTTP_ACCEPTANCE_PORT to a decimal port from 1 to 65535.` No Docker
+   command and no Make prerequisite runs. The comments citing
    BR-171 v3 cite v4 where they describe the checks. Nothing else in the
    script changes.
 2. Version BR-171 to v4 as specified below.
-3. In `tests/http/acceptance-entry.test.ts`, add the AC-01 to AC-03 tests;
+3. In `tests/http/acceptance-entry.test.ts`, add the AC-01 to AC-05 tests;
    the existing tests stay unchanged.
 4. Records, as pending acceptance for #237, following the F-069 precedent
-   (`ce56138`): BR-171 (frontmatter with `F-072 v1`, a v4 paragraph, one
-   example per AC, Verification and History lines);
+   (`ce56138`). BR-171 gets the frontmatter `version: 4`,
+   `status: pending acceptance` and `source: F-012 v2 / F-029 v2 / F-072 v1`,
+   a v4 paragraph, one example per AC, and Verification and History lines.
+   The other records are
    `business-rules/README.md` (count line, F-072 section, F-071 next free
    IDs in the past tense); `docs/spec-index.md` (F-072 row and section,
    F-071 line in the past tense); `docs/oauth-proxy.md` (the port sentence
@@ -64,24 +67,25 @@ maximum 65535).
 
 ## Business rules
 
-- **BR-171 v4** — v3 holds, and in addition clause (6) has one more check,
-  after the BR-397 state directory checks and before any Docker command or
-  Make prerequisite: when `HTTP_ACCEPTANCE_PORT` is set and not empty, and
-  is not one to five ASCII digits with no leading zero and a value of at
-  most 65535, the script exits with status 1 and writes exactly
+- **BR-171 v4** — v3 holds, and clause (6) gains a last check, after the
+  BR-397 state directory checks and before any Docker command or Make
+  prerequisite. A set, non-empty `HTTP_ACCEPTANCE_PORT` is accepted only
+  when it is one to five ASCII digits, with no leading zero, and at most
+  65535. Otherwise the script exits with status 1 and writes exactly
   `Set HTTP_ACCEPTANCE_PORT to a decimal port from 1 to 65535.` on stderr.
   An unset or empty value selects `3000`. An accepted value reaches the
   `compose run` unchanged, in `--publish 127.0.0.1:<port>:<port>` and
-  `MCP_HTTP_PORT=<port>`. Verified by: AC-01, AC-02, AC-03.
+  `MCP_HTTP_PORT=<port>`. Verified by: AC-01 to AC-05.
 
 ## Acceptance criteria
 
 - **AC-01** (BR-171 v4) — Given a valid secrets directory and
   `HTTP_ACCEPTANCE_PORT` set to each of `0`, `65536`, `99999`, `123456`,
-  `03000`, `-1`, `+80`, `3000 `, ` 3000`, `30a0` and `abc`, When the
-  script runs directly, Then it exits 1, its stderr is exactly the BR-171
-  v4 line and a newline, its stdout is empty, and the fake `docker` records
-  no call, so neither the build nor the run starts. Verified by:
+  `03000`, `-1`, `+80`, `3000 `, ` 3000`, `3000` followed by a newline,
+  `3000` followed by a tab, `30a0`, `abc` and `３０００` (full-width
+  digits), When the script runs directly, Then it exits 1. Its stderr is
+  exactly the BR-171 v4 line and a newline, and its stdout is empty. The
+  fake `docker` records no call, so neither the build nor the run starts. Verified by:
   `TestBR171_v4_an_invalid_port_is_refused_before_the_build_%s`.
 - **AC-02** (BR-171 v4) — Given a valid secrets directory and
   `HTTP_ACCEPTANCE_PORT` set to each of `1`, `3000` and `65535`, When the
@@ -90,12 +94,28 @@ maximum 65535).
   `--publish 127.0.0.1:<port>:<port>` and `MCP_HTTP_PORT=<port>`. Given it
   unset or empty, the value is `3000`. Verified by:
   `TestBR171_v4_a_valid_port_reaches_the_run_%s`.
-- **AC-03** (BR-171 v4, handoff) — Given `HTTP_ACCEPTANCE_PORT=65535` and a
-  valid secrets directory, When the script runs, Then the `MCP_HTTP_PORT`
-  value read from the recorded `compose run` call, passed to the server's
-  real configuration validation (`validateValues` with `httpPort` from the
-  environment), yields `httpPort` 65535. Verified by:
-  `TestBR171_v4_an_accepted_port_is_a_valid_server_port`.
+- **AC-03** (BR-171 v4, handoff) — Given a valid secrets directory and
+  `HTTP_ACCEPTANCE_PORT` set to each of `1` and `65535`, When the script
+  runs, Then the test reads the `MCP_HTTP_PORT=<value>` argument of the
+  recorded `compose run` call. It passes `{ MCP_HTTP_PORT: <value> }` to
+  the real `environmentSource`, then the resulting `httpPort` entry, with
+  source `env`, to the real `validateValues`. The result is `httpPort`
+  equal to that number. Verified by:
+  `TestBR171_v4_an_accepted_port_is_a_valid_server_port_%s`.
+- **AC-04** (BR-171 v4) — Given a valid secrets directory, When
+  `make http-acceptance` runs with `HTTP_ACCEPTANCE_PORT=0` on the Make
+  command line, Then it exits non-zero, its stderr contains the BR-171 v4
+  line, and the fake `docker` records no call. When it runs with
+  `HTTP_ACCEPTANCE_PORT=` (empty) or `HTTP_ACCEPTANCE_PORT=65535`, Then the
+  one `compose run` uses `3000` or `65535` in `--publish` and
+  `MCP_HTTP_PORT`. Verified by:
+  `TestBR171_v4_make_passes_the_port_to_the_check_%s`.
+- **AC-05** (BR-171 v4, order) — Given `HTTP_ACCEPTANCE_PORT=0` and
+  `HTTP_ACCEPTANCE_SECRETS_DIR` unset, When the script runs directly, Then
+  its stderr is exactly
+  `Set HTTP_ACCEPTANCE_SECRETS_DIR to an absolute directory outside the checkout.`
+  and a newline: the earlier check wins. Verified by:
+  `TestBR171_v4_the_port_check_runs_last`.
 
 ## Handoffs
 
@@ -106,8 +126,10 @@ every value the script accepts is a canonical decimal integer from 1 to
 65535, so the configuration accepts it and reads the same number, and
 Docker receives the same digits. When the value cannot meet the invariant,
 the script refuses it before the build, and neither consumer runs. AC-03
-sends the script's real output at the upper boundary through the real
-configuration validation.
+sends the script's real output at both boundaries through the real
+environment mapping and configuration validation. Docker's own parsing of
+`--publish` is not run: the fake `docker` checks only the exact argument
+string (AC-02, AC-04).
 
 ## Decisions
 
@@ -125,3 +147,21 @@ configuration validation.
 ## Open questions
 
 ## Stress-test
+
+Spec review round 1 (`237-spec-review-1-opus`, changes):
+
+- major — no Make-run case, and the empty-value decision was untested.
+  Retained: AC-04 runs `make http-acceptance` with `0`, empty and `65535`.
+- minor — "only refuses values that already failed" contradicts the
+  leading-zero decision. Retained: Context reworded.
+- minor — a `[0-9]` range can depend on the locale. Retained: Scope 1
+  requires the class `[0123456789]`; AC-01 adds a trailing newline, a tab
+  and full-width digits.
+- minor — no AC for the check order. Retained: AC-05.
+- minor — AC-03 skipped the `MCP_HTTP_PORT` mapping, and Docker parsing is
+  not exercised. Retained: AC-03 goes through `environmentSource` at both
+  boundaries; Handoffs states Docker is checked by argument string only.
+- minor — BR-171 frontmatter values unstated. Retained: Scope 4 names them.
+- minor — writing rules: three long sentences, and "acceptance launcher"
+  beside "the script". Retained: the sentences are split, and the title and
+  Context use "the acceptance entry script" and `make http-acceptance`.
