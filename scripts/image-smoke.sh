@@ -63,6 +63,14 @@ probe_health=$(cat << 'EOF'
 const h=require('node:http'),o=[];const g=(l)=>{if(!l.length){process.stdout.write(o.join('\n')+'\n');return}const r=h.request({host:'127.0.0.1',port:3000,path:'/healthz',headers:{host:l[0]}},(s)=>{let b='';s.on('data',(d)=>{b+=d});s.on('end',()=>{o.push(s.statusCode+'|'+String(s.headers['content-type']).split(';')[0]+'|'+b);g(l.slice(1))})});r.on('error',()=>process.exit(1));r.end()};g(['127.0.0.1:3000','mcp.example.com','attacker.example'])
 EOF
 )
+# F-073 BR-173 v3: extracts a fixed one-page PDF through the production
+# extraction path (worker included), with fetch replaced by a throwing function.
+# The PDF is classicPdf(["kDrive image smoke PDF text"], true) of the tests.
+probe_pdf=$(cat << 'EOF'
+import {runExtraction} from '/app/dist/extraction.js';import {acquireExtraction} from '/app/dist/extraction-admission.js';globalThis.fetch=()=>{throw Error('NETWORK_FORBIDDEN')};const bytes=Uint8Array.from(Buffer.from('JVBERi0xLjQKMSAwIG9iago8PCAvVHlwZSAvQ2F0YWxvZyAvUGFnZXMgMiAwIFIgPj4KZW5kb2JqCjIgMCBvYmoKPDwgL1R5cGUgL1BhZ2VzIC9Db3VudCAxIC9LaWRzIFs0IDAgUl0gPj4KZW5kb2JqCjMgMCBvYmoKPDwgL1R5cGUgL0ZvbnQgL1N1YnR5cGUgL1R5cGUxIC9CYXNlRm9udCAvSGVsdmV0aWNhIC9FbmNvZGluZyAvV2luQW5zaUVuY29kaW5nID4+CmVuZG9iago0IDAgb2JqCjw8IC9UeXBlIC9QYWdlIC9QYXJlbnQgMiAwIFIgL01lZGlhQm94IFswIDAgNjEyIDc5Ml0gL1Jlc291cmNlcyA8PCAvRm9udCA8PCAvRjEgMyAwIFIgPj4gPj4gL0NvbnRlbnRzIDUgMCBSID4+CmVuZG9iago1IDAgb2JqCjw8IC9MZW5ndGggNzMgL0ZpbHRlciAvRmxhdGVEZWNvZGUgID4+CnN0cmVhbQp4nAXBMQqAMAxA0av8USebLt2ldnbIBRyi1BIELeLxfW9WpiJIRHeEQEBIkRQD6gwt3/U1qm+H8fjVjDUXun19RE8W/QEXshHNCmVuZHN0cmVhbQplbmRvYmoKeHJlZgowIDYKMDAwMDAwMDAwMCA2NTUzNSBmIAowMDAwMDAwMDA5IDAwMDAwIG4gCjAwMDAwMDAwNTggMDAwMDAgbiAKMDAwMDAwMDExNSAwMDAwMCBuIAowMDAwMDAwMjEyIDAwMDAwIG4gCjAwMDAwMDAzMzggMDAwMDAgbiAKdHJhaWxlcgo8PCAvU2l6ZSA2IC9Sb290IDEgMCBSICA+PgpzdGFydHhyZWYKNDgzCiUlRU9GCg==','base64'));const signal=new AbortController().signal;const permit=await acquireExtraction(undefined,signal,()=>{});try{const v=await runExtraction({bytes,args:{format:'pdf'},metadata:{drive_id:7,file_id:3,etag:'"v1"',size_bytes:bytes.length},budget:16777216,maxOutputChars:200000},signal,30000,{permit,deadline:performance.now()+30000});console.log(JSON.stringify({kind:v.kind,text:v.text,pages:v.pages,total_pages:v.total_pages}))}finally{permit.release()}
+EOF
+)
+pdf_expected='{"kind":"pdf","text":"kDrive image smoke PDF text","pages":[1],"total_pages":1}'
 health_ok='200|application/json|{"status":"ok"}'
 health_expected=$(printf '%s\n%s\n%s' "$health_ok" "$health_ok" '403|application/json|{"error":"invalid_host"}')
 health_format='{{.Config.Healthcheck.Test}}|{{.Config.Healthcheck.Interval}}|{{.Config.Healthcheck.Timeout}}|{{.Config.Healthcheck.StartPeriod}}|{{.Config.Healthcheck.Retries}}'
@@ -92,10 +100,12 @@ start --entrypoint sh "$runtime_image" -c 'for p in /app/src /app/tests /app/scr
 code=$(finish "$id") || fail runtime-absent
 test "$code" = 0 || fail runtime-absent
 
-# BR-173: pdfjs-dist imports without its optional native canvas.
-start --entrypoint node "$runtime_image" --input-type=module -e "await import('/app/dist/extraction-pdf.js')" || fail runtime-import
-code=$(finish "$id") || fail runtime-import
-test "$code" = 0 || fail runtime-import
+# BR-173 v3: the runtime image extracts known PDF text without the optional
+# native canvas; stdout only, as for runtime-version.
+start --entrypoint node "$runtime_image" --input-type=module -e "$probe_pdf" || fail runtime-pdf
+code=$(finish "$id") || fail runtime-pdf
+out=$("$docker" logs "$id" 2> /dev/null) || fail runtime-pdf
+test "$code" = 0 && test "$out" = "$pdf_expected" || fail runtime-pdf
 
 # BR-174: everything under /app is root-owned and not group/other-writable.
 start --entrypoint find "$runtime_image" /app '(' '!' -user 0 -o '(' '!' -type l -perm /022 ')' ')' -print || fail runtime-find
