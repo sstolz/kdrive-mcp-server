@@ -2,7 +2,7 @@
 id: F-072
 title: The acceptance entry script refuses an invalid port before the build
 ticket: "#237"
-status: draft
+status: frozen
 version: 1
 ---
 
