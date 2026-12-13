@@ -2,9 +2,12 @@
 id: F-073
 title: The image smoke extracts known PDF text in the runtime image
 ticket: "#238"
-status: frozen
+status: done
 version: 1
 ---
+
+This version was accepted on main `b543511` on 2026-12-13
+([#238 acceptance](https://github.com/sstolz/kdrive-mcp-server/issues/238#issuecomment-7670971224)).
 
 ## Context
 
