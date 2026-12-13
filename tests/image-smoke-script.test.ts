@@ -10,6 +10,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { inflateSync } from "node:zlib";
 import { afterEach, describe, expect, it } from "vitest";
 
 // F-013 AC-06: scripts/image-smoke.sh against a stub docker that records each
@@ -46,7 +47,7 @@ create)
     *--version*) kind=runtime-version ;;
     *"cli.js --http"*) kind=runtime-http ;;
     *"--entrypoint find"*) kind=runtime-find ;;
-    *extraction-pdf*) kind=runtime-import ;;
+    *extraction-admission*) kind=runtime-pdf ;;
     *"id -u"*) kind=runtime-uid ;;
     *healthcheck.js*) kind=healthcheck-down ;;
     *) kind=runtime-absent ;;
@@ -64,7 +65,8 @@ wait)
   code=0
   if test "$kind" = runtime-http; then code=1; fi
   if test "$kind" = healthcheck-down; then code=1; fi
-  case "$f" in runtime-absent|runtime-import) if test "$kind" = "$f"; then code=1; fi ;; esac
+  case "$f" in runtime-absent) if test "$kind" = "$f"; then code=1; fi ;; esac
+  if test "$kind" = runtime-pdf && test "$f" = runtime-pdf-exit; then code=1; fi
   printf '%s\n' "$code"
   ;;
 logs)
@@ -74,6 +76,7 @@ logs)
     runtime-http) if test "$f" = "$kind"; then echo other >&2; else echo 'Configuration error [PREFLIGHT_FAILED] (preflight).' >&2; fi ;;
     runtime-find) if test "$f" = "$kind"; then echo /app/dist; fi ;;
     runtime-uid) if test "$f" = "$kind"; then echo 0; else echo 1000; fi ;;
+    runtime-pdf) echo 'pdf.js noise' >&2; if test "$f" = "$kind"; then echo other; else printf '%s\n' "$PDF_LINE"; fi ;;
     smoke) if test "$f" != startup; then echo 'http-acceptance listening on 127.0.0.1:3000'; fi ;;
     healthcheck-down) if test "$f" = "$kind"; then echo 'healthcheck failed: port' >&2; else echo 'healthcheck failed: connection' >&2; fi ;;
   esac
@@ -108,6 +111,23 @@ afterEach(() => {
   state = "";
 });
 
+// F-073: BR-173 v3, the runtime PDF text check.
+const PDF_LINE =
+  '{"kind":"pdf","text":"kDrive image smoke PDF text","pages":[1],"total_pages":1}';
+const PDF_CONTENT =
+  "BT /F1 12 Tf 1 0 0 1 72 720 Tm (kDrive image smoke PDF text) Tj ET";
+
+function probePdf(): string {
+  const text = readFileSync("scripts/image-smoke.sh", "utf8");
+  const found = [
+    ...text.matchAll(/^probe_pdf=\$\(cat << 'EOF'\n(.*)\nEOF\n\)$/gmu),
+  ];
+  expect(found).toHaveLength(1);
+  const probe = found[0]?.[1] ?? "";
+  expect(probe).not.toContain("\n");
+  return probe;
+}
+
 function runSmoke(fail = "") {
   state = mkdtempSync(join(tmpdir(), "kdrive-image-smoke-"));
   const docker = join(state, "docker");
@@ -122,6 +142,7 @@ function runSmoke(fail = "") {
         DOCKER: docker,
         STUB_STATE: state,
         STUB_FAIL: fail,
+        PDF_LINE,
       },
       encoding: "utf8",
       timeout: 30_000,
@@ -313,7 +334,7 @@ describe("F-013 AC-06 image smoke runner", () => {
   it.each([
     "runtime-version",
     "runtime-absent",
-    "runtime-import",
+    "runtime-pdf",
     "runtime-find",
     "runtime-uid",
     "runtime-http",
@@ -401,5 +422,72 @@ describe("F-013 AC-06 image smoke runner", () => {
     );
     expect(result.status).not.toBe(0);
     expect(result.stderr).toContain("unsupported platform");
+  });
+
+  // F-073 AC-01: the runtime-pdf container runs the probe, after the flags.
+  it("TestBR173_v3_the_runtime_pdf_check_runs_the_probe", () => {
+    const probe = probePdf();
+    const { result, calls } = runSmoke();
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.stdout).toBe("image-smoke linux/amd64: all checks passed\n");
+    const creates = calls.filter((call) => call[0] === "create");
+    const pdf = creates.filter((call) => call.includes(probe));
+    expect(pdf).toEqual([
+      [
+        "create",
+        ...FLAGS,
+        "--entrypoint",
+        "node",
+        "kdrive-mcp-server:runtime-amd64",
+        "--input-type=module",
+        "-e",
+        probe,
+      ],
+    ]);
+    for (const call of creates)
+      expect(call.join(" ")).not.toContain("extraction-pdf");
+  });
+
+  // F-073 AC-02b: the right line with a non-zero exit still fails.
+  it("TestBR173_v3_a_failed_probe_exit_fails_runtime_pdf", () => {
+    const { result } = runSmoke("runtime-pdf-exit");
+    expect(result.status).not.toBe(0);
+    expect(result.stderr.trim().split("\n")).toEqual([
+      "image-smoke linux/amd64: check failed: runtime-pdf",
+    ]);
+  });
+
+  // F-073 AC-03: the real probe through the real dist/ prints the line.
+  it("TestBR173_v3_the_probe_extracts_the_known_text", () => {
+    const probe = probePdf();
+    expect(probe).toContain("from '/app/dist/extraction.js'");
+    expect(probe).toContain("from '/app/dist/extraction-admission.js'");
+    expect(probe).toContain("acquireExtraction(");
+    expect(probe).toContain("runExtraction(");
+    expect(probe).toMatch(/globalThis\.fetch=\(\)=>\{throw /u);
+    expect(probe).not.toContain("extraction-pdf");
+    const local = probe.replaceAll("/app/dist/", `${process.cwd()}/dist/`);
+    const run = spawnSync(
+      process.execPath,
+      ["--input-type=module", "-e", local],
+      { encoding: "utf8", timeout: 30_000 },
+    );
+    expect(run.status, run.stderr).toBe(0);
+    expect(run.stdout).toBe(`${PDF_LINE}\n`);
+  });
+
+  // F-073 AC-04: the base64 PDF held in the probe is the known document.
+  it("TestBR173_v3_the_probe_pdf_is_the_known_document", () => {
+    const literals = [...probePdf().matchAll(/'(JVBER[A-Za-z0-9+/=]+)'/gu)];
+    expect(literals).toHaveLength(1);
+    const pdf = Buffer.from(literals[0]?.[1] ?? "", "base64");
+    expect(pdf.subarray(0, 8).toString("latin1")).toBe("%PDF-1.4");
+    const text = pdf.toString("latin1");
+    expect(text.split("/FlateDecode")).toHaveLength(2);
+    const start = text.indexOf("stream\n") + "stream\n".length;
+    const end = text.indexOf("\nendstream");
+    expect(
+      inflateSync(pdf.subarray(start, end)).toString("latin1"),
+    ).toBe(PDF_CONTENT);
   });
 });
