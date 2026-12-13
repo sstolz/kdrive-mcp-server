@@ -603,7 +603,9 @@ Set `MCP_PUBLIC_URL`, `OAUTH_ISSUER`,
 `OAUTH_ALLOWED_SUBJECTS` (or `OAUTH_ALLOWED_EMAILS`), `OAUTH_UPSTREAM_CLIENT_ID`
 and `OAUTH_ALLOWED_REDIRECT_URIS` in the environment. The port
 (`HTTP_ACCEPTANCE_PORT`, default 3000) is published on the host's `127.0.0.1`
-only; point your HTTPS reverse proxy or tunnel at it. The upstream client
+only. The entry script accepts a decimal from 1 to 65535 with no leading zero
+and refuses any other value before the build; it does not check that Docker
+can bind that port; point your HTTPS reverse proxy or tunnel at it. The upstream client
 secret is refused inline. Events are written to stderr as JSON lines.
 F-040 extraction detach/release diagnostics are plain-text stderr lines in
 HTTP mode too; they are not audit events. See the fixed lines and delivery
