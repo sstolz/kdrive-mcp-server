@@ -114,7 +114,7 @@ override the current Docker-only development contract.
 | F-070 | #221           | `features/F-070-printable-leak-locations.md`            | Done v1, accepted on main 489b2f0 (2026-12-12); BR-213 v5 active                                                                                                                                                                                                                                                                                         |
 | F-071 | #236           | `features/F-071-image-smoke-create-start.md`            | Done v1, accepted on main 6575326 (2026-12-13); BR-180 v3 and BR-182 v2 active                                                                                                                                                                                                                                                                           |
 | F-072 | #237           | `features/F-072-acceptance-port-check.md`               | Done v1, accepted on main 1d80edc (2026-12-13); BR-171 v4 active                                                                                                                                                                                                                                                                                         |
-| F-073 | #238           | `features/F-073-image-pdf-text.md`                      | Frozen v1; BR-173 v3 pending acceptance                                                                                                                                                                                                                                                                                                                  |
+| F-073 | #238           | `features/F-073-image-pdf-text.md`                      | Done v1, accepted on main b543511 (2026-12-13); BR-173 v3 active                                                                                                                                                                                                                                                                                         |
 
 Version history: [v1 immutable snapshot](../features/history/F-001-v1.md),
 [v2 immutable snapshot](../features/history/F-001-v2.md),
@@ -569,8 +569,9 @@ after F-072 were **F-073, BR-489, ADR-013**.
 
 ## F-073 v1 — The image smoke extracts known PDF text in the runtime image (#238)
 
-[F-073 v1](../features/F-073-image-pdf-text.md) is frozen.
-Implementation record pending actual-main acceptance:
+[F-073 v1](../features/F-073-image-pdf-text.md) is done.
+Accepted on main `b543511` on 2026-12-13 ([#238 acceptance](https://github.com/sstolz/kdrive-mcp-server/issues/238#issuecomment-7670971224)).
+Active rule:
 [BR-173 v3](../business-rules/BR-173.md). `make image-smoke` extracts a fixed
 one-page PDF through the production extraction path in the runtime image,
 in place of the import-only check. No ADR. Next free IDs: **F-074, BR-489,

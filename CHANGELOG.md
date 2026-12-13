@@ -6,7 +6,7 @@ User-facing changes follow Keep a Changelog and Semantic Versioning.
 
 ### Changed
 
-- #238 / F-073 v1 (pending acceptance): `make image-smoke` now extracts known text from a fixed PDF through the production extraction path in the runtime image (check `runtime-pdf`), in place of the import-only check `runtime-import` (BR-173 v3).
+- #238 / F-073 v1 (accepted 2026-12-13 on main `b543511`; [#238 acceptance](https://github.com/sstolz/kdrive-mcp-server/issues/238#issuecomment-7670971224)): `make image-smoke` now extracts known text from a fixed PDF through the production extraction path in the runtime image (check `runtime-pdf`), in place of the import-only check `runtime-import` (BR-173 v3).
 
 - #220 / F-068 v1 (accepted 2026-12-12 on main `be241e3`; [#220 acceptance](https://github.com/sstolz/kdrive-mcp-server/issues/220#issuecomment-7650084503)): CI no longer treats `BACKLOG.md`, removed from the repository, as a records path; a pull request that lists it runs the heavy jobs (BR-226 v3).
 
