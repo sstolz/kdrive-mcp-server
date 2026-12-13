@@ -1,8 +1,8 @@
 #!/bin/sh
-# BR-171 v3: metadata-only checks of the owner-provided acceptance secrets
-# directory (unchanged from v2) and of the optional state directory (BR-397),
-# run before any Docker command or Make prerequisite. Paths and file contents
-# are never printed; every failure is one fixed line.
+# BR-171 v4: metadata-only checks of the owner-provided acceptance secrets
+# directory (unchanged from v2), of the optional state directory (BR-397)
+# and of the port (v4), run before any Docker command or Make prerequisite.
+# Paths and file contents are never printed; every failure is one fixed line.
 set -eu
 fail() { printf '%s\n' "$1" >&2; exit 1; }
 checkout=$(pwd -P)
@@ -102,7 +102,13 @@ if test -n "$state"; then
     fi
   done
 fi
+# BR-171 v4: the port is checked last, before the build. An unset or empty
+# value selects 3000; otherwise one canonical decimal from 1 to 65535. The
+# explicit digit class keeps the locale from widening the match.
 port=${HTTP_ACCEPTANCE_PORT:-3000}
+invalid_port='Set HTTP_ACCEPTANCE_PORT to a decimal port from 1 to 65535.'
+case "$port" in 0*|*[!0123456789]*|??????*) fail "$invalid_port" ;; esac
+test "$port" -le 65535 || fail "$invalid_port"
 "$make_command" -f "$makefile" -S build
 compose_guard
 # BR-171 v3: the state arguments only when a state directory is set.

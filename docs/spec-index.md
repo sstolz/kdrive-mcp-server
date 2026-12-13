@@ -113,6 +113,7 @@ override the current Docker-only development contract.
 | F-069 | #219           | `features/F-069-pre-intent-limit-exceeded.md`           | Done v1, accepted on main ce56138 (2026-12-12); BR-250 v3 and BR-246 v2 active; BR-070 v5 unchanged                                                                                                                                                                                                                                                      |
 | F-070 | #221           | `features/F-070-printable-leak-locations.md`            | Done v1, accepted on main 489b2f0 (2026-12-12); BR-213 v5 active                                                                                                                                                                                                                                                                                         |
 | F-071 | #236           | `features/F-071-image-smoke-create-start.md`            | Done v1, accepted on main 6575326 (2026-12-13); BR-180 v3 and BR-182 v2 active                                                                                                                                                                                                                                                                           |
+| F-072 | #237           | `features/F-072-acceptance-port-check.md`               | Frozen v1; BR-171 v4 pending acceptance                                                                                                                                                                                                                                                                                                                  |
 
 Version history: [v1 immutable snapshot](../features/history/F-001-v1.md),
 [v2 immutable snapshot](../features/history/F-001-v2.md),
@@ -552,5 +553,14 @@ Active rules:
 [BR-180 v3](../business-rules/BR-180.md) and
 [BR-182 v2](../business-rules/BR-182.md). `scripts/image-smoke.sh` creates
 each container, records its ID, then starts it, so cleanup also removes a
-container that fails to start. No ADR. Next free IDs: **F-072, BR-489,
-ADR-013**.
+container that fails to start. No ADR. Next free IDs after F-071 were
+**F-072, BR-489, ADR-013**.
+
+## F-072 v1 — The acceptance entry script refuses an invalid port before the build (#237)
+
+[F-072 v1](../features/F-072-acceptance-port-check.md) is frozen.
+Implementation records pending actual-main acceptance:
+[BR-171 v4](../business-rules/BR-171.md). `scripts/http-acceptance-entry.sh`
+refuses an `HTTP_ACCEPTANCE_PORT` that is not a canonical decimal from 1 to
+65535, after its other checks and before the build. No ADR. Next free IDs:
+**F-073, BR-489, ADR-013**.
