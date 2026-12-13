@@ -17,14 +17,15 @@ reaches `docker compose run` after the build, and fails there with a Docker
 message, or inside the container with a configuration error (#80, split
 into #237).
 
-Every other input of the script is checked before any Docker command or
-Make prerequisite, with one fixed stderr line (BR-171 v2 clause 6). This
-version adds the port to those checks.
+The secrets and state directory selections are checked before any Docker
+command or Make prerequisite, each failure with one fixed stderr line
+(BR-171 v2 clause 6; v3 and BR-397 for the state directory). This version
+adds the port to those checks.
 
 The users affected are maintainers who run `make http-acceptance`. This is
 the light full path, as directed for #237 (path set at start). It is not
 security-sensitive: the port stays published on `127.0.0.1` only, and the
-check refuses malformed values and leading-zero spellings, nothing else.
+check refuses only values that are not a canonical decimal from 1 to 65535.
 
 Sources: [BR-171 v3](../business-rules/BR-171.md),
 [F-012](F-012-authenticated-http.md), [F-029](F-029-acceptance-launcher-oauth-state.md),
@@ -42,8 +43,9 @@ maximum 65535).
    `[0123456789]`, not a range, so the locale cannot widen it. Otherwise
    the script exits with status 1 and writes exactly one stderr line,
    `Set HTTP_ACCEPTANCE_PORT to a decimal port from 1 to 65535.` No Docker
-   command and no Make prerequisite runs. The comments citing
-   BR-171 v3 cite v4 where they describe the checks. Nothing else in the
+   command and no Make prerequisite runs. The header comment
+   (line 2) cites BR-171 v4; the comment on the run arguments (line 108)
+   still cites v3, whose clause (7) is unchanged. Nothing else in the
    script changes.
 2. Version BR-171 to v4 as specified below.
 3. In `tests/http/acceptance-entry.test.ts`, add the AC-01 to AC-05 tests;
@@ -56,8 +58,9 @@ maximum 65535).
    `business-rules/README.md` (count line, F-072 section, F-071 next free
    IDs in the past tense); `docs/spec-index.md` (F-072 row and section,
    F-071 line in the past tense); `docs/oauth-proxy.md` (the port sentence
-   states the accepted range); an Unreleased `CHANGELOG.md` line under
-   Fixed.
+   says the check accepts 1 to 65535, without promising that Docker can
+   bind every port in that range); an Unreleased `CHANGELOG.md` line under
+   Fixed. `capability-map.md` does not change.
 
 ### Out of scope
 
@@ -165,3 +168,15 @@ Spec review round 1 (`237-spec-review-1-opus`, changes):
 - minor — writing rules: three long sentences, and "acceptance launcher"
   beside "the script". Retained: the sentences are split, and the title and
   Context use "the acceptance entry script" and `make http-acceptance`.
+
+Spec review round 2 (`237-spec-review-2-opus`, approve, five minors):
+
+- Context overstated what the script checks and cited only v2. Retained:
+  it names the secrets and state directory checks and their versions.
+- the security sentence left out out-of-range values. Retained: "not a
+  canonical decimal from 1 to 65535".
+- the comment update was ambiguous. Retained: Scope 1 names lines 2 and 108.
+- no statement on `capability-map.md`. Retained: Scope 4 says it does not
+  change.
+- ports below 1024 may not bind under rootless Docker (hypothesis, not
+  tested). Retained: the docs sentence makes no binding promise.
