@@ -2,6 +2,7 @@
 // secrets directory before any Docker command (BR-171 v3, formerly v2).
 // F-029 AC-02 to AC-04 and AC-06: the optional private state directory
 // (BR-397, BR-171 v3, BR-398).
+// F-072 AC-01 to AC-05: the port check (BR-171 v4).
 import { spawnSync } from "node:child_process";
 import {
   chmodSync,
@@ -19,6 +20,8 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { expect, it } from "vitest";
+import { environmentSource } from "../../src/config-sources.js";
+import { validateValues } from "../../src/config-values.js";
 
 const SECRETS_IN_CHECKOUT =
   "A secrets path exists in this checkout. Move the acceptance secrets outside the checkout.";
@@ -667,4 +670,151 @@ it("BR-398 AC-06 documents the optional state directory and the owner run", () =
     .split("\n")
     .find((entry) => entry.includes("make http-acceptance "));
   expect(line).toContain("HTTP_ACCEPTANCE_STATE_DIR");
+});
+
+// F-072: BR-171 v4, the port check.
+const INVALID_PORT =
+  "Set HTTP_ACCEPTANCE_PORT to a decimal port from 1 to 65535.";
+
+function portRun(fixture: Fixture, port: string): string {
+  return v2Run(fixture)
+    .replace(
+      "--publish 127.0.0.1:3000:3000",
+      `--publish 127.0.0.1:${port}:${port}`,
+    )
+    .replace("MCP_HTTP_PORT=3000", `MCP_HTTP_PORT=${port}`);
+}
+
+function portEnvironment(fixture: Fixture, port: string | undefined) {
+  const env = environment(fixture, fixture.secrets);
+  if (port !== undefined) env.HTTP_ACCEPTANCE_PORT = port;
+  return env;
+}
+
+function runDirect(fixture: Fixture, env: Record<string, string>) {
+  return spawnSync("/bin/sh", [ENTRY, fixture.docker, MAKE, "Makefile"], {
+    cwd: fixture.root,
+    env,
+    encoding: "utf8",
+  });
+}
+
+function onlyRun(fixture: Fixture): string {
+  const calls = readFileSync(fixture.log, "utf8").split("\n");
+  const build = calls.findIndex((call) => call.includes("npm run build"));
+  const runs = calls.filter((call) =>
+    call.includes("node scripts/http-acceptance.ts"),
+  );
+  expect(build).toBeGreaterThanOrEqual(0);
+  expect(runs).toHaveLength(1);
+  expect(calls.indexOf(runs[0] ?? "")).toBeGreaterThan(build);
+  return runs[0] ?? "";
+}
+
+const invalidPorts: [string, string][] = [
+  ["0", "0"],
+  ["65536", "65536"],
+  ["99999", "99999"],
+  ["123456", "123456"],
+  ["03000", "03000"],
+  ["-1", "-1"],
+  ["+80", "+80"],
+  ["trailing space", "3000 "],
+  ["leading space", " 3000"],
+  ["trailing newline", "3000\n"],
+  ["trailing tab", "3000\t"],
+  ["30a0", "30a0"],
+  ["abc", "abc"],
+  ["full-width digits", "\uFF13\uFF10\uFF10\uFF10"],
+];
+
+it.each(invalidPorts)(
+  "TestBR171_v4_an_invalid_port_is_refused_before_the_build_%s",
+  (_name, port) => {
+    const fixture = makeFixture();
+    const result = runDirect(fixture, portEnvironment(fixture, port));
+    expect(result.status).toBe(1);
+    expect(result.stderr).toBe(`${INVALID_PORT}\n`);
+    expect(result.stdout).toBe("");
+    expect(existsSync(fixture.log)).toBe(false);
+  },
+);
+
+const validPorts: [string, string | undefined, string][] = [
+  ["1", "1", "1"],
+  ["3000", "3000", "3000"],
+  ["65535", "65535", "65535"],
+  ["unset", undefined, "3000"],
+  ["empty", "", "3000"],
+];
+
+it.each(validPorts)(
+  "TestBR171_v4_a_valid_port_reaches_the_run_%s",
+  (_name, port, expected) => {
+    const fixture = makeFixture();
+    const result = runDirect(fixture, portEnvironment(fixture, port));
+    expect(result.status, result.stderr).toBe(0);
+    expect(onlyRun(fixture)).toBe(portRun(fixture, expected));
+  },
+);
+
+it.each(["1", "65535"])(
+  "TestBR171_v4_an_accepted_port_is_a_valid_server_port_%s",
+  (port) => {
+    const fixture = makeFixture();
+    const result = runDirect(fixture, portEnvironment(fixture, port));
+    expect(result.status, result.stderr).toBe(0);
+    const value = /(?:^| )MCP_HTTP_PORT=(\S+)/u.exec(onlyRun(fixture))?.[1];
+    expect(value).toBe(port);
+    const source = environmentSource({ MCP_HTTP_PORT: value });
+    const validated = validateValues(
+      { httpPort: { value: source.httpPort, source: "env" } },
+      fixture.root,
+    );
+    expect(validated.httpPort).toBe(Number(port));
+  },
+);
+
+const makePorts: [string, string, string | undefined][] = [
+  ["0", "0", undefined],
+  ["empty", "", "3000"],
+  ["65535", "65535", "65535"],
+];
+
+it.each(makePorts)(
+  "TestBR171_v4_make_passes_the_port_to_the_check_%s",
+  (_name, port, expected) => {
+    const fixture = makeFixture();
+    const result = spawnSync(
+      MAKE,
+      [
+        "http-acceptance",
+        `DOCKER=${fixture.docker}`,
+        `HTTP_ACCEPTANCE_PORT=${port}`,
+      ],
+      {
+        cwd: fixture.root,
+        env: environment(fixture, fixture.secrets),
+        encoding: "utf8",
+      },
+    );
+    if (expected === undefined) {
+      expect(result.status).not.toBe(0);
+      expect(result.stderr).toContain(`${INVALID_PORT}\n`);
+      expect(existsSync(fixture.log)).toBe(false);
+    } else {
+      expect(result.status, result.stderr).toBe(0);
+      expect(onlyRun(fixture)).toBe(portRun(fixture, expected));
+    }
+  },
+);
+
+it("TestBR171_v4_the_port_check_runs_last", () => {
+  const fixture = makeFixture();
+  const env = environment(fixture, undefined);
+  env.HTTP_ACCEPTANCE_PORT = "0";
+  const result = runDirect(fixture, env);
+  expect(result.status).toBe(1);
+  expect(result.stderr).toBe(`${SET_VARIABLE}\n`);
+  expect(existsSync(fixture.log)).toBe(false);
 });
